@@ -1,4 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#else
+import AppKit
+#endif
 import AVFoundation
 import Vision
 
@@ -51,14 +56,27 @@ struct PairScannerView: View {
     let onLink: (URL) -> Void
     @State private var camera = QRCamera()
     @State private var problem: String?
+    @State private var needsSettings = false
+    @State private var ready = false
 
     var body: some View {
         NavigationStack {
             ZStack {
                 Color.black.ignoresSafeArea()
                 if let problem {
-                    Text(problem).foregroundStyle(.white).multilineTextAlignment(.center).padding()
-                } else {
+                    VStack(spacing: 16) {
+                        Text(problem).foregroundStyle(.white).multilineTextAlignment(.center)
+                        if needsSettings {
+                            Button("Open Settings") { openCameraSettings() }
+                                .buttonStyle(.borderedProminent)
+                        }
+                        #if os(iOS)
+                        Text("The iPhone Camera app can also scan the code and open ParkWait.")
+                            .font(.footnote).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center)
+                        #endif
+                    }
+                    .padding()
+                } else if ready {
                     CameraPreview(session: camera.session).ignoresSafeArea()
                     RoundedRectangle(cornerRadius: 22)
                         .stroke(Theme.gold, lineWidth: 3)
@@ -81,19 +99,46 @@ struct PairScannerView: View {
     }
 
     private func begin() async {
-        var allowed = AVCaptureDevice.authorizationStatus(for: .video) == .authorized
-        if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
-            allowed = await AVCaptureDevice.requestAccess(for: .video)
-        }
-        guard allowed else {
-            problem = "Camera access is off for ParkWait in Settings."
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            break
+        case .notDetermined:
+            guard await AVCaptureDevice.requestAccess(for: .video) else {
+                needsSettings = true
+                problem = "ParkWait needs the camera to read the server's code."
+                return
+            }
+        case .denied:
+            needsSettings = true
+            problem = "Camera access is off for ParkWait. Turn it on in Settings."
+            return
+        case .restricted:
+            problem = "The camera is restricted on this device (Screen Time or a profile)."
+            return
+        @unknown default:
+            problem = "ParkWait can't use the camera on this device."
             return
         }
         camera.onLink = { url in
             onLink(url)
             dismiss()
         }
-        do { try camera.start() } catch { problem = "No camera found on this device." }
+        do {
+            try camera.start()
+            ready = true
+        } catch QRCamera.Problem.noCamera {
+            problem = "No camera found on this device."
+        } catch {
+            problem = "The camera didn't start: \(error.localizedDescription)"
+        }
+    }
+
+    private func openCameraSettings() {
+        #if os(iOS)
+        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+        #else
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera") { NSWorkspace.shared.open(url) }
+        #endif
     }
 }
 

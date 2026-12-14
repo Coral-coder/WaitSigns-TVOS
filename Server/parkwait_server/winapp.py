@@ -553,7 +553,7 @@ class Window:
                     c.create_rectangle((x + 4) * cell, (y + 4) * cell, (x + 5) * cell, (y + 5) * cell,
                                        fill="black", outline="black")
         where = "anywhere" if "host=" in payload else "on your home network only, until the router opens the port"
-        self.qr_note.configure(text=f"{name}'s key. Works {where}.")
+        self.qr_note.configure(text=f"Scan with the iPhone Camera or in ParkWait's settings. {name}'s key, works {where}.")
 
     # Buttons
 
