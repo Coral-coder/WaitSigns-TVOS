@@ -1,4 +1,5 @@
 import Charts
+import MapKit
 import SwiftUI
 
 struct RideDetailView: View {
@@ -25,9 +26,32 @@ struct RideDetailView: View {
                     if let u = model.usualNow(r.id, board: b) {
                         LabeledContent("Usual at this time", value: "\(Fmt.minutes(u)) min")
                     }
+                    if let sr = r.singleRider {
+                        LabeledContent("Single rider", value: "\(sr) min")
+                    }
+                }
+                if r.returnLane != nil || r.paidLane != nil {
+                    Section("Return times") {
+                        if let lane = r.returnLane { laneRow("Return time", lane, b) }
+                        if let lane = r.paidLane { laneRow("Paid return time", lane, b) }
+                    }
                 }
                 curveSection(r, b)
                 watchSection(r, b)
+                if let p = model.parks.places[r.id] {
+                    Section {
+                        Button {
+                            let item = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: p.latitude, longitude: p.longitude)))
+                            item.name = r.name
+                            item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeWalking])
+                        } label: {
+                            Label("Walk there in Maps", systemImage: "figure.walk")
+                        }
+                        if let walk = model.walkMinutes(to: r.id) {
+                            Text("About \(max(1, Int(walk.rounded()))) min from here").foregroundStyle(.secondary)
+                        }
+                    }
+                }
                 Section {
                     Button {
                         model.logRide(r)
@@ -42,6 +66,15 @@ struct RideDetailView: View {
             }
         }
         .navigationTitle(ride?.name ?? "Ride")
+        .toolbar {
+            ToolbarItem {
+                Button {
+                    model.toggleFavorite(rideId)
+                } label: {
+                    Label(model.isFavorite(rideId) ? "Unstar" : "Star", systemImage: model.isFavorite(rideId) ? "star.fill" : "star")
+                }
+            }
+        }
         .onAppear { maxWait = model.alerts.watch(for: rideId)?.maxWait ?? max(10, ((ride?.wait ?? 40) / 2 / 5) * 5) }
     }
 
@@ -49,18 +82,49 @@ struct RideDetailView: View {
     private func curveSection(_ r: RideWait, _ b: ParkBoard) -> some View {
         let current = r.status == .operating ? r.wait.map(Double.init) : nil
         let curve = model.curveToday(r.id, board: b, current: current)
+        let parkCurve = r.parkForecast.filter { $0.at >= Date().addingTimeInterval(-30 * 60) }
         Section("Rest of today") {
-            if let m = model.model(for: r.id), !curve.isEmpty {
-                Chart(curve) { p in
-                    AreaMark(x: .value("Time", p.at), y: .value("Minutes", p.minutes))
-                        .foregroundStyle(Theme.teal.opacity(0.18))
-                        .interpolationMethod(.monotone)
-                    LineMark(x: .value("Time", p.at), y: .value("Minutes", p.minutes))
-                        .foregroundStyle(Theme.teal)
-                        .interpolationMethod(.monotone)
+            if !parkCurve.isEmpty {
+                Chart {
+                    ForEach(parkCurve) { p in
+                        LineMark(x: .value("Time", p.at), y: .value("Minutes", p.minutes),
+                                 series: .value("Line", "Park forecast"))
+                            .foregroundStyle(Theme.gold)
+                            .lineStyle(StrokeStyle(lineWidth: 2, dash: [5, 4]))
+                            .interpolationMethod(.monotone)
+                    }
+                    ForEach(curve) { p in
+                        LineMark(x: .value("Time", p.at), y: .value("Minutes", p.minutes),
+                                 series: .value("Line", "ParkWait"))
+                            .foregroundStyle(Theme.teal)
+                            .interpolationMethod(.monotone)
+                    }
+                    RuleMark(x: .value("Now", Date())).foregroundStyle(.secondary.opacity(0.5))
                 }
                 .chartYAxisLabel("min")
                 .frame(height: 180)
+                HStack(spacing: 14) {
+                    Label("Park's own forecast", systemImage: "line.diagonal").foregroundStyle(Theme.gold)
+                    if !curve.isEmpty { Label("ParkWait's model", systemImage: "line.diagonal").foregroundStyle(Theme.teal) }
+                }
+                .font(.caption)
+                if let low = parkCurve.filter({ $0.at > Date().addingTimeInterval(30 * 60) }).min(by: { $0.minutes < $1.minutes }) {
+                    LabeledContent("Park forecast lowest later", value: "\(low.minutes) min at \(Fmt.time(low.at, tz: b.timeZone))")
+                }
+            }
+            if let m = model.model(for: r.id), !curve.isEmpty {
+                if parkCurve.isEmpty {
+                    Chart(curve) { p in
+                        AreaMark(x: .value("Time", p.at), y: .value("Minutes", p.minutes))
+                            .foregroundStyle(Theme.teal.opacity(0.18))
+                            .interpolationMethod(.monotone)
+                        LineMark(x: .value("Time", p.at), y: .value("Minutes", p.minutes))
+                            .foregroundStyle(Theme.teal)
+                            .interpolationMethod(.monotone)
+                    }
+                    .chartYAxisLabel("min")
+                    .frame(height: 180)
+                }
                 if let best = model.bestLater(r.id, board: b, current: current) {
                     LabeledContent("Shortest later", value: "~\(Fmt.minutes(best.minutes)) min at \(Fmt.time(best.at, tz: b.timeZone))")
                 }
@@ -68,10 +132,27 @@ struct RideDetailView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else if model.model(for: r.id) != nil {
-                Text("No prediction for the rest of today: it hasn't been seen running later than this.")
+                Text("No ParkWait prediction for the rest of today: it hasn't been seen running later than this.")
                     .foregroundStyle(.secondary)
-            } else {
+            } else if parkCurve.isEmpty {
                 LearningNote()
+            }
+        }
+    }
+
+    private func laneRow(_ title: String, _ lane: ReturnWindow, _ b: ParkBoard) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(lane.stateLabel).font(.caption).foregroundStyle(lane.isAvailable ? Theme.teal : Theme.dim)
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 2) {
+                if lane.isAvailable, let s = lane.start {
+                    Text(lane.end.map { "\(Fmt.time(s, tz: b.timeZone)) to \(Fmt.time($0, tz: b.timeZone))" } ?? Fmt.time(s, tz: b.timeZone))
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                }
+                if let price = lane.price { Text(price).font(.caption).foregroundStyle(Theme.gold) }
             }
         }
     }

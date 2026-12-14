@@ -54,9 +54,13 @@ struct LiveItem: Decodable, Identifiable {
     let queue: LiveQueue?
     let showtimes: [TimeSpan]?
     let operatingHours: [TimeSpan]?
+    /// The park's own wait forecast, on the attractions that have one.
+    let forecast: [ForecastEntry]?
+    /// Walk-up wait at a restaurant, by party size.
+    let diningAvailability: [DiningEntry]?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, entityType, status, lastUpdated, queue, showtimes, operatingHours
+        case id, name, entityType, status, lastUpdated, queue, showtimes, operatingHours, forecast, diningAvailability
     }
 
     init(from decoder: Decoder) throws {
@@ -69,7 +73,26 @@ struct LiveItem: Decodable, Identifiable {
         queue = try? c.decodeIfPresent(LiveQueue.self, forKey: .queue)
         showtimes = try? c.decodeIfPresent([TimeSpan].self, forKey: .showtimes)
         operatingHours = try? c.decodeIfPresent([TimeSpan].self, forKey: .operatingHours)
+        forecast = (try? c.decodeIfPresent([Lossy<ForecastEntry>].self, forKey: .forecast))??.compactMap(\.value)
+        diningAvailability = (try? c.decodeIfPresent([Lossy<DiningEntry>].self, forKey: .diningAvailability))??.compactMap(\.value)
     }
+}
+
+struct ForecastEntry: Decodable {
+    let time: String?
+    let waitTime: Double?
+    let percentage: Double?
+}
+
+struct DiningEntry: Decodable {
+    let waitTime: Double?
+    let partySize: Int?
+}
+
+struct PriceInfo: Decodable, Hashable {
+    let amount: Double?
+    let currency: String?
+    let formatted: String?
 }
 
 struct LiveQueue: Decodable {
@@ -105,6 +128,7 @@ struct ReturnQueue: Decodable {
     let state: String?
     let returnStart: String?
     let returnEnd: String?
+    let price: PriceInfo?
 }
 
 struct BoardingGroupQueue: Decodable {
@@ -155,6 +179,7 @@ struct ChildrenResponse: Decodable {
 }
 
 struct ChildEntity: Decodable {
+    let parentId: String?
     let id: String
     let name: String?
     let entityType: String?
@@ -213,6 +238,58 @@ struct RideWait: Identifiable, Hashable {
     let singleRider: Int?
     /// Boarding group / virtual queue text, when the ride uses one instead of standby.
     let note: String?
+    /// The free return-time line (Lightning Lane Multi Pass at Disney parks), when the ride has one.
+    var returnLane: ReturnWindow? = nil
+    /// The paid return-time line (Lightning Lane Single Pass), when the ride has one.
+    var paidLane: ReturnWindow? = nil
+    /// The park's own forecast for the rest of the day, when it publishes one.
+    var parkForecast: [ForecastPoint] = []
+}
+
+/// A return-time window on a ride's skip-the-line queue.
+struct ReturnWindow: Hashable {
+    /// AVAILABLE, TEMP_FULL, FINISHED and so on, as the park reports it.
+    let state: String
+    let start: Date?
+    let end: Date?
+    /// Price text as the park lists it (paid lines only).
+    let price: String?
+
+    var isAvailable: Bool { state == "AVAILABLE" }
+
+    var stateLabel: String {
+        switch state {
+        case "AVAILABLE": return "Available"
+        case "TEMP_FULL": return "Full for now"
+        case "FINISHED": return "Gone for today"
+        default: return state.replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
+}
+
+struct ForecastPoint: Hashable, Identifiable {
+    var id: Date { at }
+    let at: Date
+    let minutes: Int
+}
+
+/// A place in a park, from its entity list: rides, shows, restaurants.
+struct ParkPlace: Hashable, Identifiable {
+    let id: String
+    let parkId: String
+    let name: String
+    /// ATTRACTION, SHOW or RESTAURANT.
+    let kind: String
+    let point: GeoPoint
+}
+
+/// A restaurant's walk-up wait, when the park lists one.
+struct DiningWait: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let status: RideStatus
+    let wait: Int?
+    let partySize: Int?
 }
 
 struct ParkHoursEntry: Identifiable, Hashable {
@@ -238,6 +315,7 @@ struct ParkBoard: Identifiable {
     var greetings: [RideWait] = []
     var hoursToday: [ParkHoursEntry] = []
     var showsToday: [ShowTimeEntry] = []
+    var dining: [DiningWait] = []
     var liveUpdated: Date?
     var scheduleUpdated: Date?
     var error: String?

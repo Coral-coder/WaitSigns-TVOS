@@ -15,7 +15,48 @@ final class WeatherService {
         var fetched: Date
     }
 
+    /// What it's like at the park right now.
+    struct Current: Equatable {
+        /// Degrees Celsius; shown in the device's own units.
+        var celsius: Double
+        /// WMO weather code as Open-Meteo reports it.
+        var code: Int
+
+        var temperature: Measurement<UnitTemperature> { Measurement(value: celsius, unit: .celsius) }
+
+        var symbol: String {
+            switch code {
+            case 0: return "sun.max.fill"
+            case 1, 2: return "cloud.sun.fill"
+            case 3: return "cloud.fill"
+            case 45, 48: return "cloud.fog.fill"
+            case 51...57: return "cloud.drizzle.fill"
+            case 61...67, 80...82: return "cloud.rain.fill"
+            case 71...77, 85, 86: return "cloud.snow.fill"
+            case 95...99: return "cloud.bolt.rain.fill"
+            default: return "thermometer.medium"
+            }
+        }
+
+        var words: String {
+            switch code {
+            case 0: return "Clear"
+            case 1: return "Mostly clear"
+            case 2: return "Partly cloudy"
+            case 3: return "Cloudy"
+            case 45, 48: return "Fog"
+            case 51...57: return "Drizzle"
+            case 61...67: return "Rain"
+            case 80...82: return "Showers"
+            case 71...77, 85, 86: return "Snow"
+            case 95...99: return "Thunderstorms"
+            default: return ""
+            }
+        }
+    }
+
     private(set) var outlook: [String: RainOutlook] = [:]
+    private(set) var current: [String: Current] = [:]
     private(set) var lastError: String?
 
     private struct Response: Decodable {
@@ -24,7 +65,12 @@ final class WeatherService {
             let precipitation: [Double?]?
             let precipitation_probability: [Int?]?
         }
+        struct Now: Decodable {
+            let temperature_2m: Double?
+            let weather_code: Int?
+        }
         let utc_offset_seconds: Int?
+        let current: Now?
         let minutely_15: Block?
         let hourly: Block?
     }
@@ -38,6 +84,7 @@ final class WeatherService {
                 .init(name: "longitude", value: String(format: "%.4f", p.longitude)),
                 .init(name: "minutely_15", value: "precipitation"),
                 .init(name: "hourly", value: "precipitation_probability"),
+                .init(name: "current", value: "temperature_2m,weather_code"),
                 .init(name: "forecast_days", value: "2"),
                 .init(name: "timezone", value: "GMT")
             ]
@@ -45,6 +92,9 @@ final class WeatherService {
                 let (data, _) = try await URLSession.shared.data(from: c.url!)
                 let r = try JSONDecoder().decode(Response.self, from: data)
                 outlook[id] = Self.read(r)
+                if let t = r.current?.temperature_2m, let code = r.current?.weather_code {
+                    current[id] = Current(celsius: t, code: code)
+                }
                 lastError = nil
             } catch {
                 lastError = "Couldn't get the weather (\(error.localizedDescription))"
