@@ -1,0 +1,35 @@
+# Checks the web pages: files parse, and ThemeParks.wiki answers a browser on GitHub Pages (CORS).
+name: Web check
+
+on:
+  push:
+    paths: ['index.html', 'app/**', '.github/workflows/web.yml']
+  workflow_dispatch:
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Files parse
+        run: |
+          node -e "new Function(require('fs').readFileSync('app/app.js','utf8')); new Function(require('fs').readFileSync('app/sw.js','utf8'))"
+          python3 -c "import json;json.load(open('app/manifest.webmanifest'))"
+      - name: ThemeParks.wiki allows browsers on GitHub Pages
+        run: |
+          check() {
+            h=$(curl -sS -D - -o /tmp/body -H "Origin: https://coral-coder.github.io" "https://api.themeparks.wiki/v1/$1" | tr -d '\r' | grep -i '^access-control-allow-origin' || true)
+            echo "$1 -> ${h:-no CORS header}"
+            [ -n "$h" ]
+          }
+          check destinations
+          id=$(python3 -c "import json;d=json.load(open('/tmp/body'));print(next(p['id'] for x in d['destinations'] for p in x['parks'] if 'Magic Kingdom' in p['name']))")
+          check "entity/$id/live"
+          python3 - <<'PY'
+          import json
+          d = json.load(open('/tmp/body'))
+          shows = [x for x in d.get('liveData', []) if x.get('entityType') == 'SHOW']
+          print('shows:', len(shows), 'sample keys:', sorted(shows[0].keys()) if shows else None)
+          print('showtimes sample:', shows[0].get('showtimes', [])[:1] if shows else None)
+          PY

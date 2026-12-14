@@ -1,0 +1,23 @@
+:root{--night:#0a1230;--deep:#05081a;--card:#17214d;--line:#2e3b7a;--gold:#ffc757;--teal:#40d6c7;--rose:#ff7385;--orange:#ff9a4d;--dim:#9ea8db}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--deep);color:#fff;font:16px/1.4 ui-rounded,system-ui,-apple-system,sans-serif}
+body{min-height:100vh;background:linear-gradient(var(--deep),var(--night) 70%);padding-bottom:env(safe-area-inset-bottom)}
+header{position:sticky;top:0;z-index:2;background:color-mix(in srgb,var(--deep) 92%,transparent);backdrop-filter:blur(12px);padding:calc(env(safe-area-inset-top) + .6rem) .9rem .5rem;border-bottom:1px solid var(--line)}
+.top{display:flex;gap:.5rem}
+select,input[type=search]{flex:1;font:inherit;color:#fff;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.55rem .7rem}
+button{font:inherit;color:#fff;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.5rem .8rem;cursor:pointer}
+.hero{display:flex;gap:1rem;align-items:baseline;flex-wrap:wrap;margin:.6rem 0 .4rem;color:var(--dim);font-size:.9rem}
+.hero b{font-size:1.8rem;color:var(--gold)}
+nav{display:flex;gap:.35rem;margin:.3rem 0}
+nav button{flex:1;padding:.45rem 0;font-size:.9rem}nav button.on{background:var(--gold);color:var(--deep);border-color:var(--gold);font-weight:700}
+.tools{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;font-size:.85rem;color:var(--dim)}
+main{padding:.6rem .9rem 1rem;max-width:46rem;margin:auto}
+.row{display:flex;align-items:center;gap:.8rem;background:color-mix(in srgb,var(--card) 80%,transparent);border:1px solid var(--line);border-radius:14px;padding:.6rem .7rem;margin:.45rem 0}
+.badge{min-width:3.4rem;text-align:center;border-radius:10px;padding:.35rem .2rem;font-weight:800;color:var(--deep);font-variant-numeric:tabular-nums}
+.badge small{display:block;font-size:.65rem;font-weight:700;margin-top:-.15rem}
+.badge.off{background:#2a3366;color:var(--dim);font-size:.75rem;font-weight:700}
+.info{flex:1;min-width:0}.name{font-weight:600}.sub{font-size:.8rem;color:var(--dim)}
+.star{background:none;border:0;font-size:1.3rem;color:var(--dim);padding:.2rem}.star.on{color:var(--gold)}
+.note{color:var(--dim);text-align:center;padding:2rem 1rem}
+footer{display:flex;flex-direction:column;gap:.2rem;text-align:center;font-size:.75rem;color:var(--dim);padding:1rem}
+a{color:var(--teal)}

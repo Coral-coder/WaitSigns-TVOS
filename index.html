@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ParkWait</title>
+<meta name="description" content="Live park waits, a park-day planner and a wait-times sign for Apple TV.">
+<link rel="icon" href="app/icons/icon-192.png">
+<link rel="apple-touch-icon" href="app/icons/icon-180.png">
+<style>
+:root{--night:#0a1230;--deep:#05081a;--card:#17214d;--gold:#ffc757;--teal:#40d6c7;--rose:#ff7385;--dim:#9ea8db}
+*{box-sizing:border-box}body{margin:0;font:17px/1.5 ui-rounded,system-ui,-apple-system,sans-serif;color:#fff;background:linear-gradient(var(--deep),var(--night) 60%,#1a1447);min-height:100vh}
+main{max-width:46rem;margin:auto;padding:3.5rem 1.4rem 3rem}
+.hero{display:flex;gap:1.1rem;align-items:center}.hero img{width:84px;height:84px;border-radius:20px}
+h1{font-size:2.6rem;margin:0;color:var(--gold);letter-spacing:-.02em}.tag{color:var(--dim);margin:.2rem 0 0}
+h2{color:var(--teal);font-size:1.1rem;margin:2.2rem 0 .4rem}p{margin:.3rem 0}
+.cta{display:inline-block;margin-top:1.8rem;padding:.85rem 1.4rem;border-radius:999px;background:var(--gold);color:var(--deep);font-weight:800;text-decoration:none}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:.8rem;margin-top:.6rem}
+.card{background:color-mix(in srgb,var(--card) 85%,transparent);border:1px solid #2e3b7a;border-radius:16px;padding:1rem}
+.card b{color:var(--gold)}footer{margin-top:3rem;color:var(--dim);font-size:.85rem}a{color:var(--teal)}
+</style>
+</head>
+<body>
+<main>
+  <div class="hero">
+    <img src="app/icons/icon-192.png" alt="">
+    <div><h1>ParkWait</h1><p class="tag">Live waits, planned days, a sign on the TV.</p></div>
+  </div>
+
+  <h2>What it is</h2>
+  <p>A park-day companion: live ride waits on a map, a planner that learns the parks, and a wait-times sign for Apple TV.</p>
+
+  <div class="grid">
+    <div class="card"><b>iPhone and iPad</b><p>Waits, map, park hop, crowds, plans together.</p></div>
+    <div class="card"><b>Apple TV</b><p>A rotating sign with waits, shows, hours and the park map.</p></div>
+    <div class="card"><b>Mac</b><p>The planner and the sign in a window.</p></div>
+    <div class="card"><b>Home server</b><p>Records all day and forecasts on your own PC.</p></div>
+  </div>
+
+  <h2>Why</h2>
+  <p>Wait-time signs and planners exist, but none did everything in one place, on every screen, with forecasts kept at home.</p>
+
+  <h2>Based on</h2>
+  <p>Wait-times TV displays and park-day planners, rebuilt around live public data.</p>
+
+  <a class="cta" href="app/">Open the live web app</a>
+
+  <footer>
+    <p>Live data from <a href="https://themeparks.wiki/">ThemeParks.wiki</a>. <a href="https://queue-times.com/">Powered by Queue-Times.com</a>.</p>
+    <p>Not affiliated with Disney, Universal or any park operator. Forecasts are estimates.</p>
+  </footer>
+</main>
+</body>
+</html>
