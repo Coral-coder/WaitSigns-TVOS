@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a1230">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ParkWait">
+<title>ParkWait</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="top">
+    <select id="park" aria-label="Park"></select>
+    <button id="refresh" aria-label="Refresh">↻</button>
+  </div>
+  <div id="hero" class="hero"></div>
+  <nav id="tabs">
+    <button data-tab="rides" class="on">Rides</button>
+    <button data-tab="shows">Shows</button>
+    <button data-tab="dining">Dining</button>
+    <button data-tab="favs">Favorites</button>
+  </nav>
+  <div class="tools">
+    <input id="q" type="search" placeholder="Search" aria-label="Search">
+    <label><input id="short" type="checkbox"> 20 min or less</label>
+    <label><input id="byname" type="checkbox"> A to Z</label>
+  </div>
+</header>
+<main id="list"><p class="note">Getting live waits…</p></main>
+<footer>
+  <span id="updated"></span>
+  <span>Live data from <a href="https://themeparks.wiki/">ThemeParks.wiki</a>. Not affiliated with any park operator.</span>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>
