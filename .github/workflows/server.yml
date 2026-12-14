@@ -69,7 +69,10 @@ jobs:
           for name, res in touringplans.import_rides(db, cfg.touringplans_base, cfg.touringplans_files).items():
               print("TouringPlans", name, "->", res)
           first = db.one("SELECT MIN(ts) AS t FROM readings")["t"]
-          print("weather archive rows added:", weather.backfill(db, date.fromtimestamp(first), date.today()))
+          try:
+              print("weather archive rows added:", weather.backfill(db, date.fromtimestamp(first), date.today()))
+          except Exception as e:
+              print("WEATHER BACKFILL FAILED:", e)
           day = lambda ts: datetime.fromtimestamp(ts, timezone.utc).date().isoformat() if isinstance(ts, int) else ts
           for h in rec.history_report():
               print("HISTORY", h["what"], h["rows"], day(h["first"]), "to", day(h["last"]))
