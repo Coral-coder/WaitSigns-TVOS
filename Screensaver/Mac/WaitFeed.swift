@@ -65,9 +65,9 @@ struct ServerConfig {
         // The pairing link the Windows app copies (parkwait://pair?...) can go in the Key field on its own.
         if key.lowercased().hasPrefix("parkwait://"), let link = URLComponents(string: key) {
             func v(_ n: String) -> String? { link.queryItems?.first { $0.name == n }?.value }
-            let port = v("port") ?? String(defaultPort)
+            let linkPort = v("port") ?? String(defaultPort)
             if address.isEmpty, let h = v("host") ?? v("lan"), !h.isEmpty {
-                address = h.contains(":") ? "[\(h)]:\(port)" : "\(h):\(port)"
+                address = h.contains(":") ? "[\(h)]:\(linkPort)" : "\(h):\(linkPort)"
             }
             key = v("key") ?? ""
         }

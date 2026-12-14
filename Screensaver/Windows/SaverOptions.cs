@@ -98,9 +98,9 @@ namespace ParkWaitSaver
                         if (eq > 0) q[Uri.UnescapeDataString(pair.Substring(0, eq))] = Uri.UnescapeDataString(pair.Substring(eq + 1).Replace('+', ' '));
                     }
                 }
-                string port = q.TryGetValue("port", out string? p) ? p : "58737";
-                string host = q.TryGetValue("host", out string? h) ? h : (q.TryGetValue("lan", out string? l) ? l : "");
-                if (address.Length == 0 && host.Length > 0) address = host.Contains(':') ? $"[{host}]:{port}" : $"{host}:{port}";
+                string linkPort = q.TryGetValue("port", out string? p) ? p : "58737";
+                string linkHost = q.TryGetValue("host", out string? h) ? h : (q.TryGetValue("lan", out string? l) ? l : "");
+                if (address.Length == 0 && linkHost.Length > 0) address = linkHost.Contains(':') ? $"[{linkHost}]:{linkPort}" : $"{linkHost}:{linkPort}";
                 key = q.TryGetValue("key", out string? k) ? k : "";
             }
             if (address.Length == 0 && key.Length == 0) return null;
