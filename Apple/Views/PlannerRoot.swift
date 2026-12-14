@@ -24,7 +24,7 @@ struct PlannerRoot: View {
 /// Park hop and the days ahead, under one tab.
 struct PlanView: View {
     enum Part: String, CaseIterable, Identifiable {
-        case hop = "Park hop", ahead = "Days ahead", crowds = "Crowds"
+        case hop = "Park hop", ahead = "Days ahead", crowds = "Crowds", together = "Together"
         var id: String { rawValue }
     }
 
@@ -43,6 +43,7 @@ struct PlanView: View {
             case .hop: ParkHopView()
             case .ahead: AheadView()
             case .crowds: CrowdsView()
+            case .together: TogetherView()
             }
         }
     }

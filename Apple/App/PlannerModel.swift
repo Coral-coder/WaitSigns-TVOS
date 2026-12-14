@@ -43,6 +43,7 @@ final class PlannerModel {
     let alerts = AlertCenter()
     let tvSync = TVSync()
     let homeServer = HomeServer()
+    let group = GroupPlanner()
     #if os(iOS)
     let location = LocationService()
     let steps = StepCounter()
@@ -89,6 +90,7 @@ final class PlannerModel {
         parks.onRefreshed = { [weak self] boards in self?.afterRefresh(boards) }
         parks.start(chosen: settings.parkIds)
         tvSync.start(history: history)
+        group.listen()
         #if os(iOS)
         location.onUpdate = { [weak self] p in self?.noteVisit(p) }
         #endif

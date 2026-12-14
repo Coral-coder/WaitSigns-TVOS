@@ -36,12 +36,29 @@ targets:
       - path: Shared
       - path: Apple
       - path: iOS
+    dependencies:
+      - target: ParkWait-Widgets
+        embed: true
     settings:
       base:
         INFOPLIST_FILE: iOS/Info.plist
+        CODE_SIGN_ENTITLEMENTS: iOS/ParkWait.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+  # iPhone and iPad Home Screen and Lock Screen widgets: live waits for a chosen park.
+  ParkWait-Widgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lightwave.wait.widgets
+        PRODUCT_NAME: ParkWaitWidgets
+        INFOPLIST_FILE: Widgets/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
   # Mac: the planner and the sign in a window.
   ParkWait-macOS:
     type: application
