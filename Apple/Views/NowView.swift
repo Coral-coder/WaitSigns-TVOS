@@ -1,9 +1,37 @@
 import SwiftUI
 
-/// Rides in the chosen park, ordered by a mix of line length and walk.
+/// Rides in the chosen park, ordered by a mix of line length and walk, with the park's day around them.
 struct NowView: View {
     @Environment(PlannerModel.self) private var model
     @State private var showClosed = false
+    @State private var search = ""
+    @State private var filter: RideFilter = .all
+    @State private var showSettings = false
+
+    enum RideFilter: String, CaseIterable, Identifiable {
+        case all, favorites, short, returnTime, singleRider
+        var id: String { rawValue }
+
+        var label: String {
+            switch self {
+            case .all: return "All"
+            case .favorites: return "Favorites"
+            case .short: return "20 min or less"
+            case .returnTime: return "Return times"
+            case .singleRider: return "Single rider"
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .all: return "list.bullet"
+            case .favorites: return "star.fill"
+            case .short: return "hare.fill"
+            case .returnTime: return "bolt.fill"
+            case .singleRider: return "person.fill"
+            }
+        }
+    }
 
     private struct Row: Identifiable {
         var id: String { ride.id }
@@ -19,7 +47,14 @@ struct NowView: View {
             List {
                 if let b = model.currentBoard {
                     Section {
-                        header(b)
+                        HeroCard(board: b)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                    }
+                    Section {
+                        chips
+                            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                            .listRowBackground(Color.clear)
                         if hasWalking {
                             VStack(alignment: .leading, spacing: 2) {
                                 Slider(value: $m.walkWeight, in: 0...1)
@@ -33,18 +68,27 @@ struct NowView: View {
                             }
                         } else {
                             #if os(iOS)
-                            Button("Use my location for walking times") { model.location.begin() }
+                            Button {
+                                model.location.begin()
+                            } label: {
+                                Label("Use my location for walking times", systemImage: "location")
+                            }
                             #endif
                         }
                         if model.models.isEmpty { LearningNote() }
                     }
                     let rows = rows(for: b)
-                    Section(rows.isEmpty ? "Nothing running right now" : "Best next") {
+                    Section(rows.isEmpty ? emptyTitle : "Best next") {
                         ForEach(rows) { r in
-                            NavigationLink(value: r.ride.id) { rideRow(r) }
+                            NavigationLink(value: r.ride.id) { rideRow(r, b) }
+                                .swipeActions(edge: .leading) { favoriteButton(r.ride.id) }
+                                .contextMenu { favoriteButton(r.ride.id) }
                         }
                     }
-                    let others = b.rides.filter { $0.status != .operating || $0.wait == nil }
+                    showsSection(b)
+                    meetsSection(b)
+                    diningSection(b)
+                    let others = matching(b.rides.filter { $0.status != .operating || $0.wait == nil })
                     if !others.isEmpty {
                         Section {
                             DisclosureGroup("Not posting a wait (\(others.count))", isExpanded: $showClosed) {
@@ -52,6 +96,9 @@ struct NowView: View {
                                     NavigationLink(value: r.id) {
                                         HStack {
                                             Text(r.name)
+                                            if model.isFavorite(r.id) {
+                                                Image(systemName: "star.fill").font(.caption2).foregroundStyle(Theme.gold)
+                                            }
                                             Spacer()
                                             WaitBadge(ride: r)
                                         }
@@ -66,6 +113,7 @@ struct NowView: View {
                     ProgressView("Getting live waits")
                 }
             }
+            .searchable(text: $search, prompt: "Rides, shows, dining")
             .navigationTitle(model.currentBoard?.name ?? "ParkWait")
             .navigationDestination(for: String.self) { id in
                 if let b = model.parks.boards.first(where: { $0.rides.contains { $0.id == id } || $0.greetings.contains { $0.id == id } }) {
@@ -74,12 +122,30 @@ struct NowView: View {
             }
             .toolbar {
                 ToolbarItem { ParkPicker() }
+                ToolbarItem {
+                    #if os(macOS)
+                    SettingsLink { Label("Settings", systemImage: "gearshape") }
+                    #else
+                    Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
+                    #endif
+                }
             }
             .refreshable { model.parks.refreshNow() }
+            #if os(iOS)
+            .sheet(isPresented: $showSettings) { PlannerSettingsView() }
+            #endif
         }
         #if os(iOS)
         .onAppear { if model.location.status != .notDetermined { model.location.begin() } }
         #endif
+    }
+
+    private var emptyTitle: String {
+        switch filter {
+        case .all: return search.isEmpty ? "Nothing running right now" : "No rides match"
+        case .favorites: return model.favorites.isEmpty ? "No favorites yet. Swipe right on a ride to star it." : "No favorites running right now"
+        default: return "No rides match"
+        }
     }
 
     private var hasWalking: Bool {
@@ -90,30 +156,44 @@ struct NowView: View {
         #endif
     }
 
-    @ViewBuilder
-    private func header(_ b: ParkBoard) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                if let h = b.mainHours, let o = h.opening, let c = h.closing {
-                    Text("\(Fmt.time(o, tz: b.timeZone)) to \(Fmt.time(c, tz: b.timeZone))")
-                } else {
-                    Text("No hours listed today")
+    // MARK: - Filters
+
+    private var chips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(RideFilter.allCases) { f in
+                    Button {
+                        withAnimation(.snappy) { filter = f }
+                    } label: {
+                        Label(f.label, systemImage: f.symbol)
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 12).padding(.vertical, 7)
+                            .background(filter == f ? Theme.gold : Theme.card, in: Capsule())
+                            .foregroundStyle(filter == f ? Color.black : Color.primary)
+                    }
+                    .buttonStyle(.plain)
                 }
-                Spacer()
-                Text(Fmt.ago(b.liveUpdated)).foregroundStyle(.secondary)
             }
-            .font(.footnote)
-            if let o = model.weather.outlook[b.id], let start = o.rainStarts {
-                Label(start.timeIntervalSinceNow < 300 ? "Rain now" : "Rain from \(Fmt.time(start, tz: b.timeZone))",
-                      systemImage: "cloud.rain")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.teal)
+            .padding(.horizontal, 16)
+        }
+    }
+
+    private func matching(_ list: [RideWait]) -> [RideWait] {
+        let q = search.trimmingCharacters(in: .whitespaces)
+        return list.filter { r in
+            if !q.isEmpty && !r.name.localizedCaseInsensitiveContains(q) { return false }
+            switch filter {
+            case .all: return true
+            case .favorites: return model.isFavorite(r.id)
+            case .short: return r.status == .operating && (r.wait ?? 999) <= 20
+            case .returnTime: return r.returnLane != nil || r.paidLane != nil
+            case .singleRider: return r.singleRider != nil
             }
         }
     }
 
     private func rows(for b: ParkBoard) -> [Row] {
-        let open = b.rides.filter { $0.status == .operating && $0.wait != nil }
+        let open = matching(b.rides.filter { $0.status == .operating && $0.wait != nil })
         let ww = hasWalking ? model.walkWeight : 0
         return open.map { r in
             let walk = model.walkMinutes(to: r.id)
@@ -125,11 +205,24 @@ struct NowView: View {
         .sorted { $0.score != $1.score ? $0.score < $1.score : $0.ride.name < $1.ride.name }
     }
 
-    private func rideRow(_ r: Row) -> some View {
+    @ViewBuilder
+    private func favoriteButton(_ id: String) -> some View {
+        Button {
+            model.toggleFavorite(id)
+        } label: {
+            Label(model.isFavorite(id) ? "Unstar" : "Star", systemImage: model.isFavorite(id) ? "star.slash" : "star")
+        }
+        .tint(Theme.gold)
+    }
+
+    private func rideRow(_ r: Row, _ b: ParkBoard) -> some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(r.ride.name).font(.body.weight(.semibold))
+                    if model.isFavorite(r.ride.id) {
+                        Image(systemName: "star.fill").font(.caption).foregroundStyle(Theme.gold)
+                    }
                     if model.alerts.watch(for: r.ride.id) != nil {
                         Image(systemName: "bell.fill").font(.caption).foregroundStyle(Theme.gold)
                     }
@@ -151,9 +244,193 @@ struct NowView: View {
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                if r.ride.returnLane != nil || r.ride.paidLane != nil {
+                    HStack(spacing: 10) {
+                        if let lane = r.ride.returnLane { ReturnChip(title: "Return", window: lane, tz: b.timeZone) }
+                        if let lane = r.ride.paidLane { ReturnChip(title: "Paid", window: lane, tz: b.timeZone) }
+                    }
+                }
             }
             Spacer()
             WaitBadge(ride: r.ride)
         }
+    }
+
+    // MARK: - Rest of the park
+
+    @ViewBuilder
+    private func showsSection(_ b: ParkBoard) -> some View {
+        let q = search.trimmingCharacters(in: .whitespaces)
+        let soon = b.showsToday
+            .filter { $0.start > Date().addingTimeInterval(-5 * 60) }
+            .filter { q.isEmpty || $0.name.localizedCaseInsensitiveContains(q) }
+        if !soon.isEmpty, filter == .all {
+            Section("Shows coming up") {
+                ForEach(Array(soon.prefix(8))) { s in
+                    HStack {
+                        Image(systemName: "theatermasks.fill").foregroundStyle(Theme.gold)
+                        Text(s.name)
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 0) {
+                            Text(Fmt.time(s.start, tz: b.timeZone)).font(.subheadline.weight(.semibold).monospacedDigit())
+                            Text(Self.untilText(s.start)).font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static func untilText(_ d: Date) -> String {
+        let mins = Int(d.timeIntervalSinceNow / 60)
+        if mins <= 0 { return "Starting" }
+        if mins < 60 { return "in \(mins) min" }
+        return "in \(mins / 60) h \(mins % 60) min"
+    }
+
+    @ViewBuilder
+    private func meetsSection(_ b: ParkBoard) -> some View {
+        let meets = matching(b.greetings).filter { $0.status == .operating }
+            .sorted { ($0.wait ?? 999) != ($1.wait ?? 999) ? ($0.wait ?? 999) < ($1.wait ?? 999) : $0.name < $1.name }
+        if !meets.isEmpty, filter == .all || filter == .favorites || filter == .short {
+            Section("Character meets") {
+                ForEach(meets) { r in
+                    NavigationLink(value: r.id) {
+                        HStack {
+                            Image(systemName: "person.2.fill").foregroundStyle(Theme.teal)
+                            Text(r.name)
+                            Spacer()
+                            WaitBadge(ride: r)
+                        }
+                    }
+                    .swipeActions(edge: .leading) { favoriteButton(r.id) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func diningSection(_ b: ParkBoard) -> some View {
+        let q = search.trimmingCharacters(in: .whitespaces)
+        let list = b.dining
+            .filter { $0.wait != nil }
+            .filter { q.isEmpty || $0.name.localizedCaseInsensitiveContains(q) }
+            .filter { filter != .favorites || model.isFavorite($0.id) }
+        if !list.isEmpty, filter == .all || filter == .favorites {
+            Section {
+                ForEach(list) { d in
+                    HStack {
+                        Image(systemName: "fork.knife").foregroundStyle(Theme.teal)
+                        Text(d.name)
+                        if model.isFavorite(d.id) {
+                            Image(systemName: "star.fill").font(.caption2).foregroundStyle(Theme.gold)
+                        }
+                        Spacer()
+                        if let w = d.wait {
+                            Text("\(w) min").font(.subheadline.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(Theme.waitColor(w))
+                        }
+                    }
+                    .swipeActions(edge: .leading) { favoriteButton(d.id) }
+                }
+            } header: {
+                Text("Dining walk-up waits")
+            } footer: {
+                Text("As the park lists it, for the smallest party size it posts.")
+            }
+        }
+    }
+}
+
+/// The top of the Now screen: open or closed, hours, weather and how busy it is against usual.
+struct HeroCard: View {
+    @Environment(PlannerModel.self) private var model
+    let board: ParkBoard
+
+    var body: some View {
+        let b = board
+        let open = model.isOpenNow(b)
+        let running = b.rides.filter { $0.status == .operating }.count
+        let down = b.rides.filter { $0.status == .down }.count
+        let avg = model.averageNow(b)
+        let usual = usualAverage(b)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center) {
+                Text(open ? "Open" : "Closed")
+                    .font(.caption.weight(.heavy))
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(open ? Theme.teal : Theme.rose, in: Capsule())
+                    .foregroundStyle(.black)
+                if let h = b.mainHours, let o = h.opening, let c = h.closing {
+                    Text("\(Fmt.time(o, tz: b.timeZone)) to \(Fmt.time(c, tz: b.timeZone))")
+                        .font(.subheadline.weight(.semibold))
+                } else {
+                    Text("No hours listed today").font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if let w = model.weather.current[b.id] {
+                    HStack(spacing: 4) {
+                        Image(systemName: w.symbol).symbolRenderingMode(.multicolor)
+                        Text(Self.temp(w))
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(w.words), \(Self.temp(w))")
+                }
+            }
+            HStack(alignment: .bottom, spacing: 18) {
+                stat(avg.map { Fmt.minutes($0) } ?? "-", "avg wait", avg.map { Theme.waitColor(Int($0)) } ?? Theme.dim)
+                stat("\(running)", "running", Theme.teal)
+                stat("\(down)", "down", down > 0 ? Theme.rose : Theme.dim)
+                Spacer()
+                if let a = avg, let u = usual {
+                    let diff = a - u
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(abs(diff) < 4 ? "About usual" : diff > 0 ? "Busier than usual" : "Quieter than usual")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(abs(diff) < 4 ? Color.primary : diff > 0 ? Theme.rose : Theme.teal)
+                        Text("Usual now \(Fmt.minutes(u)) min").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            HStack {
+                if let o = model.weather.outlook[b.id], let start = o.rainStarts {
+                    Label(start.timeIntervalSinceNow < 300 ? "Rain now" : "Rain from \(Fmt.time(start, tz: b.timeZone))",
+                          systemImage: "cloud.rain")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.teal)
+                } else if let w = model.weather.current[b.id], !w.words.isEmpty {
+                    Text(w.words).font(.footnote).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text(Fmt.ago(b.liveUpdated)).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .padding(16)
+        .background(
+            LinearGradient(colors: [Theme.card, Theme.night], startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: RoundedRectangle(cornerRadius: 20)
+        )
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(Theme.line, lineWidth: 1))
+    }
+
+    static func temp(_ w: WeatherService.Current) -> String {
+        let f = MeasurementFormatter()
+        f.unitStyle = .short
+        f.numberFormatter.maximumFractionDigits = 0
+        // Follows the device's region (Fahrenheit in the US).
+        return f.string(from: w.temperature)
+    }
+
+    private func stat(_ value: String, _ label: String, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(value).font(.system(size: 30, weight: .heavy, design: .rounded).monospacedDigit()).foregroundStyle(color)
+            Text(label).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func usualAverage(_ b: ParkBoard) -> Double? {
+        let n = model.now(in: b)
+        return model.parkModel(b.id)?.usual(weekday: n.weekday, slot: n.slot)
     }
 }

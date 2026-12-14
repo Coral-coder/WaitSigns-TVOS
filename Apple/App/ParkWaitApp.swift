@@ -54,5 +54,15 @@ struct ParkWaitApp: App {
         #if os(macOS)
         .defaultSize(width: 1100, height: 760)
         #endif
+
+        #if os(macOS)
+        Settings {
+            PlannerSettingsView()
+                .environment(model)
+                .preferredColorScheme(.dark)
+                .tint(Theme.gold)
+                .frame(minWidth: 480, minHeight: 520)
+        }
+        #endif
     }
 }

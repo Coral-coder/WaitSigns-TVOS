@@ -1,0 +1,453 @@
+import MapKit
+import SwiftUI
+
+/// The chosen park on Apple Maps, with every ride's live wait on its pin.
+struct ParkMapView: View {
+    @Environment(PlannerModel.self) private var model
+    @State private var position: MapCameraPosition = .automatic
+    @State private var selection: String?
+    @State private var layers: Set<MapLayer> = Set(MapLayer.allCases)
+    @State private var hybrid = false
+    @State private var fittedPark: String?
+    @State private var route: MKRoute?
+    @State private var routeFor: String?
+    @State private var routing = false
+    @State private var routeError: String?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let b = model.currentBoard {
+                    let pins = pins(for: b)
+                    if pins.isEmpty {
+                        ContentUnavailableView("No places yet",
+                                               systemImage: "map",
+                                               description: Text("ParkWait is still reading where everything is in \(b.name)."))
+                    } else {
+                        map(b, pins)
+                    }
+                } else if let e = model.parks.lastError {
+                    ContentUnavailableView("Can't reach the parks", systemImage: "wifi.exclamationmark", description: Text(e))
+                } else {
+                    ProgressView("Getting live waits")
+                }
+            }
+            .navigationTitle(model.currentBoard?.name ?? "Map")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem { ParkPicker() }
+                ToolbarItem {
+                    Menu {
+                        ForEach(MapLayer.allCases) { l in
+                            Toggle(isOn: Binding(
+                                get: { layers.contains(l) },
+                                set: { on in if on { layers.insert(l) } else { layers.remove(l) } })) {
+                                Label(l.label, systemImage: l.symbol)
+                            }
+                        }
+                        Divider()
+                        Toggle(isOn: $hybrid) { Label("Satellite", systemImage: "globe.americas") }
+                    } label: {
+                        Label("Layers", systemImage: "square.3.layers.3d")
+                    }
+                }
+            }
+            .navigationDestination(for: String.self) { id in
+                if let b = model.currentBoard { RideDetailView(rideId: id, parkId: b.id) }
+            }
+        }
+        #if os(iOS)
+        .onAppear { if model.location.status != .notDetermined { model.location.begin() } }
+        #endif
+    }
+
+    // MARK: - Map
+
+    @ViewBuilder
+    private func map(_ b: ParkBoard, _ pins: [MapPin]) -> some View {
+        let shown = pins.filter { layers.contains($0.layer) }
+        Map(position: $position, selection: $selection) {
+            #if os(iOS)
+            UserAnnotation()
+            #endif
+            ForEach(shown) { p in
+                Annotation(p.name, coordinate: p.coordinate, anchor: .center) {
+                    PinMark(pin: p, selected: selection == p.id, favorite: model.isFavorite(p.id))
+                }
+                .tag(p.id)
+                .annotationTitles(selection == p.id ? .visible : .hidden)
+            }
+            if let route, routeFor != nil {
+                MapPolyline(route.polyline)
+                    .stroke(Theme.gold, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+            }
+        }
+        .mapStyle(hybrid
+                  ? .hybrid(elevation: .realistic, pointsOfInterest: .excludingAll)
+                  : .standard(elevation: .realistic, pointsOfInterest: .excludingAll))
+        .mapControls {
+            #if os(iOS)
+            MapUserLocationButton()
+            #endif
+            MapCompass()
+            MapPitchToggle()
+            MapScaleView()
+        }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 8) {
+                if let id = selection, let p = pins.first(where: { $0.id == id }) {
+                    card(p, b)
+                } else {
+                    legend(b, pins)
+                }
+            }
+            .padding(.horizontal)
+            .padding(.bottom, 8)
+        }
+        .onAppear { fit(b, pins) }
+        .onChange(of: b.id) { _, _ in
+            selection = nil
+            clearRoute()
+            fit(b, pins)
+        }
+        .onChange(of: pins.count) { _, _ in if fittedPark != b.id { fit(b, pins) } }
+        .onChange(of: selection) { _, new in if new != routeFor { clearRoute() } }
+    }
+
+    private func fit(_ b: ParkBoard, _ pins: [MapPin]) {
+        guard !pins.isEmpty else { return }
+        var rect = MKMapRect.null
+        for p in pins {
+            let mp = MKMapPoint(p.coordinate)
+            rect = rect.union(MKMapRect(x: mp.x, y: mp.y, width: 1, height: 1))
+        }
+        let padX = max(rect.size.width * 0.12, 200)
+        let padY = max(rect.size.height * 0.18, 200)
+        position = .rect(rect.insetBy(dx: -padX, dy: -padY))
+        fittedPark = b.id
+    }
+
+    // MARK: - Bottom panels
+
+    private func legend(_ b: ParkBoard, _ pins: [MapPin]) -> some View {
+        let rides = pins.filter { $0.layer == .rides }
+        let open = rides.filter { $0.ride?.status == .operating }.count
+        let short = rides.compactMap(\.ride).filter { $0.status == .operating && ($0.wait ?? 99) <= 20 }
+            .sorted { ($0.wait ?? 0) < ($1.wait ?? 0) }
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("\(open) of \(rides.count) rides running")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text(Fmt.ago(b.liveUpdated)).font(.caption).foregroundStyle(.secondary)
+            }
+            if !short.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(short.prefix(8)) { r in
+                            Button {
+                                selection = r.id
+                                if let p = pins.first(where: { $0.id == r.id }) {
+                                    withAnimation { position = .camera(MapCamera(centerCoordinate: p.coordinate, distance: 700)) }
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text("\(r.wait ?? 0)").font(.caption.weight(.heavy).monospacedDigit())
+                                        .foregroundStyle(Theme.waitColor(r.wait ?? 0))
+                                    Text(r.name).font(.caption).lineLimit(1)
+                                }
+                                .padding(.horizontal, 10).padding(.vertical, 6)
+                                .background(Theme.card, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                Text("Short lines right now").font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func card(_ p: MapPin, _ b: ParkBoard) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(p.name).font(.headline)
+                    Text(p.subtitle(model: model, board: b)).font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button {
+                    model.toggleFavorite(p.id)
+                } label: {
+                    Image(systemName: model.isFavorite(p.id) ? "star.fill" : "star")
+                        .foregroundStyle(Theme.gold)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(model.isFavorite(p.id) ? "Remove favorite" : "Add favorite")
+                Button { selection = nil } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+            if let r = p.ride {
+                HStack(spacing: 12) {
+                    WaitBadge(ride: r)
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let u = model.usualNow(r.id, board: b) {
+                            Text("Usual now \(Fmt.minutes(u)) min").font(.caption)
+                        }
+                        if let lane = r.returnLane { ReturnChip(title: "Return", window: lane, tz: b.timeZone) }
+                        if let lane = r.paidLane { ReturnChip(title: "Paid return", window: lane, tz: b.timeZone) }
+                        if let sr = r.singleRider { Text("Single rider \(sr) min").font(.caption) }
+                    }
+                    .foregroundStyle(.secondary)
+                }
+            }
+            if let route, routeFor == p.id {
+                Label("\(max(1, Int((route.expectedTravelTime / 60).rounded()))) min walk, \(distance(route.distance))",
+                      systemImage: "figure.walk")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.gold)
+            } else if let walk = model.walkMinutes(to: p.id) {
+                Label("About \(max(1, Int(walk.rounded()))) min walk", systemImage: "figure.walk")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if let e = routeError, routeFor == p.id {
+                Text(e).font(.caption).foregroundStyle(Theme.rose)
+            }
+            HStack {
+                #if os(iOS)
+                Button {
+                    Task { await walkRoute(to: p) }
+                } label: {
+                    if routing { ProgressView() } else { Label("Route", systemImage: "point.topleft.down.to.point.bottomright.curvepath") }
+                }
+                .buttonStyle(.bordered)
+                .disabled(routing)
+                #endif
+                Button {
+                    p.mapItem.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeWalking])
+                } label: {
+                    Label("Walk there", systemImage: "figure.walk")
+                }
+                .buttonStyle(.borderedProminent)
+                Spacer()
+                if p.ride != nil {
+                    NavigationLink(value: p.id) { Label("Details", systemImage: "chart.xyaxis.line") }
+                        .buttonStyle(.bordered)
+                }
+            }
+        }
+        .padding(12)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func distance(_ meters: CLLocationDistance) -> String {
+        let f = MeasurementFormatter()
+        f.unitOptions = .naturalScale
+        f.numberFormatter.maximumFractionDigits = meters < 1000 ? 0 : 1
+        return f.string(from: Measurement(value: meters, unit: UnitLength.meters))
+    }
+
+    private func clearRoute() {
+        route = nil
+        routeFor = nil
+        routeError = nil
+    }
+
+    private func walkRoute(to p: MapPin) async {
+        routing = true
+        defer { routing = false }
+        routeFor = p.id
+        routeError = nil
+        let req = MKDirections.Request()
+        req.source = MKMapItem.forCurrentLocation()
+        req.destination = p.mapItem
+        req.transportType = .walking
+        do {
+            let r = try await MKDirections(request: req).calculate()
+            route = r.routes.first
+            if route == nil { routeError = "Apple Maps found no walking route." }
+        } catch {
+            route = nil
+            routeError = "Apple Maps couldn't make a walking route (\(error.localizedDescription))."
+        }
+    }
+
+    // MARK: - Pins
+
+    private func pins(for b: ParkBoard) -> [MapPin] {
+        let info = model.parks.placeInfo
+        let points = model.parks.places
+        var out: [MapPin] = []
+        var used = Set<String>()
+        for r in b.rides {
+            guard let pt = points[r.id] else { continue }
+            out.append(MapPin(id: r.id, name: r.name, layer: .rides, point: pt, ride: r))
+            used.insert(r.id)
+        }
+        for r in b.greetings {
+            guard let pt = points[r.id] else { continue }
+            out.append(MapPin(id: r.id, name: r.name, layer: .meets, point: pt, ride: r))
+            used.insert(r.id)
+        }
+        let dining = Dictionary(b.dining.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for place in info.values where place.parkId == b.id && !used.contains(place.id) {
+            switch place.kind {
+            case "SHOW":
+                let next = b.showsToday.first { $0.name.caseInsensitiveCompare(place.name) == .orderedSame && $0.start > Date() }
+                out.append(MapPin(id: place.id, name: place.name, layer: .shows, point: place.point, nextShow: next?.start))
+            case "RESTAURANT":
+                out.append(MapPin(id: place.id, name: place.name, layer: .dining, point: place.point, dining: dining[place.id]))
+            default:
+                break
+            }
+        }
+        return out.sorted { $0.name < $1.name }
+    }
+}
+
+enum MapLayer: String, CaseIterable, Identifiable {
+    case rides, meets, shows, dining
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .rides: return "Rides"
+        case .meets: return "Character meets"
+        case .shows: return "Shows"
+        case .dining: return "Dining"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .rides: return "figure.roll.runningpace"
+        case .meets: return "person.2.fill"
+        case .shows: return "theatermasks.fill"
+        case .dining: return "fork.knife"
+        }
+    }
+}
+
+struct MapPin: Identifiable {
+    let id: String
+    let name: String
+    let layer: MapLayer
+    let point: GeoPoint
+    var ride: RideWait? = nil
+    var nextShow: Date? = nil
+    var dining: DiningWait? = nil
+
+    var coordinate: CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: point.latitude, longitude: point.longitude)
+    }
+
+    var mapItem: MKMapItem {
+        let item = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
+        item.name = name
+        return item
+    }
+
+    @MainActor
+    func subtitle(model: PlannerModel, board b: ParkBoard) -> String {
+        switch layer {
+        case .rides, .meets:
+            guard let r = ride else { return layer.label }
+            if r.status == .operating, let w = r.wait { return "\(w) min standby" }
+            if r.status == .operating, let n = r.note { return n }
+            return r.status.label
+        case .shows:
+            if let t = nextShow { return "Next show \(Fmt.time(t, tz: b.timeZone))" }
+            return "No more show times listed today"
+        case .dining:
+            if let d = dining, let w = d.wait {
+                return "Walk-up wait \(w) min" + (d.partySize.map { " for \($0)" } ?? "")
+            }
+            return "Dining"
+        }
+    }
+}
+
+/// One pin on the park map: the wait for rides, an icon for the rest.
+private struct PinMark: View {
+    let pin: MapPin
+    let selected: Bool
+    let favorite: Bool
+
+    var body: some View {
+        let size: CGFloat = selected ? 44 : 32
+        ZStack(alignment: .topTrailing) {
+            ZStack {
+                Circle().fill(fill)
+                Circle().stroke(Color.white.opacity(selected ? 0.95 : 0.6), lineWidth: selected ? 3 : 1.5)
+                content
+            }
+            .frame(width: size, height: size)
+            .shadow(color: .black.opacity(0.45), radius: 3, y: 1)
+            if favorite {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Theme.gold)
+                    .offset(x: 4, y: -4)
+            }
+        }
+        .animation(.spring(duration: 0.25), value: selected)
+    }
+
+    private var fill: Color {
+        switch pin.layer {
+        case .rides, .meets:
+            guard let r = pin.ride else { return Theme.dim }
+            if r.status == .operating, let w = r.wait { return Theme.waitColor(w).opacity(0.92) }
+            return r.status == .operating ? Theme.teal.opacity(0.85) : Color.gray.opacity(0.75)
+        case .shows: return Theme.deep
+        case .dining: return Theme.card
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch pin.layer {
+        case .rides, .meets:
+            if let r = pin.ride, r.status == .operating, let w = r.wait {
+                Text("\(w)")
+                    .font(.system(size: selected ? 16 : 12, weight: .heavy).monospacedDigit())
+                    .foregroundStyle(.black)
+                    .minimumScaleFactor(0.6)
+            } else if let r = pin.ride, r.status != .operating {
+                Image(systemName: "pause.fill").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+            } else {
+                Image(systemName: pin.layer.symbol).font(.system(size: 12, weight: .bold)).foregroundStyle(.black)
+            }
+        case .shows, .dining:
+            Image(systemName: pin.layer.symbol)
+                .font(.system(size: selected ? 17 : 13, weight: .semibold))
+                .foregroundStyle(pin.layer == .shows ? Theme.gold : Theme.teal)
+        }
+    }
+}
+
+/// A return-time window, as a small line.
+struct ReturnChip: View {
+    let title: String
+    let window: ReturnWindow
+    let tz: TimeZone
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: window.isAvailable ? "bolt.fill" : "bolt.slash")
+            if window.isAvailable, let s = window.start {
+                Text("\(title) \(Fmt.time(s, tz: tz))" + (window.price.map { " · \($0)" } ?? ""))
+            } else {
+                Text("\(title): \(window.stateLabel)")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(window.isAvailable ? Theme.gold : Theme.dim)
+    }
+}

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PlannerSettingsView: View {
     @Environment(PlannerModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         @Bindable var alerts = model.alerts
@@ -68,6 +69,9 @@ struct PlannerSettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            #if os(iOS)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            #endif
         }
     }
 }

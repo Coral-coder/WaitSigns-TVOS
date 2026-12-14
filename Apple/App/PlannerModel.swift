@@ -59,11 +59,14 @@ final class PlannerModel {
         didSet { UserDefaults.standard.set(selectedParkId, forKey: "planner.park") }
     }
     private(set) var rideLog: [RideLogEntry] = []
+    /// Rides, shows and restaurants starred by the guest.
+    private(set) var favorites: Set<String> = []
     private var started = false
 
     init() {
         walkWeight = UserDefaults.standard.object(forKey: "planner.walkWeight") as? Double ?? 0.5
         selectedParkId = UserDefaults.standard.string(forKey: "planner.park")
+        favorites = Set(UserDefaults.standard.stringArray(forKey: "planner.favorites") ?? [])
         if let data = UserDefaults.standard.data(forKey: "planner.rideLog"),
            let list = try? JSONDecoder().decode([RideLogEntry].self, from: data) {
             rideLog = list.filter { Date().timeIntervalSince($0.at) < 30 * 86_400 }
@@ -226,6 +229,15 @@ final class PlannerModel {
         #else
         return nil
         #endif
+    }
+
+    // MARK: - Favorites
+
+    func isFavorite(_ id: String) -> Bool { favorites.contains(id) }
+
+    func toggleFavorite(_ id: String) {
+        if favorites.contains(id) { favorites.remove(id) } else { favorites.insert(id) }
+        UserDefaults.standard.set(Array(favorites), forKey: "planner.favorites")
     }
 
     // MARK: - Day log

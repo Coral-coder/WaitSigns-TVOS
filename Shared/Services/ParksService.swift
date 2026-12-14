@@ -17,6 +17,8 @@ final class ParksService {
     private(set) var places: [String: GeoPoint] = [:]
     /// Each park's middle point, from its rides' places.
     private(set) var parkCenters: [String: GeoPoint] = [:]
+    /// Every placed ride, show and restaurant, by id.
+    private(set) var placeInfo: [String: ParkPlace] = [:]
     /// Operating hours by park and park-local date (yyyy-MM-dd), for today and the days ahead.
     private(set) var hoursByDate: [String: [String: ParkHoursEntry]] = [:]
 
@@ -136,6 +138,7 @@ final class ParksService {
                     greetings: board.greetings,
                     hoursToday: board.hoursToday,
                     showsToday: board.showsToday,
+                    dining: board.dining,
                     liveUpdated: board.liveUpdated,
                     scheduleUpdated: board.scheduleUpdated,
                     error: problem
@@ -172,6 +175,7 @@ final class ParksService {
     private func loadPlaces(_ ids: [String]) async {
         var found: [String: GeoPoint] = [:]
         var centers: [String: GeoPoint] = [:]
+        var info: [String: ParkPlace] = [:]
         for id in ids {
             guard let data = try? await get("entity/\(id)/children"),
                   let resp = try? JSONDecoder().decode(ChildrenResponse.self, from: data) else { continue }
@@ -181,6 +185,10 @@ final class ParksService {
                 let p = GeoPoint(latitude: lat, longitude: lon)
                 found[c.id] = p
                 if c.entityType == "ATTRACTION" { pts.append(p) }
+                if let kind = c.entityType, ["ATTRACTION", "SHOW", "RESTAURANT"].contains(kind) {
+                    info[c.id] = ParkPlace(id: c.id, parkId: id, name: (c.name ?? "").trimmingCharacters(in: .whitespaces),
+                                           kind: kind, point: p)
+                }
             }
             if !pts.isEmpty {
                 centers[id] = GeoPoint(latitude: pts.map(\.latitude).reduce(0, +) / Double(pts.count),
@@ -189,6 +197,7 @@ final class ParksService {
         }
         if !found.isEmpty {
             places.merge(found) { _, new in new }
+            placeInfo.merge(info) { _, new in new }
             parkCenters.merge(centers) { _, new in new }
             lastPlaces = Date()
         }
@@ -215,9 +224,17 @@ final class ParksService {
         var rides: [RideWait] = []
         var greetings: [RideWait] = []
         var shows: [ShowTimeEntry] = []
+        var dining: [DiningWait] = []
         let now = Date()
         for item in live.liveData ?? [] {
             let type = item.entityType ?? ""
+            if type == "RESTAURANT" {
+                let best = item.diningAvailability?.min { ($0.partySize ?? 99) < ($1.partySize ?? 99) }
+                dining.append(DiningWait(id: item.id, name: item.name.trimmingCharacters(in: .whitespaces),
+                                         status: RideStatus(item.status),
+                                         wait: best?.waitTime.map { Int($0.rounded()) }, partySize: best?.partySize))
+                continue
+            }
             if type == "SHOW" {
                 for st in item.showtimes ?? [] {
                     if let s = st.startTime.flatMap(ISODate.parse), s > now.addingTimeInterval(-15 * 60) {
@@ -236,7 +253,7 @@ final class ParksService {
                     note = "Virtual queue: \(status.lowercased())"
                 }
             }
-            let entry = RideWait(
+            var entry = RideWait(
                 id: item.id,
                 name: item.name.trimmingCharacters(in: .whitespaces),
                 status: RideStatus(item.status),
@@ -244,12 +261,25 @@ final class ParksService {
                 singleRider: q?.singleRider?.waitTime.map { Int($0.rounded()) },
                 note: note
             )
+            entry.returnLane = q?.returnTime.flatMap(window)
+            entry.paidLane = q?.paidReturnTime.flatMap(window)
+            entry.parkForecast = (item.forecast ?? []).compactMap { f in
+                guard let t = f.time.flatMap(ISODate.parse), let w = f.waitTime else { return nil }
+                return ForecastPoint(at: t, minutes: Int(w.rounded()))
+            }.sorted { $0.at < $1.at }
             if isGreeting(item.name) { greetings.append(entry) } else { rides.append(entry) }
         }
         board.rides = rides
         board.greetings = greetings
         board.showsToday = shows.sorted { $0.start < $1.start }
+        board.dining = dining.sorted { $0.name < $1.name }
         board.liveUpdated = Date()
+    }
+
+    private static func window(_ q: ReturnQueue) -> ReturnWindow? {
+        guard let state = q.state else { return nil }
+        return ReturnWindow(state: state, start: q.returnStart.flatMap(ISODate.parse),
+                            end: q.returnEnd.flatMap(ISODate.parse), price: q.price?.formatted)
     }
 
     static func apply(_ sched: ScheduleResponse, to board: inout ParkBoard) {

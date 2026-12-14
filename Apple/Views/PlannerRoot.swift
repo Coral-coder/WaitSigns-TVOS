@@ -7,18 +7,42 @@ struct PlannerRoot: View {
         TabView {
             NowView()
                 .tabItem { Label("Now", systemImage: "clock") }
-            ParkHopView()
-                .tabItem { Label("Park hop", systemImage: "arrow.triangle.swap") }
-            AheadView()
-                .tabItem { Label("Ahead", systemImage: "calendar") }
+            ParkMapView()
+                .tabItem { Label("Map", systemImage: "map") }
+            PlanView()
+                .tabItem { Label("Plan", systemImage: "calendar") }
             #if os(iOS)
             DayView()
                 .tabItem { Label("Day", systemImage: "figure.walk") }
             #endif
             SignTab()
                 .tabItem { Label("Sign", systemImage: "sparkles.tv") }
-            PlannerSettingsView()
-                .tabItem { Label("Settings", systemImage: "gearshape") }
+        }
+    }
+}
+
+/// Park hop and the days ahead, under one tab.
+struct PlanView: View {
+    enum Part: String, CaseIterable, Identifiable {
+        case hop = "Park hop", ahead = "Days ahead"
+        var id: String { rawValue }
+    }
+
+    @State private var part: Part = .hop
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("Plan", selection: $part) {
+                ForEach(Part.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+            switch part {
+            case .hop: ParkHopView()
+            case .ahead: AheadView()
+            }
         }
     }
 }
