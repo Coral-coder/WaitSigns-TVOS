@@ -262,6 +262,9 @@ jobs:
           "real GitHub check: $($u2 | ConvertTo-Json -Compress)"
           if (-not $u2 -or $u2.state -eq "error") { $bad += "check against GitHub releases didn't work" }
           if (Test-Path "$root\ParkWaitServer.old.exe") { $bad += "old copy not cleaned up" }
+          schtasks /Query /TN "ParkWait Server Restart" 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) { $bad += "one-time restart task left behind" }
+          $global:LASTEXITCODE = 0
           Get-Content "$root\data\server.log" -ErrorAction SilentlyContinue | Select-Object -Last 20
           Stop-Process -Id $web.Id -Force -ErrorAction SilentlyContinue
           if ($bad) { throw ($bad -join "; ") }

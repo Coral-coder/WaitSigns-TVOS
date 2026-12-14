@@ -144,16 +144,38 @@ def check_once(log=print):
     return v
 
 
+RESTART_TASK = TASK + " Restart"
+
+
 def restart_task():
-    """Ends this process; the start-up task brings the new copy up (and its restart-on-failure setting backs that up)."""
+    """Ends this process and has Windows start the new copy.
+
+    Programs this process starts can end with it, so the restart is a separate one-time
+    scheduled task that runs about 15 seconds later and starts the server task again."""
     if os.name == "nt":
-        subprocess.Popen(["cmd.exe", "/c", f'ping -n 6 127.0.0.1 >nul & schtasks /Run /TN "{TASK}"'],
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         creationflags=NO_WINDOW | 0x00000008 | 0x00000200)  # DETACHED_PROCESS | NEW_PROCESS_GROUP
-    os._exit(1)
+        ps = (
+            "$a = New-ScheduledTaskAction -Execute 'schtasks.exe' -Argument '/Run /TN \"%s\"';"
+            "$t = New-ScheduledTaskTrigger -Once -At (Get-Date).AddSeconds(15);"
+            "$p = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -RunLevel Highest;"
+            "Register-ScheduledTask -TaskName '%s' -Action $a -Trigger $t -Principal $p -Force | Out-Null"
+        ) % (TASK, RESTART_TASK)
+        try:
+            subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           creationflags=NO_WINDOW, timeout=60)
+        except Exception:
+            pass
+    os._exit(0)
 
 
 def cleanup():
+    if os.name == "nt":
+        try:
+            subprocess.run(["schtasks.exe", "/Delete", "/TN", RESTART_TASK, "/F"],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           creationflags=NO_WINDOW, timeout=30)
+        except Exception:
+            pass
     try:
         installed_exe().with_name("ParkWaitServer.old.exe").unlink(missing_ok=True)
         installed_exe().with_name(ASSET + ".download").unlink(missing_ok=True)
