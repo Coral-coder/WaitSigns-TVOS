@@ -31,9 +31,13 @@ struct RideDetailView: View {
                     }
                 }
                 if r.returnLane != nil || r.paidLane != nil {
-                    Section("Return times") {
+                    Section {
                         if let lane = r.returnLane { laneRow("Return time", lane, b) }
                         if let lane = r.paidLane { laneRow("Paid return time", lane, b) }
+                    } header: {
+                        Text("Return times")
+                    } footer: {
+                        Text("Return time is the window you'd get if you joined the ride's free virtual queue now (like Universal Virtual Line). Paid return time is Lightning Lane or Express Pass. You book these in the park's own app; ParkWait shows them and can't book them.")
                     }
                 }
                 curveSection(r, b)

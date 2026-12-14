@@ -42,7 +42,8 @@ def make_app(db, cfg, recorder):
             q.append(t)
             raise HTTPException(401, "Key needed")
         request.state.person = name
-        clients.seen(name, ip, request.headers.get("x-parkwait-device") or request.headers.get("user-agent", ""))
+        clients.seen(name, ip, request.headers.get("x-parkwait-device") or request.headers.get("user-agent", ""),
+                     request.url.path)
 
     def park_or_404(park_id):
         p = db.one("SELECT id, name, destination, tz, lat, lon FROM parks WHERE id=?", (park_id,))

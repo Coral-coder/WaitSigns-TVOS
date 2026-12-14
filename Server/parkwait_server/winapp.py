@@ -20,6 +20,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from . import __version__
+from .clients import doing
 
 TASK = "ParkWait Server"
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
@@ -83,6 +84,23 @@ Get-CimInstance Win32_Process | Where-Object {{
 """)
 
 
+def installed_version():
+    from .config import data_dir
+    try:
+        return json.loads((data_dir() / "installed.json").read_text(encoding="utf-8")).get("version") or "0"
+    except (OSError, ValueError):
+        return "0"
+
+
+def note_installed(version):
+    from .config import data_dir
+    (data_dir() / "installed.json").write_text(json.dumps({"version": version}), encoding="utf-8")
+
+
+class NewerInstalled(Exception):
+    """A newer ParkWait Server is already installed than the copy that was opened."""
+
+
 def install(log):
     """Puts this copy in place and sets everything up. Returns True if it changed anything."""
     from . import keys, tls
@@ -96,6 +114,10 @@ def install(log):
     old_task = (state.get("exe") or "").lower().endswith("cmd.exe")
     same_file = tgt.exists() and me == tgt.resolve()
     stale = not tgt.exists() or (not same_file and _sha(me) != _sha(tgt))
+    from .updater import vtuple
+    if stale and tgt.exists() and vtuple(installed_version()) > vtuple(__version__):
+        # An older download was opened after the server updated itself: open the installed one instead.
+        raise NewerInstalled(installed_version())
     task_ok = (state.get("exe") or "").lower() == str(tgt).lower() and (state.get("args") or "") == "--serve"
     fw_ok = (state.get("fw") or "").lower() == str(tgt).lower()
     changed = False
@@ -132,6 +154,7 @@ def install(log):
         else:
             raise RuntimeError(f"Couldn't replace {tgt}. Close any other ParkWait Server window and open this one again.")
         log(f"Installed version {__version__}")
+        note_installed(__version__)
         changed = True
 
     cfg = Config.load()
@@ -190,9 +213,11 @@ def task_state():
 # MARK: - Reading the server
 
 def _ctx():
-    from .config import data_dir
-    cert = data_dir() / "tls" / "cert.pem"
-    return ssl.create_default_context(cafile=str(cert)) if cert.exists() else None
+    # This PC talking to itself; which certificate is served is checked separately (live_fingerprint).
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
 
 
 def _port():
@@ -219,6 +244,21 @@ def health():
         return False
 
 
+def live_fingerprint():
+    """SHA-256 of the certificate the running server actually presents: what a paired device checks."""
+    import socket
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    try:
+        with socket.create_connection(("127.0.0.1", _port()), timeout=3) as raw:
+            with ctx.wrap_socket(raw, server_hostname="127.0.0.1") as t:
+                der = t.getpeercert(binary_form=True)
+        return hashlib.sha256(der).hexdigest() if der else None
+    except OSError:
+        return None
+
+
 def is_private(ip):
     try:
         a = ipaddress.ip_address(ip)
@@ -229,7 +269,7 @@ def is_private(ip):
 
 def snapshot():
     """Everything the window shows, read in one go off the UI thread."""
-    from . import clients, keys, tls
+    from . import clients, keys, tls  # noqa: F401
     from .config import data_dir
     from .upnp import local_ip
 
@@ -243,7 +283,13 @@ def snapshot():
     snap["lan_ip"] = net.get("internal") or local_ip()
     people = keys.load()
     snap["people"] = people
-    snap["fingerprint"] = tls.fingerprint() if (data_dir() / "tls" / "cert.pem").exists() else None
+    file_fp = tls.fingerprint() if (data_dir() / "tls" / "cert.pem").exists() else None
+    live_fp = live_fingerprint()
+    # The code always carries the certificate the server is really using.
+    snap["fingerprint"] = live_fp or file_fp
+    snap["cert_mismatch"] = bool(live_fp and file_fp and live_fp != file_fp)
+    from . import updater
+    snap["update"] = updater.read_state()
     snap["clients"] = clients.load()
     snap["status"] = None
     if snap["running"] and "owner" in people:
@@ -333,6 +379,8 @@ class Window:
         self.pill.grid(row=0, column=1, sticky="w", padx=14)
         btns = ttk.Frame(top)
         btns.grid(row=0, column=2, sticky="e")
+        self.serving = ttk.Label(top, text="", font=("Segoe UI", 12))
+        self.serving.grid(row=1, column=0, columnspan=3, sticky="w", pady=(8, 0))
         self.b_start = ttk.Button(btns, text="Start", command=lambda: self._act("start"))
         self.b_stop = ttk.Button(btns, text="Stop", command=lambda: self._act("stop"))
         self.b_restart = ttk.Button(btns, text="Restart", command=lambda: self._act("restart"))
@@ -351,7 +399,7 @@ class Window:
         for i, (key, label) in enumerate([
                 ("internet", "Internet address"), ("home", "Home address"), ("router", "Router"),
                 ("readings", "Waits stored"), ("history", "History"), ("model", "Forecast model"),
-                ("updated", "Last update"), ("version", "Version")]):
+                ("updated", "Last update"), ("version", "Version"), ("updates", "Updates")]):
             ttk.Label(info, text=label, foreground=DIM).grid(row=i, column=0, sticky="nw", pady=3, padx=(0, 14))
             v = ttk.Label(info, text="…", wraplength=540, justify="left")
             v.grid(row=i, column=1, sticky="w", pady=3)
@@ -384,9 +432,10 @@ class Window:
         dev.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
         dev.columnconfigure(0, weight=1)
         dev.rowconfigure(0, weight=1)
-        cols = ("person", "device", "address", "seen", "calls")
+        cols = ("person", "device", "state", "doing", "address", "seen", "calls")
         self.devices = ttk.Treeview(dev, columns=cols, show="headings", height=6)
-        for c, w, t in zip(cols, (90, 170, 130, 110, 60), ("Person", "Device", "Address", "Last seen", "Calls")):
+        for c, w, t in zip(cols, (80, 130, 90, 130, 120, 90, 50),
+                           ("Person", "Device", "Status", "Last asked for", "Address", "Last seen", "Calls")):
             self.devices.heading(c, text=t)
             self.devices.column(c, width=w, anchor="w")
         self.devices.grid(row=0, column=0, sticky="nsew")
@@ -421,6 +470,10 @@ class Window:
             if os.name == "nt" and getattr(sys, "frozen", False):
                 self.installed = install(self.log)
                 self.log("Ready. The server keeps running when this window is closed.")
+        except NewerInstalled as e:
+            self.log(f"Version {e} is already installed. Opening it instead of this older copy.")
+            subprocess.Popen([str(target())], creationflags=NO_WINDOW, close_fds=True)
+            self.root.after(1500, self.root.destroy)
         except Exception as e:  # noqa: BLE001 - shown in the window
             self.setup_error = str(e)
             self.log(f"Setup stopped: {e}")
@@ -480,7 +533,36 @@ class Window:
 
         port, net = s["port"], s.get("network") or {}
         ext = s.get("external_ip")
-        if ext and net.get("ok") and not is_private(ext):
+        open_ext = bool(ext and net.get("ok") and not is_private(ext))
+        if running:
+            where = f"at home on {s.get('lan_ip') or '?'}:{port}"
+            if open_ext:
+                where += f" and from anywhere on {ext}:{port}"
+            n_now = sum(1 for c in s.get("clients") or [] if time.time() - (c.get("last") or 0) < 120)
+            self.serving.configure(text=f"Serving {where}. {n_now} device{'s' if n_now != 1 else ''} connected now.",
+                                   foreground=MINT)
+        elif self.busy or s.get("task") == "Running":
+            self.serving.configure(text="Starting the server…", foreground=GOLD)
+        else:
+            self.serving.configure(text="Stopped. Devices can't connect until you press Start.", foreground=ROSE)
+        if s.get("cert_mismatch") and not self.busy and not getattr(self, "_cert_fix", False):
+            self._cert_fix = True
+            self.log("The running server had an older certificate than the one on disk. Restarting it.")
+            self._act("restart")
+        up = s.get("update") or {}
+        ustate = up.get("state")
+        if ustate == "current":
+            utext, ucol = f"Up to date. Checks GitHub every 30 min (last {ago(up.get('ts'))}).", ""
+        elif ustate in ("downloading", "installed"):
+            utext, ucol = f"Updating to {up.get('latest')}…", GOLD
+        elif ustate == "available":
+            utext, ucol = f"Version {up.get('latest')} is out; the installed server picks it up.", GOLD
+        elif ustate == "error":
+            utext, ucol = f"Last check didn't work ({ago(up.get('ts'))}): {up.get('error')}", ROSE
+        else:
+            utext, ucol = "Checks GitHub for new versions a minute after the server starts, then every 30 min.", ""
+        self.rows["updates"].configure(text=utext, foreground=ucol)
+        if open_ext:
             self.rows["internet"].configure(text=f"{ext}:{port}", foreground="")
         elif ext and is_private(ext):
             self.rows["internet"].configure(
@@ -525,8 +607,10 @@ class Window:
         self.devices.delete(*self.devices.get_children())
         for c in sorted(s.get("clients") or [], key=lambda c: -(c.get("last") or 0)):
             if c.get("person") in names:
-                self.devices.insert("", "end", values=(c["person"], c.get("device") or "", c.get("ip"),
-                                                        ago(c.get("last")), c.get("count", 0)))
+                recent = time.time() - (c.get("last") or 0) < 120
+                self.devices.insert("", "end", values=(c["person"], c.get("device") or "",
+                                                        "Connected" if recent else "Idle", doing(c.get("path")),
+                                                        c.get("ip"), ago(c.get("last")), c.get("count", 0)))
         if self.selftest and running and st and self.qr_payload and not getattr(self, "_tested", False):
             self._tested = True
             self.root.after(8000, self._finish_selftest)
@@ -553,7 +637,8 @@ class Window:
                     c.create_rectangle((x + 4) * cell, (y + 4) * cell, (x + 5) * cell, (y + 5) * cell,
                                        fill="black", outline="black")
         where = "anywhere" if "host=" in payload else "on your home network only, until the router opens the port"
-        self.qr_note.configure(text=f"{name}'s key. Works {where}.")
+        self.qr_note.configure(text=f"Scan with the iPhone Camera or in ParkWait's settings. {name}'s key, works {where}."
+                                    f"\nCertificate ID {s['fingerprint'][:8]}")
 
     # Buttons
 
@@ -616,6 +701,8 @@ class Window:
             "qr_start": self.qr_payload.split("key=")[0], "qr_has_lan": "lan=" in self.qr_payload,
             "readings": ((s.get("status") or {}).get("readings") or {}).get("n"),
             "setup_error": self.setup_error, "installed_changed": self.installed,
+            "cert_mismatch": s.get("cert_mismatch"), "qr_cert": (s.get("fingerprint") or "")[:8],
+            "serving": self.serving.cget("text"), "updates": self.rows["updates"].cget("text"),
             "log": self.text.get("1.0", "end").strip().splitlines(),
         }
         Path(self.selftest).write_text(json.dumps(out, indent=2), encoding="utf-8")

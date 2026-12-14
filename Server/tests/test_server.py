@@ -197,3 +197,26 @@ def test_pairing_link_and_devices():
     clients._written = 0
     clients.seen("tester", "198.51.100.4", "iPhone")
     assert any(c["person"] == "tester" and c["device"] == "iPhone" for c in clients.load())
+
+
+def test_update_picks_newest_server_release():
+    from parkwait_server import updater
+    rel = [
+        {"tag_name": "screensaver-v9.0.0", "assets": [{"name": "ParkWaitServer.exe"}]},
+        {"tag_name": "server-v1.10.0", "assets": [{"name": "ParkWaitServer.exe", "size": 5}]},
+        {"tag_name": "server-v1.9.3", "assets": [{"name": "ParkWaitServer.exe"}]},
+        {"tag_name": "server-v2.0.0", "assets": [{"name": "other.zip"}]},
+        {"tag_name": "server-v3.0.0", "draft": True, "assets": [{"name": "ParkWaitServer.exe"}]},
+    ]
+    v, asset = updater.newest(rel)
+    assert v == "1.10.0" and asset["size"] == 5
+    assert updater.vtuple("1.10.0") > updater.vtuple("1.9.3") > updater.vtuple("1.2")
+    assert updater.newest([]) is None
+
+
+def test_device_doing_words():
+    from parkwait_server.clients import doing
+    assert doing("/v1/status") == "Connection check"
+    assert doing("/v1/parks/abc/heatmap") == "Heat map"
+    assert doing("/v1/parks") == "Park list"
+    assert doing("") == ""
