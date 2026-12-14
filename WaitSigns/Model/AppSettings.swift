@@ -19,11 +19,34 @@ enum SignScreen: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// A video stream link (HLS or a direct MP4/MOV address).
+/// A video stream link: HLS or a direct MP4/MOV address plays in the app; a YouTube link
+/// opens in the YouTube app (tvOS has no way to show YouTube's player inside another app).
 struct StreamLink: Codable, Identifiable, Hashable {
     var id: UUID = UUID()
     var name: String
     var url: String
+
+    var isYouTube: Bool { youTubeAppURL != nil }
+
+    /// The link rewritten for the YouTube app (youtube://www.youtube.com/...), or nil when it
+    /// isn't a YouTube link.
+    var youTubeAppURL: URL? {
+        guard let comps = URLComponents(string: url.trimmingCharacters(in: .whitespaces)),
+              let host = comps.host?.lowercased() else { return nil }
+        if host == "youtu.be" {
+            let id = comps.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            guard !id.isEmpty else { return nil }
+            return URL(string: "youtube://www.youtube.com/watch?v=\(id)")
+        }
+        guard host == "youtube.com" || host.hasSuffix(".youtube.com") else { return nil }
+        var out = URLComponents()
+        out.scheme = "youtube"
+        out.host = "www.youtube.com"
+        out.path = comps.path
+        out.queryItems = comps.queryItems?.filter { $0.name == "v" }
+        if out.queryItems?.isEmpty == true { out.queryItems = nil }
+        return out.url
+    }
 }
 
 /// A recorded show: a video uploaded to the TV, plus an optional Magic Maker capture log

@@ -21,6 +21,8 @@ final class AppModel {
     let server = ControlServer()
 
     var route: Route = .sign
+    /// A one-line message shown on the menu (cleared after a while).
+    var notice: String?
     /// Bumped when the phone asks the sign to jump to a screen.
     var jumpRequest: (screen: SignScreen, stamp: Int)?
     private var jumpCounter = 0

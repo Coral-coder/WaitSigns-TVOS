@@ -10,6 +10,19 @@ struct MenuView: View {
             WatchTab().tabItem { Text("Watch") }
             SetupTab().tabItem { Text("Setup") }
         }
+        .overlay(alignment: .bottom) {
+            if let notice = model.notice {
+                Text(notice)
+                    .font(.headline)
+                    .padding(.horizontal, 30).padding(.vertical, 16)
+                    .background(Capsule().fill(.black.opacity(0.75)))
+                    .padding(.bottom, 40)
+                    .task(id: notice) {
+                        try? await Task.sleep(nanoseconds: 8_000_000_000)
+                        if model.notice == notice { model.notice = nil }
+                    }
+            }
+        }
     }
 }
 
@@ -50,7 +63,8 @@ private struct WatchTab: View {
                     ScrollView(.horizontal) {
                         LazyHStack(spacing: 40) {
                             ForEach(model.settings.streams) { s in
-                                BigButton(title: s.name, symbol: "dot.radiowaves.left.and.right") { model.route = .stream(s.id) }
+                                BigButton(title: s.name, subtitle: s.isYouTube ? "Opens in YouTube" : nil,
+                                          symbol: s.isYouTube ? "play.rectangle.fill" : "dot.radiowaves.left.and.right") { model.route = .stream(s.id) }
                             }
                         }
                         .padding(.vertical, 30)

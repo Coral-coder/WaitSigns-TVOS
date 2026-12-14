@@ -69,8 +69,16 @@ struct StreamPlayerView: View {
         }
         .onAppear {
             guard player == nil,
-                  let link = model.settings.streams.first(where: { $0.id == streamId }),
-                  let url = URL(string: link.url) else { return }
+                  let link = model.settings.streams.first(where: { $0.id == streamId }) else { return }
+            if let yt = link.youTubeAppURL {
+                // Hand YouTube links to the YouTube app, then come back to the menu here.
+                model.route = .menu
+                UIApplication.shared.open(yt) { ok in
+                    if !ok { model.notice = "Couldn't open YouTube. Is the YouTube app installed on this Apple TV?" }
+                }
+                return
+            }
+            guard let url = URL(string: link.url) else { return }
             let p = AVPlayer(url: url)
             player = p
             p.play()
@@ -130,7 +138,7 @@ struct MultiviewView: View {
         guard players.isEmpty else { return }
         var list: [(UUID, String, AVPlayer)] = []
         for id in model.settings.multiview.prefix(4) {
-            if let s = model.settings.streams.first(where: { $0.id == id }), let url = URL(string: s.url) {
+            if let s = model.settings.streams.first(where: { $0.id == id }), !s.isYouTube, let url = URL(string: s.url) {
                 list.append((id, s.name, AVPlayer(url: url)))
             } else if let show = model.store.show(id), let file = show.videoFile, model.media.fileExists(file) {
                 let p = AVPlayer(url: MediaStore.showsDir.appendingPathComponent(file))

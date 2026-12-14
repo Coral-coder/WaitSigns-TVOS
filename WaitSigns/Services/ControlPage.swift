@@ -98,7 +98,7 @@ progress { width:100%; height:8px; }
 
 <section>
   <h2>Streams</h2>
-  <div class="dim">Direct video links (HLS .m3u8 or MP4).</div>
+  <div class="dim">Direct links (HLS .m3u8 or MP4) play here. YouTube links open in the YouTube app.</div>
   <label>Name<input id="streamName" type="text"></label>
   <label>Link<input id="streamUrl" type="url" placeholder="https://"></label>
   <button onclick="addStream()">Add</button>
@@ -225,7 +225,8 @@ function render(s, fillForm) {
   $("streams").innerHTML = S.streams.map(x => `<div class="item"><div><b>${esc(x.name)}</b> <span class="dim">${esc(x.url)}</span></div>
       <div class="row" style="margin-top:6px"><button onclick="post('/api/stream/play?id=${x.id}')">Play</button>
       <button class="bad" onclick="removeStream('${x.id}')">Remove</button></div></div>`).join("") || `<div class="dim">No streams yet.</div>`;
-  const choices = S.streams.map(x => ({id:x.id, name:x.name + " (stream)"})).concat(s.shows.filter(x => s.videoReady.includes(x.id)).map(x => ({id:x.id, name:x.name + " (show)"})));
+  const isYT = u => /^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be)\//i.test(u);
+  const choices = S.streams.filter(x => !isYT(x.url)).map(x => ({id:x.id, name:x.name + " (stream)"})).concat(s.shows.filter(x => s.videoReady.includes(x.id)).map(x => ({id:x.id, name:x.name + " (show)"})));
   $("multi").innerHTML = choices.map(c => `<div class="chk"><input type="checkbox" data-multi="${c.id}" ${S.multiview.includes(c.id) ? "checked" : ""}><span>${esc(c.name)}</span></div>`).join("") || `<div class="dim">Add streams or shows first.</div>`;
   $("tx").textContent = s.transmitter.state;
 }
