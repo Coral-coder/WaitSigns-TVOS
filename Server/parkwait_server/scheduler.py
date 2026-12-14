@@ -97,7 +97,8 @@ class Recorder:
             self.status["train_network"] = {"ok": True, "ts": now(), "result": "skipped: PyTorch not installed"}
         if not tried:
             return None
-        best = min(tried, key=lambda t: t["mae"] if t["mae"] is not None else 1e9)
+        measured = [t for t in tried if t["mae"] is not None]
+        best = min(measured, key=lambda t: t["mae"]) if measured else tried[0]
         self.status["model_choice"] = {"ok": True, "ts": now(), "result": {
             "kept": best["kind"], "tried": {t["kind"]: t["mae"] for t in tried}}}
         return best

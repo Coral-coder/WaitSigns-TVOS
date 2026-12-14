@@ -92,6 +92,20 @@ class Context:
         return f["weekday"], x
 
 
+def holdout(S, days=14):
+    """Marks the newest 14 days that have readings, so the miss is measured on days the model never saw.
+    Live readings on later days don't push the window past the history."""
+    day = S // 86400
+    counts = np.bincount(day - day.min())
+    present = np.nonzero(counts >= 50)[0] + day.min()
+    if len(present) <= days:
+        return np.zeros(len(S), bool)
+    hold = np.isin(day, present[-days:])
+    if hold.sum() < 500 or (~hold).sum() < 1000:
+        return np.zeros(len(S), bool)
+    return hold
+
+
 def _training_rows(db):
     return db.query(
         "SELECT r.entity_id, r.park_id, (r.ts / 900) * 900 AS s, AVG(r.standby) AS w "
@@ -130,11 +144,8 @@ def train(db, max_minutes=20.0, rows=None, ctx=None):
         X[i] = x
         Y[i] = r["w"]
         S[i] = r["s"]
-    # Hold out the newest 14 days to report how far off it is on days it hasn't seen.
-    cut = S.max() - 14 * 86400
-    hold = S > cut
-    if hold.sum() < 500 or (~hold).sum() < 1000:
-        hold = np.zeros(len(rows), bool)
+    # Hold out the newest 14 days of history to report how far off it is on days it hasn't seen.
+    hold = holdout(S)
     dev, dev_name = _device()
     net = Net(len(ents), len(parks)).m.to(dev)
     opt = torch.optim.AdamW(net.parameters(), lr=2e-3, weight_decay=1e-4)

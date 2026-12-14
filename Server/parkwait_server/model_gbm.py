@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 
 import numpy as np
 
-from .model import Context, MIN_ROWS_PER_RIDE, NUM, _training_rows
+from .model import Context, MIN_ROWS_PER_RIDE, NUM, _training_rows, holdout
 from .util import now
 
 
@@ -54,10 +54,7 @@ def train(db, max_minutes=20.0, rows=None, ctx=None):
     ei = {e: i for i, e in enumerate(ents)}
     pi_ = {p: i for i, p in enumerate(parks)}
     X, Y, S = _matrix(ctx, rows, ei, pi_)
-    cut = S.max() - 14 * 86400
-    hold = S > cut
-    if hold.sum() < 500 or (~hold).sum() < 1000:
-        hold = np.zeros(len(rows), bool)
+    hold = holdout(S)
     dev_params, dev_name = _device_params()
     params = {"objective": "huber", "alpha": 10.0, "learning_rate": 0.05, "num_leaves": 255,
               "min_data_in_leaf": 50, "feature_fraction": 0.9, "bagging_fraction": 0.8, "bagging_freq": 1,
