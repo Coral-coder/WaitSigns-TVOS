@@ -116,6 +116,8 @@ struct SignSettingsView: View {
                     Stepper("\(Int(model.settings.secondsPerScreen)) seconds a screen", value: $m.settings.secondsPerScreen, in: 5...120, step: 5)
                     Toggle("Longest waits first", isOn: $m.settings.sortByWait)
                     Toggle("Hide closed rides", isOn: $m.settings.hideClosed)
+                    Toggle("Streamers", isOn: $m.settings.streamers)
+                    Toggle("Moving line of short waits and shows", isOn: $m.settings.ticker)
                 }
                 Section("Countdown") {
                     TextField("Countdown to", text: $m.settings.countdownTitle)
