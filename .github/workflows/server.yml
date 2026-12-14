@@ -233,7 +233,9 @@ jobs:
           $web = Start-Process python -ArgumentList "-m", "http.server", "8765", "--bind", "127.0.0.1", "--directory", $feed -PassThru -WindowStyle Hidden
           '{"feed": "http://127.0.0.1:8765/releases.json", "delay": 5}' | Set-Content "$root\data\update-test.json"
           Remove-Item "$root\data\update.json" -ErrorAction SilentlyContinue
-          schtasks /End /TN "ParkWait Server" | Out-Null; Start-Sleep 3; schtasks /Run /TN "ParkWait Server" | Out-Null
+          schtasks /End /TN "ParkWait Server" | Out-Null
+          Get-CimInstance Win32_Process -Filter "Name='ParkWaitServer.exe'" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          Start-Sleep 3; schtasks /Run /TN "ParkWait Server" | Out-Null
           $bad = @(); $t0 = Get-Date; $u = $null
           while (((Get-Date) - $t0).TotalSeconds -lt 240) {
             Start-Sleep 1
