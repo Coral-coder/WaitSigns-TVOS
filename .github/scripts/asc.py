@@ -127,7 +127,7 @@ def ensure_app(args) -> int:
     else:
         name = re.sub(r"[^A-Za-z0-9 ]", " ", args.name).strip() or "App"
         call("POST", "/bundleIds", token, {"data": {"type": "bundleIds", "attributes": {
-            "identifier": args.bundle_id, "name": name, "platform": "IOS"}}})
+            "identifier": args.bundle_id, "name": name, "platform": args.bundle_platform}}})
         print("Registered bundle ID {}".format(args.bundle_id), file=sys.stderr)
     if find_app(args.bundle_id, token):
         print("App Store Connect has an app for {}".format(args.bundle_id), file=sys.stderr)
@@ -286,7 +286,7 @@ def ensure_identifiers(args) -> int:
             name = re.sub(r"[^A-Za-z0-9 ]", " ", "{} {}".format(args.app_name or "", t["name"])).strip() or "App"
             name = re.sub(r" +", " ", name)[:64]
             resource = call("POST", "/bundleIds", token, {"data": {"type": "bundleIds", "attributes": {
-                "identifier": bundle_id, "name": name, "platform": t["platform"]}}})["data"]
+                "identifier": bundle_id, "name": name, "platform": args.bundle_platform or t["platform"]}}})["data"]
             line = "{}: **registered now**".format(bundle_id)
         # No limit parameter: App Store Connect answers 400 PARAMETER_ERROR.ILLEGAL to one here.
         have = call("GET", "/bundleIds/{}/bundleIdCapabilities".format(resource["id"]), token)
@@ -339,6 +339,32 @@ def ensure_identifiers(args) -> int:
     return 0
 
 
+def ensure_platforms(args) -> int:
+    """Adds each platform the app ships on to its App Store Connect record, by making that
+    platform's first App Store version (that is how a platform is added to an app). Never
+    removes or changes anything already there."""
+    token = make_token()
+    app = find_app(args.bundle_id, token)
+    if not app:
+        print("No app for {} yet".format(args.bundle_id), file=sys.stderr)
+        return APP_MISSING
+    failed = 0
+    for platform in [p.strip() for p in args.platforms.split(",") if p.strip()]:
+        have = call("GET", "/apps/{}/appStoreVersions?filter[platform]={}&limit=1".format(app["id"], platform), token)
+        if have.get("data"):
+            print("{}: on the app".format(platform), file=sys.stderr)
+            continue
+        try:
+            call("POST", "/appStoreVersions", token, {"data": {"type": "appStoreVersions",
+                "attributes": {"platform": platform, "versionString": args.version},
+                "relationships": {"app": {"data": {"type": "apps", "id": app["id"]}}}}})
+            print("{}: added to the app".format(platform), file=sys.stderr)
+        except SystemExit as error:
+            print("::warning::Couldn't add {} to the app: {}".format(platform, error), file=sys.stderr)
+            failed += 1
+    return 1 if failed else 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -349,12 +375,19 @@ def main() -> int:
     p = sub.add_parser("ensure-app")
     p.add_argument("--bundle-id", required=True)
     p.add_argument("--name", required=True)
+    p.add_argument("--bundle-platform", default="IOS", help="IOS, MAC_OS or UNIVERSAL for a new bundle ID")
     p.set_defaults(func=ensure_app)
+    p = sub.add_parser("ensure-platforms")
+    p.add_argument("--bundle-id", required=True)
+    p.add_argument("--version", required=True)
+    p.add_argument("--platforms", required=True, help="comma list of IOS, MAC_OS, TV_OS")
+    p.set_defaults(func=ensure_platforms)
     p = sub.add_parser("ensure-identifiers")
     p.add_argument("--settings", required=True, help="xcodebuild -showBuildSettings -json output")
     p.add_argument("--plan", help="write the App Groups / iCloud containers each bundle ID needs here")
     p.add_argument("--summary", help="append a Markdown report here (the step summary)")
     p.add_argument("--app-name", default="", help="prefix for the names of new bundle IDs")
+    p.add_argument("--bundle-platform", default="", help="platform for new bundle IDs (default: from the target)")
     p.set_defaults(func=ensure_identifiers)
     args = parser.parse_args()
     return args.func(args)
