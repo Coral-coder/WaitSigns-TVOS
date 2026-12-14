@@ -1,0 +1,33 @@
+name: WaitSigns
+options:
+  bundleIdPrefix: com.lightwave
+  deploymentTarget:
+    tvOS: "17.0"
+settings:
+  base:
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: ""
+targets:
+  WaitSigns:
+    type: application
+    platform: tvOS
+    sources:
+      - path: WaitSigns
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lightwave.waitsigns
+        PRODUCT_NAME: WaitSigns
+        INFOPLIST_FILE: WaitSigns/Info.plist
+        TARGETED_DEVICE_FAMILY: "3"
+        ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
+        ENABLE_PREVIEWS: NO
+        CODE_SIGN_STYLE: Automatic
+schemes:
+  WaitSigns:
+    build:
+      targets:
+        WaitSigns: all
+    archive:
+      config: Release

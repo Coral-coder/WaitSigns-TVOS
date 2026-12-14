@@ -1,0 +1,39 @@
+# Compiles the app for the tvOS Simulator with no signing, on every push and pull request,
+# so code errors show up without needing the App Store Connect keys.
+name: Build check
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select the newest Xcode
+        run: |
+          best=$(ls -d /Applications/Xcode*.app | grep -iv beta | sort -V | tail -1)
+          echo "Using $best"
+          sudo xcode-select -s "$best/Contents/Developer"
+          xcodebuild -version
+      - name: Generate the project
+        run: |
+          brew install --quiet xcodegen
+          xcodegen generate
+      - name: Build for the tvOS Simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project WaitSigns.xcodeproj -scheme WaitSigns -configuration Debug \
+            -destination 'generic/platform=tvOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO ENABLE_PREVIEWS=NO build > build.log 2>&1 || {
+              grep -E ': error: ' build.log | sort -u | head -40 | while IFS= read -r line; do
+                echo "::error::$(echo "$line" | sed -E "s#^$GITHUB_WORKSPACE/##")"
+              done
+              tail -60 build.log
+              exit 1
+            }
+          grep -E ': warning: ' build.log | sort -u | head -20 || true
+          echo "Build succeeded"
