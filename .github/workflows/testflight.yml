@@ -18,10 +18,9 @@
 # name and the bundle ID to the scheme's PRODUCT_BUNDLE_IDENTIFIER. Override any of them with
 # repository variables (Settings → Secrets and variables → Actions → Variables):
 #   IOS_DIR, XCODE_PROJECT, XCODE_SCHEME, BUNDLE_ID, APP_NAME (App Store name), APP_SKU
-# App-specific preparation (writing a config plist from a secret, toolchain workarounds) goes
-# in an executable .github/scripts/pre-build.sh: it runs in the project folder after Xcode is
-# selected and before the project is generated, with every repository secret as JSON in
-# $SECRETS_JSON (read one with: jq -r '.NAME // empty' <<<"$SECRETS_JSON").
+# App-specific preparation (toolchain setup, generated config) goes in an executable
+# .github/scripts/pre-build.sh: it runs in the project folder after Xcode is selected and before
+# the project is generated.
 # A repo with no iOS project yet skips the build with a notice.
 #
 # Identifiers: every app and extension target's bundle ID is registered with the API key if it
@@ -187,9 +186,9 @@ jobs:
           done
           echo "### Built with Xcode $best_version" >> "$GITHUB_STEP_SUMMARY"
 
+      # No secrets are passed in: a workflow that hands every secret to a step (toJSON(secrets))
+      # has its runs held for approval. Map a secret into env here by name if the script needs one.
       - name: App-specific pre-build steps
-        env:
-          SECRETS_JSON: ${{ toJSON(secrets) }}
         run: |
           hook="$GITHUB_WORKSPACE/.github/scripts/pre-build.sh"
           if [ -f "$hook" ]; then bash "$hook"; else echo "No .github/scripts/pre-build.sh"; fi
