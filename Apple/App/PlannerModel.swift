@@ -42,6 +42,7 @@ final class PlannerModel {
     let weather = WeatherService()
     let alerts = AlertCenter()
     let tvSync = TVSync()
+    let homeServer = HomeServer()
     #if os(iOS)
     let location = LocationService()
     let steps = StepCounter()

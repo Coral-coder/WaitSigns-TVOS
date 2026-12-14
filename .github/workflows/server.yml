@@ -1,0 +1,88 @@
+# Checks the home server (tests, then one live pass against the real sources) and packages it.
+# On main it publishes the zip as a release.
+name: Server
+
+on:
+  push:
+    paths: ['Server/**', '.github/workflows/server.yml']
+  pull_request:
+    paths: ['Server/**', '.github/workflows/server.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: Server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install
+        run: |
+          pip install -r requirements.txt pytest httpx
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Tests
+        run: python -m pytest -q tests
+      - name: Live pass against the real sources
+        env:
+          PARKWAIT_DATA: ${{ runner.temp }}/pw
+        run: |
+          python -m parkwait_server --once
+          python - <<'PY'
+          import os, sqlite3
+          c = sqlite3.connect(os.path.join(os.environ["PARKWAIT_DATA"], "parkwait.db"))
+          q = lambda s: c.execute(s).fetchall()
+          print("parks:", q("SELECT name, tz, qt_id FROM parks ORDER BY name"))
+          print("entities by type:", q("SELECT type, COUNT(*) FROM entities GROUP BY type"))
+          print("entities with a land:", q("SELECT COUNT(*) FROM entities WHERE land IS NOT NULL"))
+          print("readings by source:", q("SELECT source, COUNT(*), SUM(standby IS NOT NULL) FROM readings GROUP BY source"))
+          print("hours rows:", q("SELECT COUNT(*) FROM hours"))
+          print("weather rows:", q("SELECT kind, COUNT(*) FROM weather GROUP BY kind"))
+          print("log:", q("SELECT kind, substr(message,1,200) FROM log"))
+          assert q("SELECT COUNT(*) FROM parks")[0][0] > 0, "no parks"
+          assert q("SELECT COUNT(*) FROM readings WHERE source='themeparks'")[0][0] > 0, "no ThemeParks.wiki readings"
+          PY
+      - name: History files check (TouringPlans metadata and one ride file)
+        env:
+          PARKWAIT_DATA: ${{ runner.temp }}/pw
+        continue-on-error: true
+        run: |
+          python - <<'PY'
+          import os
+          from parkwait_server.config import Config, data_dir
+          from parkwait_server.db import DB
+          from parkwait_server.sources import touringplans
+          cfg = Config.load(); db = DB(data_dir() / "parkwait.db")
+          print("metadata:", touringplans.import_metadata(db, cfg.touringplans_base))
+          print("rides:", touringplans.import_rides(db, cfg.touringplans_base, ["soarin.csv"]))
+          print("day_meta rows:", db.one("SELECT COUNT(*) AS n FROM day_meta"))
+          PY
+      - name: Package
+        run: |
+          mkdir -p ../dist/ParkWaitServer
+          cp -r parkwait_server requirements.txt install.ps1 README.md ../dist/ParkWaitServer/
+          find ../dist -name __pycache__ -prune -exec rm -rf {} +
+          cd ../dist && zip -qr ParkWaitServer.zip ParkWaitServer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ParkWaitServer
+          path: dist/ParkWaitServer.zip
+      - name: Publish release
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(python -c "import parkwait_server;print(parkwait_server.__version__)")
+          tag="server-v$v"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" ../dist/ParkWaitServer.zip --clobber
+          else
+            gh release create "$tag" ../dist/ParkWaitServer.zip --title "ParkWait server $v" --notes "Home server for ParkWait. Forecasts are estimates."
+          fi
