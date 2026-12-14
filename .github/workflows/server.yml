@@ -95,15 +95,81 @@ jobs:
         with:
           name: ParkWaitServer
           path: dist/ParkWaitServer.zip
+
+  exe:
+    # One double-click ParkWaitServer.exe with Python and every package inside (no PyTorch; the trees model runs).
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: Server
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+      - name: Build ParkWaitServer.exe
+        run: |
+          pyinstaller --noconfirm --onefile --console --uac-admin --name ParkWaitServer `
+            --collect-all lightgbm --collect-all holidays --collect-data tzdata --collect-submodules uvicorn `
+            --collect-submodules parkwait_server --exclude-module torch --exclude-module tkinter `
+            ParkWaitServer.py
+          Get-Item dist/ParkWaitServer.exe | Select-Object Name, Length
+      - name: Check the .exe runs (live pass, keys, trees model)
+        env:
+          PARKWAIT_DATA: ${{ runner.temp }}\pwexe
+        run: |
+          $exe = Resolve-Path dist/ParkWaitServer.exe
+          & $exe --once
+          if ($LASTEXITCODE -ne 0) { throw "--once failed" }
+          $k = & $exe --keys
+          $k
+          if (-not ($k -match "owner: pw1\.")) { throw "no owner key" }
+          & $exe --add-key partner | Out-Null
+          $py = @'
+          import os, sqlite3
+          c = sqlite3.connect(os.path.join(os.environ["PARKWAIT_DATA"], "parkwait.db"))
+          print("readings by source:", c.execute("SELECT source, COUNT(*) FROM readings GROUP BY source").fetchall())
+          assert c.execute("SELECT COUNT(*) FROM readings").fetchone()[0] > 0
+          '@
+          python -c $py
+          $p = Start-Process -FilePath $exe -ArgumentList "--serve" -PassThru -NoNewWindow
+          Start-Sleep -Seconds 40
+          $ok = $false
+          try {
+            $r = Invoke-WebRequest -Uri "https://127.0.0.1:58737/health" -SkipCertificateCheck -UseBasicParsing
+            "health: $($r.StatusCode) $($r.Content)"; $ok = $r.StatusCode -eq 200
+          } catch { "health failed: $_" }
+          Stop-Process -Id $p.Id -Force
+          if (-not $ok) { throw "server didn't answer over HTTPS" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ParkWaitServer-exe
+          path: Server/dist/ParkWaitServer.exe
+
+  release:
+    needs: [server, exe]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: art
       - name: Publish release
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          v=$(python -c "import parkwait_server;print(parkwait_server.__version__)")
+          v=$(cd Server && python3 -c "import parkwait_server;print(parkwait_server.__version__)")
           tag="server-v$v"
+          files="art/ParkWaitServer/ParkWaitServer.zip art/ParkWaitServer-exe/ParkWaitServer.exe"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" ../dist/ParkWaitServer.zip --clobber
+            gh release upload "$tag" $files --clobber
           else
-            gh release create "$tag" ../dist/ParkWaitServer.zip --title "ParkWait server $v" --notes "Home server for ParkWait. Forecasts are estimates."
+            gh release create "$tag" $files --title "ParkWait server $v" --notes "ParkWaitServer.exe: double-click on the Windows PC. Forecasts are estimates."
           fi

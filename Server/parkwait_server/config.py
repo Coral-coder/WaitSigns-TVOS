@@ -1,6 +1,7 @@
 import json
 import os
 import secrets
+import sys
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
@@ -9,6 +10,9 @@ def data_dir() -> Path:
     base = os.environ.get("PARKWAIT_DATA")
     if base:
         p = Path(base)
+    elif os.name == "nt" and getattr(sys, "frozen", False):
+        # The .exe keeps its data in the same place install.ps1 used, so history carries over.
+        p = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "ParkWaitServer" / "data"
     elif os.name == "nt":
         p = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "ParkWaitServer" / "data"
     else:
