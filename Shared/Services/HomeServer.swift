@@ -98,6 +98,8 @@ final class HomeServer {
     var pairNotice: String?
     /// True when the last call that worked went over the home network.
     private(set) var viaHome = false
+    /// False until a call has worked since pairing; until then the home address is tried first.
+    private var routeKnown = false
 
     static let defaultPort = 58737
 
@@ -112,6 +114,7 @@ final class HomeServer {
 
     private var session: URLSession?
     private var sessionPin = ""
+    private var pinned: PinnedTrust?
 
     init() {
         address = UserDefaults.standard.string(forKey: "homeServer.address") ?? ""
@@ -119,6 +122,7 @@ final class HomeServer {
         token = Keychain.get("homeServer.token") ?? ""
         pairedAs = UserDefaults.standard.string(forKey: "homeServer.name")
         viaHome = UserDefaults.standard.bool(forKey: "homeServer.viaHome")
+        routeKnown = UserDefaults.standard.bool(forKey: "homeServer.routeKnown")
         if token.isEmpty, let synced = Pairing.load() {
             address = synced.address
             lanAddress = synced.lan
@@ -140,13 +144,16 @@ final class HomeServer {
 
     var baseURL: URL? { Self.url(address) ?? Self.url(lanAddress) }
 
-    /// Where to try, the one that worked last first.
+    /// Where to try: the one that worked last first; the home address first until one has worked.
     private var bases: [URL] {
         var list = [Self.url(address), Self.url(lanAddress)].compactMap { $0 }
         if list.count == 2 && list[0] == list[1] { list.removeLast() }
-        if viaHome && list.count == 2 { list.reverse() }
+        if (viaHome || !routeKnown) && list.count == 2 { list.reverse() }
         return list
     }
+
+    /// First 8 characters of the certificate fingerprint in the key, as the server window shows it.
+    var certificateID: String? { key.map { String($0.fingerprint.prefix(8)) } }
 
     // MARK: Pairing by code
 
@@ -167,6 +174,8 @@ final class HomeServer {
         token = k
         pairedAs = v("name")
         viaHome = address.isEmpty
+        routeKnown = false
+        UserDefaults.standard.set(false, forKey: "homeServer.routeKnown")
         status = nil
         session = nil
         Pairing(address: address, lan: lanAddress, key: k, name: pairedAs).save()
@@ -224,15 +233,20 @@ final class HomeServer {
         guard !list.isEmpty else { throw ServerError.notSetUp }
         guard let key else { throw token.isEmpty ? ServerError.notSetUp : ServerError.badKeyFormat }
         if session == nil || sessionPin != key.fingerprint {
-            session = URLSession(configuration: .ephemeral, delegate: PinnedTrust(fingerprint: key.fingerprint), delegateQueue: nil)
+            let trust = PinnedTrust(fingerprint: key.fingerprint)
+            pinned = trust
+            session = URLSession(configuration: .ephemeral, delegate: trust, delegateQueue: nil)
             sessionPin = key.fingerprint
         }
         let lan = Self.url(lanAddress)
         var failure: Error = ServerError.notSetUp
+        var mismatch: ServerError?
         for (i, base) in list.enumerated() {
+            pinned?.forget(host: base.host ?? "")
             var c = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
             if !query.isEmpty { c.queryItems = query }
-            var r = URLRequest(url: c.url!, timeoutInterval: i < list.count - 1 ? 8 : 20)
+            let isHome = base == lan
+            var r = URLRequest(url: c.url!, timeoutInterval: i < list.count - 1 ? (isHome ? 4 : 8) : 20)
             r.setValue("Bearer \(key.token)", forHTTPHeaderField: "Authorization")
             r.setValue(deviceName, forHTTPHeaderField: "X-ParkWait-Device")
             if let body {
@@ -245,27 +259,30 @@ final class HomeServer {
                 let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
                 switch code {
                 case 200:
-                    let home = base == lan
-                    if home != viaHome {
-                        viaHome = home
-                        UserDefaults.standard.set(home, forKey: "homeServer.viaHome")
+                    if isHome != viaHome {
+                        viaHome = isHome
+                        UserDefaults.standard.set(isHome, forKey: "homeServer.viaHome")
+                    }
+                    if !routeKnown {
+                        routeKnown = true
+                        UserDefaults.standard.set(true, forKey: "homeServer.routeKnown")
                     }
                     return data
                 case 401: throw ServerError.badToken
                 case 429: throw ServerError.tooManyTries
                 default: throw ServerError.http(code)
                 }
-            } catch let e as URLError where Self.unreachable(e) && i < list.count - 1 {
+            } catch let e as URLError {
+                // A different certificate at this address is reported over any other failure; the other address is still tried.
+                if let seen = pinned?.seen(host: base.host ?? "") {
+                    mismatch = ServerError.certMismatch(host: base.host ?? "", seen: String(seen.prefix(8)),
+                                                        expected: String(key.fingerprint.prefix(8)))
+                }
                 failure = e
                 continue
             }
         }
-        throw failure
-    }
-
-    private static func unreachable(_ e: URLError) -> Bool {
-        [.timedOut, .cannotConnectToHost, .cannotFindHost, .networkConnectionLost, .dnsLookupFailed,
-         .notConnectedToInternet, .internationalRoamingOff, .dataNotAllowed].contains(e.code)
+        throw mismatch ?? failure
     }
 
     private func get<T: Decodable>(_ type: T.Type, _ path: String, query: [URLQueryItem] = []) async throws -> T {
@@ -304,6 +321,7 @@ final class HomeServer {
 
 enum ServerError: Error {
     case notSetUp, badToken, badKeyFormat, tooManyTries, http(Int)
+    case certMismatch(host: String, seen: String, expected: String)
 
     static func describe(_ e: Error) -> String {
         switch e {
@@ -312,9 +330,13 @@ enum ServerError: Error {
         case ServerError.badKeyFormat: return "That key isn't complete. It starts with pw1. and has two dots."
         case ServerError.tooManyTries: return "Too many wrong keys from this network. Wait 10 minutes."
         case ServerError.http(let c): return "The home server answered with error \(c)."
-        case let u as URLError where u.code == .cancelled || u.code == .serverCertificateUntrusted
-            || u.code == .serverCertificateHasUnknownRoot || u.code == .secureConnectionFailed:
-            return "The server's certificate doesn't match your key."
+        case ServerError.certMismatch(let host, let seen, let expected):
+            return "The server at \(host) has certificate ID \(seen), but your code is for \(expected). Scan the code in the server window again."
+        case let u as URLError where u.code == .cancelled:
+            return "The connection was stopped before the home server answered. Try Check connection again."
+        case let u as URLError where u.code == .secureConnectionFailed || u.code == .serverCertificateUntrusted
+            || u.code == .serverCertificateHasUnknownRoot:
+            return "Couldn't make a secure connection to the home server (\(u.failingURL?.host ?? "unknown address"))."
         case let u as URLError where u.code == .timedOut || u.code == .cannotConnectToHost || u.code == .notConnectedToInternet:
             return "Can't reach the home server at that address and port."
         case is DecodingError: return "The home server sent something this version can't read."
@@ -324,9 +346,22 @@ enum ServerError: Error {
 }
 
 /// Accepts only the server whose certificate's SHA-256 matches the fingerprint in the person's key.
-final class PinnedTrust: NSObject, URLSessionDelegate {
+final class PinnedTrust: NSObject, URLSessionDelegate, @unchecked Sendable {
     let fingerprint: String
+    private let lock = NSLock()
+    private var mismatched: [String: String] = [:]
     init(fingerprint: String) { self.fingerprint = fingerprint }
+
+    func forget(host: String) {
+        lock.lock(); defer { lock.unlock() }
+        mismatched[host] = nil
+    }
+
+    /// The other certificate's fingerprint, if the server at this host presented one that didn't match.
+    func seen(host: String) -> String? {
+        lock.lock(); defer { lock.unlock() }
+        return mismatched[host]
+    }
 
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge) async
         -> (URLSession.AuthChallengeDisposition, URLCredential?) {
@@ -337,7 +372,12 @@ final class PinnedTrust: NSObject, URLSessionDelegate {
             return (.cancelAuthenticationChallenge, nil)
         }
         let der = SecCertificateCopyData(leaf) as Data
-        guard Self.sha256Hex(der) == fingerprint else { return (.cancelAuthenticationChallenge, nil) }
+        let got = Self.sha256Hex(der)
+        let host = challenge.protectionSpace.host
+        lock.lock()
+        if got == fingerprint { mismatched[host] = nil } else { mismatched[host] = got }
+        lock.unlock()
+        guard got == fingerprint else { return (.cancelAuthenticationChallenge, nil) }
         return (.useCredential, URLCredential(trust: trust))
     }
 

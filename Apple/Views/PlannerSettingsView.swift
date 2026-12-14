@@ -135,7 +135,9 @@ struct HomeServerSection: View {
             }
             if server.isSetUp {
                 if let name = server.pairedAs { LabeledContent("Paired as", value: name) }
-                LabeledContent("Reaching it", value: server.viaHome ? "on the home network" : "over the internet")
+                LabeledContent("Reaching it", value: server.status == nil ? "not connected yet"
+                               : (server.viaHome ? "on the home network" : "over the internet"))
+                if let id = server.certificateID { LabeledContent("Certificate ID", value: id) }
                 Button(server.checking ? "Checking…" : "Check connection") { Task { await server.check() } }
                     .disabled(server.checking)
             }

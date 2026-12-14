@@ -46,6 +46,8 @@ def main():
     from .api import make_app
     cert, key = tls.ensure()
     threading.Thread(target=rec.loop, daemon=True, name="recorder").start()
+    from . import updater
+    updater.start()
     try:
         uvicorn.run(make_app(db, cfg, rec), host=cfg.host, port=cfg.port, log_level="warning",
                     ssl_certfile=str(cert), ssl_keyfile=str(key))
