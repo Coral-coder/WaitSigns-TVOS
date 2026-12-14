@@ -103,8 +103,8 @@ final class MediaStore {
 
     /// Free space left for uploads, in bytes, or nil when the system won't say.
     nonisolated static func freeSpace() -> Int64? {
-        let values = try? root.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        return values?.volumeAvailableCapacityForImportantUsage
+        let values = try? root.resourceValues(forKeys: [.volumeAvailableCapacityKey])
+        return values?.volumeAvailableCapacity.map(Int64.init)
     }
 
     /// Loads a photo scaled to fit the screen, so a 48 MP picture never sits in memory whole.
