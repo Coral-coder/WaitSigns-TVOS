@@ -3,7 +3,7 @@ import Observation
 
 /// One of the screens the sign cycles through.
 enum SignScreen: String, Codable, CaseIterable, Identifiable {
-    case welcome, waits, greetings, hours, countdown, photos
+    case welcome, waits, greetings, map, hours, countdown, photos
 
     var id: String { rawValue }
 
@@ -12,6 +12,7 @@ enum SignScreen: String, Codable, CaseIterable, Identifiable {
         case .welcome: return "Welcome"
         case .waits: return "Ride waits"
         case .greetings: return "Character greetings"
+        case .map: return "Park map"
         case .hours: return "Park hours"
         case .countdown: return "Countdown"
         case .photos: return "Photos"
@@ -80,6 +81,12 @@ struct AppSettings: Codable, Equatable {
     /// Up to four ids (streams or shows) for multiview.
     var multiview: [UUID] = []
     var autoConnectTransmitter: Bool = true
+    /// Streamers across the top of the sign.
+    var streamers: Bool = true
+    /// A moving line along the bottom with the shortest waits and next shows.
+    var ticker: Bool = true
+    /// Screens this copy has offered before, so new kinds of screen are switched on once after an update.
+    var seenScreens: [String] = SignScreen.allCases.map(\.rawValue)
     /// Pairing code the phone page must send.
     var pin: String = AppSettings.newPin()
 
@@ -92,6 +99,7 @@ struct AppSettings: Codable, Equatable {
     enum CodingKeys: String, CodingKey {
         case guestName, parkIds, countdownTitle, countdownDate, screens, secondsPerScreen
         case sortByWait, hideClosed, use24Hour, streams, multiview, autoConnectTransmitter, pin
+        case streamers, ticker, seenScreens
     }
 
     init(from decoder: Decoder) throws {
@@ -112,6 +120,17 @@ struct AppSettings: Codable, Equatable {
         autoConnectTransmitter = try c.decodeIfPresent(Bool.self, forKey: .autoConnectTransmitter) ?? d.autoConnectTransmitter
         let p = try c.decodeIfPresent(String.self, forKey: .pin) ?? ""
         pin = p.count == 4 && p.allSatisfy(\.isNumber) ? p : AppSettings.newPin()
+        streamers = try c.decodeIfPresent(Bool.self, forKey: .streamers) ?? d.streamers
+        ticker = try c.decodeIfPresent(Bool.self, forKey: .ticker) ?? d.ticker
+        // Settings saved before a screen kind existed: switch the new kind on once, in its place.
+        let seen = try c.decodeIfPresent([String].self, forKey: .seenScreens)
+            ?? ["welcome", "waits", "greetings", "hours", "countdown", "photos"]
+        let added = SignScreen.allCases.filter { !seen.contains($0.rawValue) && !screens.contains($0) }
+        if !added.isEmpty {
+            let keep = Set(screens + added)
+            screens = SignScreen.allCases.filter { keep.contains($0) }
+        }
+        seenScreens = SignScreen.allCases.map(\.rawValue)
     }
 }
 

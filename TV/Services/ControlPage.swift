@@ -67,6 +67,8 @@ progress { width:100%; height:8px; }
   <div id="screens"></div>
   <div class="chk"><input id="sortByWait" type="checkbox"><span>Longest waits first</span></div>
   <div class="chk"><input id="hideClosed" type="checkbox"><span>Hide closed rides</span></div>
+  <div class="chk"><input id="streamers" type="checkbox"><span>Streamers</span></div>
+  <div class="chk"><input id="ticker" type="checkbox"><span>Moving line of short waits and shows</span></div>
   <div class="chk"><input id="use24Hour" type="checkbox"><span>24-hour clock</span></div>
   <button onclick="saveSettings()">Save</button>
 </section>
@@ -127,7 +129,7 @@ progress { width:100%; height:8px; }
 </div>
 
 <script>
-const SCREENS = {welcome:"Welcome", waits:"Ride waits", greetings:"Character greetings", hours:"Park hours", countdown:"Countdown", photos:"Photos"};
+const SCREENS = {welcome:"Welcome", waits:"Ride waits", greetings:"Character greetings", map:"Park map", hours:"Park hours", countdown:"Countdown", photos:"Photos"};
 let pin = new URLSearchParams(location.search).get("pin") || localStorage.getItem("ws_pin") || "";
 let st = null;
 const $ = id => document.getElementById(id);
@@ -197,7 +199,7 @@ function render(s, fillForm) {
     $("countdownTitle").value = S.countdownTitle || "";
     $("countdownDate").value = localInput(S.countdownDate);
     $("secondsPerScreen").value = S.secondsPerScreen;
-    for (const k of ["sortByWait","hideClosed","use24Hour","autoConnectTransmitter"]) $(k).checked = !!S[k];
+    for (const k of ["sortByWait","hideClosed","use24Hour","autoConnectTransmitter","streamers","ticker"]) $(k).checked = !!S[k];
     $("screens").innerHTML = Object.entries(SCREENS).map(([k,v]) =>
       `<div class="chk"><input type="checkbox" data-screen="${k}" ${S.screens.includes(k) ? "checked" : ""}><span>${esc(v)}</span></div>`).join("");
     let lastDest = "";
@@ -239,7 +241,7 @@ function gather() {
   S.countdownDate = d ? new Date(d).toISOString().replace(/\.\d{3}Z$/, "Z") : null;
   if (!S.countdownDate) delete S.countdownDate;
   S.secondsPerScreen = Math.min(300, Math.max(5, parseFloat($("secondsPerScreen").value) || 15));
-  for (const k of ["sortByWait","hideClosed","use24Hour","autoConnectTransmitter"]) S[k] = $(k).checked;
+  for (const k of ["sortByWait","hideClosed","use24Hour","autoConnectTransmitter","streamers","ticker"]) S[k] = $(k).checked;
   S.screens = [...document.querySelectorAll("[data-screen]")].filter(e => e.checked).map(e => e.dataset.screen);
   S.parkIds = [...document.querySelectorAll("[data-park]")].filter(e => e.checked).map(e => e.dataset.park);
   S.multiview = [...document.querySelectorAll("[data-multi]")].filter(e => e.checked).map(e => e.dataset.multi).slice(0, 4);

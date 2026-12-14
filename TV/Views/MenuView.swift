@@ -124,6 +124,8 @@ private struct SetupTab: View {
                 Section("Sign") {
                     Toggle("Longest waits first", isOn: $store.settings.sortByWait)
                     Toggle("Hide closed rides", isOn: $store.settings.hideClosed)
+                    Toggle("Streamers", isOn: $store.settings.streamers)
+                    Toggle("Moving line of short waits and shows", isOn: $store.settings.ticker)
                     Toggle("24-hour clock", isOn: $store.settings.use24Hour)
                     Button("Seconds per screen: \(Int(model.settings.secondsPerScreen))") {
                         let steps: [Double] = [8, 10, 15, 20, 30, 45, 60]

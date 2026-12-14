@@ -5,6 +5,7 @@ enum SignSlide: Identifiable, Equatable {
     case welcome
     case waits(parkId: String, page: Int, pages: Int)
     case greetings(parkId: String, page: Int, pages: Int)
+    case map(parkId: String)
     case hours
     case countdown
     case photo(String)
@@ -14,6 +15,7 @@ enum SignSlide: Identifiable, Equatable {
         case .welcome: return "welcome"
         case .waits(let p, let i, _): return "waits-\(p)-\(i)"
         case .greetings(let p, let i, _): return "greet-\(p)-\(i)"
+        case .map(let p): return "map-\(p)"
         case .hours: return "hours"
         case .countdown: return "countdown"
         case .photo(let n): return "photo-\(n)"
@@ -25,6 +27,7 @@ enum SignSlide: Identifiable, Equatable {
         case .welcome: return .welcome
         case .waits: return .waits
         case .greetings: return .greetings
+        case .map: return .map
         case .hours: return .hours
         case .countdown: return .countdown
         case .photo: return .photos
@@ -80,8 +83,18 @@ struct SignView: View {
             } else {
                 let slide = slides[min(index, slides.count - 1)]
                 content(for: slide)
+                    .padding(.top, host.signSettings.streamers ? 56 : 0)
+                    .padding(.bottom, host.signSettings.ticker ? 48 : 0)
                     .id(slide.id)
                     .transition(.opacity)
+            }
+            if host.signSettings.streamers {
+                VStack { Streamers().frame(height: 150); Spacer() }
+                    .allowsHitTesting(false)
+            }
+            if host.signSettings.ticker {
+                VStack { Spacer(); TickerBar(boards: host.parks.boards, use24: host.signSettings.use24Hour) }
+                    .allowsHitTesting(false)
             }
             if paused {
                 VStack {
@@ -155,6 +168,10 @@ struct SignView: View {
             if let b = board(id) {
                 GreetingsSlide(board: b, rides: pageOf(greetings(b), page), page: page, pages: pages)
             }
+        case .map(let id):
+            if let b = board(id) {
+                MapSlide(board: b, places: host.parks.places)
+            }
         case .hours:
             HoursSlide(boards: host.parks.boards, use24: s.use24Hour)
         case .countdown:
@@ -217,6 +234,10 @@ struct SignView: View {
                     guard !list.isEmpty else { continue }
                     let n = pages(list.count)
                     for p in 0..<n { out.append(.greetings(parkId: b.id, page: p, pages: n)) }
+                }
+            case .map:
+                for b in host.parks.boards where MapSlide.placedRides(b, host.parks.places) >= 5 {
+                    out.append(.map(parkId: b.id))
                 }
             case .hours:
                 if !host.parks.boards.isEmpty { out.append(.hours) }
