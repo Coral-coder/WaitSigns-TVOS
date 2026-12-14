@@ -13,6 +13,9 @@ struct ParkMapView: View {
     @State private var routeFor: String?
     @State private var routing = false
     @State private var routeError: String?
+    @State private var heat = false
+    @State private var heatSpots: [HeatSpot] = []
+    @State private var heatNote: String?
 
     var body: some View {
         NavigationStack {
@@ -47,6 +50,7 @@ struct ParkMapView: View {
                                 Label(l.label, systemImage: l.symbol)
                             }
                         }
+                        Toggle(isOn: $heat) { Label("Crowd heat", systemImage: "flame") }
                         Divider()
                         Toggle(isOn: $hybrid) { Label("Satellite", systemImage: "globe.americas") }
                     } label: {
@@ -72,6 +76,12 @@ struct ParkMapView: View {
             #if os(iOS)
             UserAnnotation()
             #endif
+            if heat {
+                ForEach(heatSpots) { h in
+                    MapCircle(center: h.coordinate, radius: h.radius)
+                        .foregroundStyle(Theme.waitColor(Int(h.minutes)).opacity(0.32))
+                }
+            }
             ForEach(shown) { p in
                 Annotation(p.name, coordinate: p.coordinate, anchor: .center) {
                     PinMark(pin: p, selected: selection == p.id, favorite: model.isFavorite(p.id))
@@ -107,6 +117,7 @@ struct ParkMapView: View {
             .padding(.bottom, 8)
         }
         .onAppear { fit(b, pins) }
+        .task(id: HeatKey(on: heat, park: b.id, updated: b.liveUpdated)) { if heat { await loadHeat(b) } }
         .onChange(of: b.id) { _, _ in
             selection = nil
             clearRoute()
@@ -143,6 +154,7 @@ struct ParkMapView: View {
                 Spacer()
                 Text(Fmt.ago(b.liveUpdated)).font(.caption).foregroundStyle(.secondary)
             }
+            if heat, let heatNote { Text(heatNote).font(.caption2).foregroundStyle(.secondary) }
             if !short.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -279,6 +291,28 @@ struct ParkMapView: View {
     }
 
     // MARK: - Pins
+
+    /// Crowd heat: the home server's reading when it's set up (live, or its forecast when the park is closed),
+    /// otherwise this device's live waits.
+    private func loadHeat(_ b: ParkBoard) async {
+        if model.homeServer.isSetUp {
+            do {
+                let h = try await model.homeServer.heatmap(park: b.id)
+                heatSpots = h.points.map { HeatSpot(id: $0.id, coordinate: .init(latitude: $0.lat, longitude: $0.lon), minutes: $0.minutes) }
+                heatNote = h.source == "live" ? "Heat: live waits from your home server." : "Heat: home server estimate for now."
+                return
+            } catch {
+                heatNote = ServerError.describe(error) + " Heat is from this device's live waits."
+            }
+        } else {
+            heatNote = "Heat: live waits."
+        }
+        let points = model.parks.places
+        heatSpots = b.rides.compactMap { r in
+            guard r.status == .operating, let w = r.wait, let pt = points[r.id] else { return nil }
+            return HeatSpot(id: r.id, coordinate: .init(latitude: pt.latitude, longitude: pt.longitude), minutes: Double(w))
+        }
+    }
 
     private func pins(for b: ParkBoard) -> [MapPin] {
         let info = model.parks.placeInfo
@@ -450,4 +484,18 @@ struct ReturnChip: View {
         .font(.caption)
         .foregroundStyle(window.isAvailable ? Theme.gold : Theme.dim)
     }
+}
+
+struct HeatSpot: Identifiable {
+    let id: String
+    let coordinate: CLLocationCoordinate2D
+    let minutes: Double
+    /// Longer waits spread wider, from 30 m up to about 150 m.
+    var radius: CLLocationDistance { 30 + min(minutes, 120) }
+}
+
+private struct HeatKey: Equatable {
+    let on: Bool
+    let park: String
+    let updated: Date?
 }

@@ -39,6 +39,7 @@ struct PlannerSettingsView: View {
                 } footer: {
                     Text("Everything is learned and kept on this device.")
                 }
+                HomeServerSection()
                 Section("Apple TV") {
                     if let name = model.tvSync.tvName {
                         LabeledContent("Found", value: name)
@@ -66,6 +67,7 @@ struct PlannerSettingsView: View {
                 }
                 Section {
                     Text("Live data from ThemeParks.wiki. Weather from Open-Meteo.").font(.footnote).foregroundStyle(.secondary)
+                    if model.homeServer.isSetUp { QueueTimesCredit() }
                 }
             }
             .navigationTitle("Settings")
@@ -114,5 +116,52 @@ struct ParkChooser: View {
             }
         }
         .navigationTitle("Parks")
+    }
+}
+
+/// Address and token for the ParkWait server on the home PC.
+struct HomeServerSection: View {
+    @Environment(PlannerModel.self) private var model
+
+    var body: some View {
+        @Bindable var server = model.homeServer
+        Section {
+            TextField("Address, like pegasus.your-tailnet.ts.net", text: $server.address)
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                .keyboardType(.URL)
+                #endif
+            SecureField("Token", text: $server.token)
+            Button(server.checking ? "Checking…" : "Check connection") { Task { await server.check() } }
+                .disabled(!server.isSetUp || server.checking)
+            if let s = server.status {
+                LabeledContent("Readings stored", value: s.readings.n.formatted())
+                if let m = s.model {
+                    LabeledContent("Model", value: m.device)
+                    if let mae = m.holdoutMae { LabeledContent("Typical miss", value: "\(Int(mae.rounded())) min") }
+                } else {
+                    Text("Not trained yet. It needs more recorded waits.").foregroundStyle(.secondary)
+                }
+                let failing = s.jobs.filter { !$0.value.ok }.keys.sorted()
+                if !failing.isEmpty {
+                    Text("Not working: \(failing.joined(separator: ", "))").foregroundStyle(Theme.rose)
+                }
+            }
+            if let e = server.lastError { Text(e).foregroundStyle(Theme.rose) }
+        } header: {
+            Text("Home server")
+        } footer: {
+            Text("Your PC over Tailscale. It records all day and does the forecasting.")
+        }
+        .task { if server.isSetUp && server.status == nil { await server.check() } }
+    }
+}
+
+/// Queue-Times asks that its data is credited where it's shown.
+struct QueueTimesCredit: View {
+    var body: some View {
+        Link("Powered by Queue-Times.com", destination: URL(string: "https://queue-times.com/")!)
+            .font(.footnote)
     }
 }
