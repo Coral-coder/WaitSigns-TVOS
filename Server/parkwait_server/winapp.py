@@ -1,127 +1,661 @@
-"""What ParkWaitServer.exe does when it's double-clicked on Windows.
+"""ParkWait Server for Windows: the window that runs the home server and pairs phones by QR code.
 
-It copies itself to %ProgramData%\\ParkWaitServer, sets itself to start with Windows (as a background task that
-restarts if it stops), opens the port in Windows Firewall, starts the server, then shows the address and keys.
-Run again at any time to see them; it updates the installed copy if this one is newer.
+Opening ParkWaitServer.exe shows the window. The first time (and whenever a newer copy is opened) it puts itself in
+%ProgramData%\\ParkWaitServer, replaces the older install.ps1 setup (stops it, removes its Python copy and its
+start-up task, keeps the data folder), sets the server to start with Windows in the background, opens the port in
+Windows Firewall and adds Start menu and desktop shortcuts. The server keeps running after the window is closed.
 """
+import hashlib
+import ipaddress
 import json
 import os
 import shutil
+import ssl
 import subprocess
 import sys
+import threading
 import time
+import urllib.request
 from pathlib import Path
+from urllib.parse import urlencode
 
 from . import __version__
 
 TASK = "ParkWait Server"
+NO_WINDOW = 0x08000000 if os.name == "nt" else 0
+
+
+def root():
+    return Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "ParkWaitServer"
+
+
+def target():
+    return root() / "ParkWaitServer.exe"
+
+
+def _run(args):
+    return subprocess.run(args, capture_output=True, text=True, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
 
 
 def _ps(script):
-    r = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
-                       capture_output=True, text=True)
+    r = _run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
     if r.returncode != 0:
-        raise RuntimeError((r.stderr or r.stdout).strip()[:500])
-    return r.stdout
+        raise RuntimeError((r.stderr or r.stdout).strip()[:400])
+    return r.stdout.strip()
 
 
-def _step(msg):
-    print(f"  {msg}", flush=True)
+def _q(s):
+    return str(s).replace("'", "''")
 
 
-def install_and_show():
+def _sha(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+# MARK: - Windows side: install, replace the old setup, start and stop
+
+def setup_state():
+    """The start-up task and its firewall rule, as Windows has them now."""
+    out = _ps(f"""
+$t = Get-ScheduledTask -TaskName '{TASK}' -ErrorAction SilentlyContinue
+$f = Get-NetFirewallRule -DisplayName '{TASK}' -ErrorAction SilentlyContinue | Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue | Select-Object -First 1
+[pscustomobject]@{{
+  exe = if ($t) {{ $t.Actions[0].Execute }} else {{ $null }}
+  args = if ($t) {{ $t.Actions[0].Arguments }} else {{ $null }}
+  fw = if ($f) {{ $f.Program }} else {{ $null }}
+}} | ConvertTo-Json -Compress
+""")
+    return json.loads(out) if out else {}
+
+
+def kill_servers():
+    """Ends every running copy of the server: the old Python one and the .exe one. Leaves this window alone."""
+    _run(["schtasks", "/End", "/TN", TASK])
+    _ps(f"""
+Get-CimInstance Win32_Process | Where-Object {{
+  $_.ProcessId -ne {os.getpid()} -and $_.CommandLine -and (
+    $_.CommandLine -like '*parkwait_server*' -or ($_.Name -eq 'ParkWaitServer.exe' -and $_.CommandLine -like '*--serve*'))
+}} | ForEach-Object {{ Invoke-CimMethod -InputObject $_ -MethodName Terminate | Out-Null }}
+""")
+
+
+def install(log):
+    """Puts this copy in place and sets everything up. Returns True if it changed anything."""
     from . import keys, tls
     from .config import Config, data_dir
 
-    print(f"ParkWait server {__version__}\n", flush=True)
-    root = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "ParkWaitServer"
-    root.mkdir(parents=True, exist_ok=True)
-    target = root / "ParkWaitServer.exe"
     me = Path(sys.executable).resolve()
+    tgt = target()
+    root().mkdir(parents=True, exist_ok=True)
+    state = setup_state()
+    legacy = [p for p in (root() / "venv", root() / "app", root() / "requirements.txt") if p.exists()]
+    old_task = (state.get("exe") or "").lower().endswith("cmd.exe")
+    same_file = tgt.exists() and me == tgt.resolve()
+    stale = not tgt.exists() or (not same_file and _sha(me) != _sha(tgt))
+    task_ok = (state.get("exe") or "").lower() == str(tgt).lower() and (state.get("args") or "") == "--serve"
+    fw_ok = (state.get("fw") or "").lower() == str(tgt).lower()
+    changed = False
 
-    _step("Stopping the running copy, if any")
-    subprocess.run(["schtasks", "/End", "/TN", TASK], capture_output=True)
-    time.sleep(2)
-    if me != target.resolve():
-        _step(f"Copying to {target}")
-        for _ in range(10):
+    if legacy or old_task:
+        log("Found the older setup (install.ps1). Stopping it.")
+        kill_servers()
+        time.sleep(2)
+        for p in legacy:
+            log(f"Removing {p.name}")
+            for _ in range(5):
+                try:
+                    if p.is_dir():
+                        shutil.rmtree(p)
+                    else:
+                        p.unlink()
+                    break
+                except OSError:
+                    time.sleep(1)
+            else:
+                log(f"Couldn't remove {p}. It's no longer used.")
+        changed = True
+
+    if stale:
+        log("Stopping the server to put this version in place")
+        kill_servers()
+        time.sleep(2)
+        for _ in range(15):
             try:
-                shutil.copy2(me, target)
+                shutil.copy2(me, tgt)
                 break
             except PermissionError:
                 time.sleep(1)
         else:
-            raise RuntimeError(f"Couldn't replace {target}; it's still in use.")
+            raise RuntimeError(f"Couldn't replace {tgt}. Close any other ParkWait Server window and open this one again.")
+        log(f"Installed version {__version__}")
+        changed = True
 
-    _step("Making keys and the certificate")
     cfg = Config.load()
     keys.ensure("owner", cfg.token)
     if "partner" not in keys.load():
         keys.add("partner")
-    fp = tls.fingerprint()
+        log("Made a key for your partner")
+    tls.ensure()
 
-    _step("Setting it to start with Windows")
-    exe = str(target).replace("'", "''")
-    data = str(data_dir()).replace("'", "''")
-    _ps(f"""
-$a = New-ScheduledTaskAction -Execute '{exe}' -Argument '--serve' -WorkingDirectory '{data}'
+    if not task_ok or changed:
+        log("Setting the server to start with Windows")
+        _ps(f"""
+$a = New-ScheduledTaskAction -Execute '{_q(tgt)}' -Argument '--serve' -WorkingDirectory '{_q(data_dir())}'
 $t = New-ScheduledTaskTrigger -AtStartup
 $s = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 $p = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -RunLevel Highest
 Register-ScheduledTask -TaskName '{TASK}' -Action $a -Trigger $t -Settings $s -Principal $p -Force | Out-Null
 """)
-
-    _step(f"Opening port {cfg.port} in Windows Firewall")
-    _ps(f"""
+    if not fw_ok or changed:
+        log(f"Opening port {cfg.port} in Windows Firewall")
+        _ps(f"""
 Get-NetFirewallRule -DisplayName '{TASK}' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-New-NetFirewallRule -DisplayName '{TASK}' -Direction Inbound -Program '{exe}' -Protocol TCP -LocalPort {cfg.port} -Action Allow | Out-Null
+New-NetFirewallRule -DisplayName '{TASK}' -Direction Inbound -Program '{_q(tgt)}' -Protocol TCP -LocalPort {cfg.port} -Action Allow | Out-Null
 """)
+    _ps(f"""
+$w = New-Object -ComObject WScript.Shell
+foreach ($d in @("$env:ProgramData\\Microsoft\\Windows\\Start Menu\\Programs", "$env:PUBLIC\\Desktop")) {{
+  $l = Join-Path $d 'ParkWait Server.lnk'
+  if (-not (Test-Path $l)) {{ $s = $w.CreateShortcut($l); $s.TargetPath = '{_q(tgt)}'; $s.WorkingDirectory = '{_q(root())}'; $s.Save() }}
+}}
+""")
+    if changed or not health():
+        log("Starting the server")
+        start()
+    return changed
 
-    _step("Starting the server")
-    net_file = data_dir() / "network.json"
-    started = time.time()
-    if net_file.exists():
-        net_file.unlink()
-    subprocess.run(["schtasks", "/Run", "/TN", TASK], capture_output=True, check=True)
 
-    _step("Waiting for the router to open the port (up to a minute)")
-    net = None
-    while time.time() - started < 75:
-        if net_file.exists():
+def start():
+    r = _run(["schtasks", "/Run", "/TN", TASK])
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or r.stdout).strip()[:300])
+
+
+def stop():
+    kill_servers()
+
+
+def task_state():
+    r = _run(["schtasks", "/Query", "/TN", TASK, "/FO", "CSV", "/NH"])
+    if r.returncode != 0 or not r.stdout.strip():
+        return "missing"
+    cols = r.stdout.strip().splitlines()[-1].split('","')
+    return cols[-1].strip().strip('"')
+
+
+# MARK: - Reading the server
+
+def _ctx():
+    from .config import data_dir
+    cert = data_dir() / "tls" / "cert.pem"
+    return ssl.create_default_context(cafile=str(cert)) if cert.exists() else None
+
+
+def _port():
+    from .config import data_dir
+    try:
+        return int(json.loads((data_dir() / "config.json").read_text(encoding="utf-8")).get("port") or 58737)
+    except (OSError, ValueError):
+        return 58737
+
+
+def _get(path, token=None, timeout=4):
+    req = urllib.request.Request(f"https://127.0.0.1:{_port()}{path}")
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    req.add_header("X-ParkWait-Device", "Windows app on this PC")
+    with urllib.request.urlopen(req, timeout=timeout, context=_ctx()) as r:
+        return json.loads(r.read())
+
+
+def health():
+    try:
+        return bool(_get("/health", timeout=3).get("ok"))
+    except Exception:  # noqa: BLE001 - not running yet
+        return False
+
+
+def is_private(ip):
+    try:
+        a = ipaddress.ip_address(ip)
+        return a.is_private or a in ipaddress.ip_network("100.64.0.0/10")
+    except ValueError:
+        return False
+
+
+def snapshot():
+    """Everything the window shows, read in one go off the UI thread."""
+    from . import clients, keys, tls
+    from .config import data_dir
+    from .upnp import local_ip
+
+    snap = {"port": _port(), "running": health(), "task": task_state() if os.name == "nt" else "n/a"}
+    try:
+        snap["network"] = json.loads((data_dir() / "network.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        snap["network"] = None
+    net = snap["network"] or {}
+    snap["external_ip"] = net.get("external_ip")
+    snap["lan_ip"] = net.get("internal") or local_ip()
+    people = keys.load()
+    snap["people"] = people
+    snap["fingerprint"] = tls.fingerprint() if (data_dir() / "tls" / "cert.pem").exists() else None
+    snap["clients"] = clients.load()
+    snap["status"] = None
+    if snap["running"] and "owner" in people:
+        try:
+            snap["status"] = _get("/v1/status", people["owner"]["token"], timeout=8)
+        except Exception as e:  # noqa: BLE001
+            snap["status_error"] = str(e)
+    return snap
+
+
+def pairing_link(name, token, fingerprint, host, lan, port):
+    """What the QR code holds. ParkWait opens it and fills in the address and key."""
+    from . import keys
+    q = {"key": keys.pairing(token, fingerprint), "port": port, "name": name}
+    if host and not is_private(host):
+        q["host"] = host
+    if lan:
+        q["lan"] = lan
+    return "parkwait://pair?" + urlencode(q)
+
+
+def ago(ts):
+    if not ts:
+        return "never"
+    s = int(time.time() - ts)
+    if s < 60:
+        return "just now"
+    if s < 3600:
+        return f"{s // 60} min ago"
+    if s < 86400:
+        return f"{s // 3600} h ago"
+    return time.strftime("%b %d", time.localtime(ts))
+
+
+def _day(v):
+    if isinstance(v, (int, float)):
+        return time.strftime("%Y-%m-%d", time.localtime(v))
+    return str(v) if v else ""
+
+
+# MARK: - The window
+
+GOLD, ROSE, MINT, DIM = "#E8B84A", "#E5677A", "#5BD69A", "#9AA0A6"
+
+
+class Window:
+    def __init__(self, selftest=None):
+        import tkinter as tk
+        from tkinter import ttk
+        self.tk, self.ttk = tk, ttk
+        self.selftest = selftest
+        self.snap = {}
+        self.busy = True
+        self.qr_payload = ""
+        self.setup_error = None
+        self.installed = None
+        self.root = tk.Tk()
+        self.root.title("ParkWait Server")
+        self.root.geometry("1120x740")
+        self.root.minsize(980, 640)
+        try:
+            import sv_ttk
+            sv_ttk.set_theme("dark")
+        except Exception:  # noqa: BLE001 - plain theme if the dark one can't load
+            ttk.Style().theme_use("clam")
+        self.bg = ttk.Style().lookup("TFrame", "background") or "#1c1c1c"
+        self._build()
+        self.log(f"ParkWait Server {__version__}")
+        threading.Thread(target=self._setup, daemon=True).start()
+        self.root.after(500, self._tick)
+        if selftest:
+            self.root.after(300_000, self._finish_selftest)
+
+    # Layout
+
+    def _build(self):
+        tk, ttk = self.tk, self.ttk
+        r = self.root
+        r.columnconfigure(0, weight=1)
+        r.rowconfigure(2, weight=1)
+
+        top = ttk.Frame(r, padding=(18, 14, 18, 6))
+        top.grid(row=0, column=0, sticky="ew")
+        top.columnconfigure(1, weight=1)
+        ttk.Label(top, text="ParkWait Server", font=("Segoe UI Semibold", 20)).grid(row=0, column=0, sticky="w")
+        self.pill = tk.Label(top, text="  Checking…  ", font=("Segoe UI Semibold", 11), fg="#111", bg=DIM, padx=6, pady=3)
+        self.pill.grid(row=0, column=1, sticky="w", padx=14)
+        btns = ttk.Frame(top)
+        btns.grid(row=0, column=2, sticky="e")
+        self.b_start = ttk.Button(btns, text="Start", command=lambda: self._act("start"))
+        self.b_stop = ttk.Button(btns, text="Stop", command=lambda: self._act("stop"))
+        self.b_restart = ttk.Button(btns, text="Restart", command=lambda: self._act("restart"))
+        for i, b in enumerate((self.b_start, self.b_stop, self.b_restart)):
+            b.grid(row=0, column=i, padx=4)
+
+        mid = ttk.Frame(r, padding=(18, 6))
+        mid.grid(row=1, column=0, sticky="nsew")
+        mid.columnconfigure(0, weight=3)
+        mid.columnconfigure(1, weight=2)
+
+        info = ttk.LabelFrame(mid, text="Server", padding=12)
+        info.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        info.columnconfigure(1, weight=1)
+        self.rows = {}
+        for i, (key, label) in enumerate([
+                ("internet", "Internet address"), ("home", "Home address"), ("router", "Router"),
+                ("readings", "Waits stored"), ("history", "History"), ("model", "Forecast model"),
+                ("updated", "Last update"), ("version", "Version")]):
+            ttk.Label(info, text=label, foreground=DIM).grid(row=i, column=0, sticky="nw", pady=3, padx=(0, 14))
+            v = ttk.Label(info, text="…", wraplength=540, justify="left")
+            v.grid(row=i, column=1, sticky="w", pady=3)
+            self.rows[key] = v
+
+        pair = ttk.LabelFrame(mid, text="Pair a device", padding=12)
+        pair.grid(row=0, column=1, sticky="nsew")
+        pair.columnconfigure(0, weight=1)
+        self.person = tk.StringVar()
+        self.pick = ttk.Combobox(pair, textvariable=self.person, state="readonly", width=18)
+        self.pick.grid(row=0, column=0)
+        self.pick.bind("<<ComboboxSelected>>", lambda e: self._draw_qr())
+        self.canvas = tk.Canvas(pair, width=300, height=300, highlightthickness=0, bg="white")
+        self.canvas.grid(row=1, column=0, pady=10)
+        self.qr_note = ttk.Label(pair, text="", foreground=DIM, wraplength=300, justify="center")
+        self.qr_note.grid(row=2, column=0)
+        pb = ttk.Frame(pair)
+        pb.grid(row=3, column=0, pady=(8, 0))
+        ttk.Button(pb, text="Copy link", command=self._copy).grid(row=0, column=0, padx=3)
+        ttk.Button(pb, text="Add person", command=self._add).grid(row=0, column=1, padx=3)
+        ttk.Button(pb, text="New key", command=self._rekey).grid(row=0, column=2, padx=3)
+        ttk.Button(pb, text="Remove", command=self._remove).grid(row=0, column=3, padx=3)
+
+        low = ttk.Frame(r, padding=(18, 6, 18, 14))
+        low.grid(row=2, column=0, sticky="nsew")
+        low.columnconfigure(0, weight=3)
+        low.columnconfigure(1, weight=2)
+        low.rowconfigure(0, weight=1)
+        dev = ttk.LabelFrame(low, text="Devices", padding=8)
+        dev.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        dev.columnconfigure(0, weight=1)
+        dev.rowconfigure(0, weight=1)
+        cols = ("person", "device", "address", "seen", "calls")
+        self.devices = ttk.Treeview(dev, columns=cols, show="headings", height=6)
+        for c, w, t in zip(cols, (90, 170, 130, 110, 60), ("Person", "Device", "Address", "Last seen", "Calls")):
+            self.devices.heading(c, text=t)
+            self.devices.column(c, width=w, anchor="w")
+        self.devices.grid(row=0, column=0, sticky="nsew")
+        act = ttk.LabelFrame(low, text="Activity", padding=8)
+        act.grid(row=0, column=1, sticky="nsew")
+        act.columnconfigure(0, weight=1)
+        act.rowconfigure(0, weight=1)
+        self.text = tk.Text(act, height=8, wrap="word", relief="flat", bg=self.bg, fg="#dddddd",
+                            font=("Consolas", 9), state="disabled", borderwidth=0)
+        self.text.grid(row=0, column=0, sticky="nsew")
+
+    # Activity log
+
+    def log(self, msg):
+        line = time.strftime("%H:%M  ") + msg + "\n"
+        print(line, end="", flush=True)
+
+        def put():
+            self.text.configure(state="normal")
+            self.text.insert("end", line)
+            self.text.see("end")
+            self.text.configure(state="disabled")
+        try:
+            self.root.after(0, put)
+        except RuntimeError:
+            pass
+
+    # Background work
+
+    def _setup(self):
+        try:
+            if os.name == "nt" and getattr(sys, "frozen", False):
+                self.installed = install(self.log)
+                self.log("Ready. The server keeps running when this window is closed.")
+        except Exception as e:  # noqa: BLE001 - shown in the window
+            self.setup_error = str(e)
+            self.log(f"Setup stopped: {e}")
+        finally:
+            self.busy = False
+
+    def _act(self, what):
+        if self.busy:
+            return
+        self.busy = True
+
+        def work():
             try:
-                net = json.loads(net_file.read_text(encoding="utf-8"))
-                break
-            except ValueError:
-                pass
-        time.sleep(2)
+                if what in ("stop", "restart"):
+                    self.log("Stopping the server")
+                    stop()
+                    time.sleep(2)
+                if what in ("start", "restart"):
+                    self.log("Starting the server")
+                    start()
+            except Exception as e:  # noqa: BLE001
+                self.log(f"{what.capitalize()} didn't work: {e}")
+            finally:
+                self.busy = False
+        threading.Thread(target=work, daemon=True).start()
 
-    print("", flush=True)
-    if net and net.get("ok"):
-        ip = net.get("external_ip") or "<your public IP>"
-        print(f"Router: {net.get('message')}")
-        print(f"Address for ParkWait: {ip}:{cfg.port}")
-    elif net:
-        print(f"Router: {net.get('message')}")
-        print(f"Port {cfg.port} isn't open on the router yet. The server keeps trying every 2 minutes.")
-    else:
-        print("Router: no answer yet. The server keeps trying every 2 minutes.")
-    print("")
-    for name, k in keys.load().items():
-        print(f"Key for {name}: {keys.pairing(k['token'], fp)}")
-    print("\nThe server runs in the background and starts with Windows. This window can be closed.")
-    input("Press Enter to close.")
+    def _tick(self):
+        self._refresh()
+        self.root.after(4000, self._tick)
+
+    def _refresh(self):
+        def work():
+            try:
+                s = snapshot()
+            except Exception as e:  # noqa: BLE001
+                s = {"error": str(e)}
+            self.root.after(0, lambda: self._show(s))
+        threading.Thread(target=work, daemon=True).start()
+
+    # Showing
+
+    def _show(self, s):
+        if "error" in s:
+            self.rows["router"].configure(text=s["error"], foreground=ROSE)
+            return
+        self.snap = s
+        running = s["running"]
+        if running:
+            self.pill.configure(text="  Running  ", bg=MINT)
+        elif self.busy or s.get("task") == "Running":
+            self.pill.configure(text="  Starting…  ", bg=GOLD)
+        else:
+            self.pill.configure(text="  Stopped  ", bg=ROSE)
+        self.b_start.state(["disabled"] if running or self.busy else ["!disabled"])
+        self.b_stop.state(["!disabled"] if running and not self.busy else ["disabled"])
+        self.b_restart.state(["disabled"] if self.busy else ["!disabled"])
+
+        port, net = s["port"], s.get("network") or {}
+        ext = s.get("external_ip")
+        if ext and net.get("ok") and not is_private(ext):
+            self.rows["internet"].configure(text=f"{ext}:{port}", foreground="")
+        elif ext and is_private(ext):
+            self.rows["internet"].configure(
+                text=f"The router's own internet address is private ({ext}), so it can't be reached from outside.",
+                foreground=ROSE)
+        else:
+            self.rows["internet"].configure(text="Not open yet", foreground=ROSE)
+        self.rows["home"].configure(text=f"{s.get('lan_ip') or '?'}:{port}")
+        self.rows["router"].configure(text=net.get("message") or "No answer from the router yet",
+                                      foreground="" if net.get("ok") else ROSE)
+        st = s.get("status") or {}
+        if st:
+            n = (st.get("readings") or {}).get("n") or 0
+            by = ", ".join(f"{b['source']} {b['n']:,}" for b in st.get("by_source") or [])
+            self.rows["readings"].configure(text=f"{n:,}" + (f"  ({by})" if by else ""))
+            hist = [f"{h['what']}: {h['rows']:,}  {_day(h.get('first'))} to {_day(h.get('last'))}"
+                    for h in st.get("history") or []]
+            self.rows["history"].configure(text="\n".join(hist) or "None yet")
+            m = st.get("model") or {}
+            mae = m.get("holdout_mae")
+            self.rows["model"].configure(
+                text=(f"{m.get('device', '')}" + (f", misses by {mae:.1f} min on average" if mae else ""))
+                if m else "Not trained yet")
+            jobs = st.get("jobs") or {}
+            last = max((j.get("ts") or 0 for j in jobs.values()), default=0)
+            bad = sorted(k for k, j in jobs.items() if not j.get("ok"))
+            self.rows["updated"].configure(text=ago(last) + (f"  (not working: {', '.join(bad)})" if bad else ""),
+                                           foreground=ROSE if bad else "")
+            self.rows["version"].configure(text=st.get("version", __version__))
+        else:
+            for k in ("readings", "history", "model", "updated"):
+                self.rows[k].configure(text="Waiting for the server" if not running else "…", foreground="")
+            self.rows["version"].configure(text=__version__)
+
+        names = list((s.get("people") or {}).keys())
+        if list(self.pick["values"]) != names:
+            self.pick["values"] = names
+        if self.person.get() not in names:
+            self.person.set(names[0] if names else "")
+        self._draw_qr()
+
+        self.devices.delete(*self.devices.get_children())
+        for c in sorted(s.get("clients") or [], key=lambda c: -(c.get("last") or 0)):
+            if c.get("person") in names:
+                self.devices.insert("", "end", values=(c["person"], c.get("device") or "", c.get("ip"),
+                                                        ago(c.get("last")), c.get("count", 0)))
+        if self.selftest and running and st and self.qr_payload and not getattr(self, "_tested", False):
+            self._tested = True
+            self.root.after(8000, self._finish_selftest)
+
+    def _draw_qr(self):
+        s = self.snap
+        name = self.person.get()
+        people = s.get("people") or {}
+        if not name or name not in people or not s.get("fingerprint"):
+            return
+        payload = pairing_link(name, people[name]["token"], s["fingerprint"], s.get("external_ip"),
+                               s.get("lan_ip"), s.get("port"))
+        if payload == self.qr_payload:
+            return
+        self.qr_payload = payload
+        import segno
+        m = segno.make(payload, error="m").matrix
+        cell = 300 / (len(m) + 8)
+        c = self.canvas
+        c.delete("all")
+        for y, row in enumerate(m):
+            for x, on in enumerate(row):
+                if on:
+                    c.create_rectangle((x + 4) * cell, (y + 4) * cell, (x + 5) * cell, (y + 5) * cell,
+                                       fill="black", outline="black")
+        where = "anywhere" if "host=" in payload else "on your home network only, until the router opens the port"
+        self.qr_note.configure(text=f"{name}'s key. Works {where}.")
+
+    # Buttons
+
+    def _copy(self):
+        if self.qr_payload:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(self.qr_payload)
+            self.log(f"Copied {self.person.get()}'s pairing link")
+
+    def _add(self):
+        from tkinter import simpledialog
+        from . import keys
+        name = (simpledialog.askstring("Add person", "Name", parent=self.root) or "").strip()
+        if not name:
+            return
+        if name in keys.load():
+            self.log(f"{name} already has a key")
+            return
+        keys.add(name)
+        self.person.set(name)
+        self.log(f"Made a key for {name}")
+        self._refresh()
+
+    def _rekey(self):
+        from tkinter import messagebox
+        from . import keys
+        name = self.person.get()
+        if not name or not messagebox.askyesno(
+                "New key", f"Make a new key for {name}? Their devices stop working until they scan the new code.",
+                parent=self.root):
+            return
+        keys.add(name)
+        self.log(f"New key for {name}. The old one stopped working.")
+        self._refresh()
+
+    def _remove(self):
+        from tkinter import messagebox
+        from . import keys
+        name = self.person.get()
+        if not name:
+            return
+        if name == "owner":
+            messagebox.showinfo("Remove", "Your own key can't be removed. New key replaces it.", parent=self.root)
+            return
+        if messagebox.askyesno("Remove", f"Remove {name}'s key? Their devices stop working at once.", parent=self.root):
+            keys.revoke(name)
+            self.log(f"Removed {name}'s key")
+            self.person.set("")
+            self._refresh()
+
+    # Check run on GitHub's Windows machine: records what the window shows, then closes.
+
+    def _finish_selftest(self):
+        if getattr(self, "_done", False):
+            return
+        self._done = True
+        s = self.snap or {}
+        out = {
+            "running": s.get("running"), "task": s.get("task"), "people": sorted((s.get("people") or {}).keys()),
+            "qr_start": self.qr_payload.split("key=")[0], "qr_has_lan": "lan=" in self.qr_payload,
+            "readings": ((s.get("status") or {}).get("readings") or {}).get("n"),
+            "setup_error": self.setup_error, "installed_changed": self.installed,
+            "log": self.text.get("1.0", "end").strip().splitlines(),
+        }
+        Path(self.selftest).write_text(json.dumps(out, indent=2), encoding="utf-8")
+        self.root.after(20_000, self.root.destroy)
+
+    def run(self):
+        self.root.mainloop()
+
+
+def gui():
+    Window(selftest=os.environ.get("PARKWAIT_SELFTEST")).run()
+
+
+def _streams(serve):
+    """A windowed .exe has no console: its output goes to a file in the data folder."""
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    path = os.environ.get("PARKWAIT_STDOUT")
+    if not path:
+        from .config import data_dir
+        p = data_dir() / ("server.log" if serve else "app.log")
+        try:
+            if p.exists() and p.stat().st_size > 10 << 20:
+                p.replace(p.with_suffix(".old.log"))
+        except OSError:
+            pass
+        path = str(p)
+    f = open(path, "a", encoding="utf-8", buffering=1)  # noqa: SIM115 - lives as long as the process
+    sys.stdout = sys.stdout or f
+    sys.stderr = sys.stderr or f
 
 
 def run():
-    """Entry point for the .exe."""
-    if len(sys.argv) == 1 and os.name == "nt":
-        try:
-            install_and_show()
-        except Exception as e:  # noqa: BLE001 - shown to the person, then the window waits
-            print(f"\nStopped: {e}", flush=True)
-            input("Press Enter to close.")
+    """Entry point for the .exe: no arguments opens the window; --serve runs the server (the start-up task)."""
+    args = sys.argv[1:]
+    _streams(args[:1] == ["--serve"])
+    if not args:
+        gui()
         return
-    if sys.argv[1:2] == ["--serve"]:
+    if args[:1] == ["--serve"]:
         sys.argv = [sys.argv[0]]
     from .__main__ import main
     main()

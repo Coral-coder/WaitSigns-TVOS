@@ -8,7 +8,7 @@ from html import escape
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 
-from . import __version__, analysis, keys
+from . import __version__, analysis, clients, keys
 from .util import now
 
 ATTRIBUTION = {"text": "Powered by Queue-Times.com", "url": "https://queue-times.com/"}
@@ -42,6 +42,7 @@ def make_app(db, cfg, recorder):
             q.append(t)
             raise HTTPException(401, "Key needed")
         request.state.person = name
+        clients.seen(name, ip, request.headers.get("x-parkwait-device") or request.headers.get("user-agent", ""))
 
     def park_or_404(park_id):
         p = db.one("SELECT id, name, destination, tz, lat, lon FROM parks WHERE id=?", (park_id,))

@@ -39,6 +39,14 @@ struct ParkWaitApp: App {
                 .preferredColorScheme(.dark)
                 .tint(Theme.gold)
                 .onAppear { model.start() }
+                .onOpenURL { url in model.homeServer.apply(link: url) }
+                .alert("Home server", isPresented: Binding(
+                    get: { model.homeServer.pairNotice != nil },
+                    set: { if !$0 { model.homeServer.pairNotice = nil } })) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text(model.homeServer.pairNotice ?? "")
+                }
                 .onChange(of: phase) { _, new in
                     switch new {
                     case .active:

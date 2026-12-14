@@ -180,3 +180,20 @@ def test_wrong_keys_are_slowed():
     c = TestClient(make_app(d, Config.load(), Rec()))
     codes = [c.get("/v1/parks", headers={"Authorization": "Bearer wrong"}).status_code for _ in range(22)]
     assert codes[0] == 401 and codes[-1] == 429
+
+
+def test_pairing_link_and_devices():
+    from urllib.parse import parse_qs, urlparse
+    from parkwait_server import clients, keys, winapp
+    tok = keys.ensure("tester")
+    link = winapp.pairing_link("tester", tok, "a" * 64, "73.12.34.56", "192.168.1.20", 58737)
+    u = urlparse(link)
+    q = {k: v[0] for k, v in parse_qs(u.query).items()}
+    assert u.scheme == "parkwait" and u.netloc == "pair"
+    assert q["key"] == f"pw1.{tok}.{'a' * 64}" and q["host"] == "73.12.34.56" and q["lan"] == "192.168.1.20"
+    assert q["port"] == "58737"
+    # A private address from a double-NAT router isn't offered as the internet address.
+    assert "host=" not in winapp.pairing_link("tester", tok, "a" * 64, "10.0.0.2", "192.168.1.20", 58737)
+    clients._written = 0
+    clients.seen("tester", "198.51.100.4", "iPhone")
+    assert any(c["person"] == "tester" and c["device"] == "iPhone" for c in clients.load())

@@ -1,5 +1,5 @@
 # Checks the home server (tests, then one live pass against the real sources) and packages it.
-# On main it publishes the zip as a release.
+# On main it publishes ParkWaitServer.exe as a release.
 name: Server
 
 on:
@@ -85,21 +85,12 @@ jobs:
           print("training minutes:", round((time.time() - t) / 60, 1))
           print("log:", db.query("SELECT kind, substr(message,1,300) AS m FROM log"))
           PY
-      - name: Package
-        run: |
-          mkdir -p ../dist/ParkWaitServer
-          cp -r parkwait_server requirements.txt install.ps1 README.md ../dist/ParkWaitServer/
-          find ../dist -name __pycache__ -prune -exec rm -rf {} +
-          cd ../dist && zip -qr ParkWaitServer.zip ParkWaitServer
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ParkWaitServer
-          path: dist/ParkWaitServer.zip
 
   exe:
-    # One double-click ParkWaitServer.exe with Python and every package inside (no PyTorch; the trees model runs).
+    # ParkWaitServer.exe: the Windows app (window, QR pairing, start/stop) with Python and every package inside.
+    # No PyTorch; the trees model runs.
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: Server
@@ -115,22 +106,30 @@ jobs:
           pip install -r requirements.txt pyinstaller
       - name: Build ParkWaitServer.exe
         run: |
-          pyinstaller --noconfirm --onefile --console --uac-admin --name ParkWaitServer `
+          pyinstaller --noconfirm --onefile --windowed --uac-admin --name ParkWaitServer `
             --collect-all lightgbm --collect-all holidays --collect-data tzdata --collect-submodules uvicorn `
-            --collect-submodules parkwait_server --exclude-module torch --exclude-module tkinter `
-            ParkWaitServer.py
+            --collect-submodules parkwait_server --collect-all sv_ttk --collect-submodules segno `
+            --exclude-module torch ParkWaitServer.py
           Get-Item dist/ParkWaitServer.exe | Select-Object Name, Length
-      - name: Check the .exe runs (live pass, keys, trees model)
+      - name: Check the server side (live pass, keys, HTTPS)
         env:
           PARKWAIT_DATA: ${{ runner.temp }}\pwexe
         run: |
-          $exe = Resolve-Path dist/ParkWaitServer.exe
-          & $exe --once
-          if ($LASTEXITCODE -ne 0) { throw "--once failed" }
-          $k = & $exe --keys
-          $k
+          $exe = (Resolve-Path dist/ParkWaitServer.exe).Path
+          function Run($a) {
+            $out = Join-Path $env:RUNNER_TEMP ("out-" + [guid]::NewGuid() + ".txt")
+            $env:PARKWAIT_STDOUT = $out
+            $p = Start-Process -FilePath $exe -ArgumentList $a -Wait -PassThru
+            $env:PARKWAIT_STDOUT = $null
+            $t = if (Test-Path $out) { Get-Content $out -Raw } else { "" }
+            Write-Host $t
+            if ($p.ExitCode -ne 0) { throw "$a exited $($p.ExitCode)" }
+            return $t
+          }
+          Run "--once" | Out-Null
+          $k = Run "--keys"
           if (-not ($k -match "owner: pw1\.")) { throw "no owner key" }
-          & $exe --add-key partner | Out-Null
+          Run "--add-key partner" | Out-Null
           $py = @'
           import os, sqlite3
           c = sqlite3.connect(os.path.join(os.environ["PARKWAIT_DATA"], "parkwait.db"))
@@ -138,15 +137,85 @@ jobs:
           assert c.execute("SELECT COUNT(*) FROM readings").fetchone()[0] > 0
           '@
           python -c $py
-          $p = Start-Process -FilePath $exe -ArgumentList "--serve" -PassThru -NoNewWindow
+          $p = Start-Process -FilePath $exe -ArgumentList "--serve" -PassThru
           Start-Sleep -Seconds 40
           $ok = $false
           try {
             $r = Invoke-WebRequest -Uri "https://127.0.0.1:58737/health" -SkipCertificateCheck -UseBasicParsing
             "health: $($r.StatusCode) $($r.Content)"; $ok = $r.StatusCode -eq 200
           } catch { "health failed: $_" }
-          Stop-Process -Id $p.Id -Force
+          Get-CimInstance Win32_Process -Filter "Name='ParkWaitServer.exe'" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
           if (-not $ok) { throw "server didn't answer over HTTPS" }
+      - name: Check the window replaces the older setup and pairs by QR
+        run: |
+          $root = "$env:ProgramData\ParkWaitServer"
+          # The older install.ps1 setup, as it leaves a PC: Python copy, venv, its start-up task, firewall rule, data.
+          New-Item -ItemType Directory -Force "$root\app\parkwait_server", "$root\venv\Scripts", "$root\data" | Out-Null
+          Set-Content "$root\requirements.txt" "requests"
+          Set-Content "$root\data\keep-me.txt" "history"
+          $a = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c ping -n 3600 127.0.0.1 >nul & rem parkwait_server"
+          Register-ScheduledTask -TaskName "ParkWait Server" -Action $a -Trigger (New-ScheduledTaskTrigger -AtStartup) -Principal (New-ScheduledTaskPrincipal -UserId SYSTEM -RunLevel Highest) -Force | Out-Null
+          Start-ScheduledTask -TaskName "ParkWait Server"
+          New-NetFirewallRule -DisplayName "ParkWait Server" -Direction Inbound -Protocol TCP -LocalPort 58737 -Action Allow | Out-Null
+          # Open the downloaded .exe, as from a Downloads folder.
+          $dl = Join-Path $env:RUNNER_TEMP "Downloads"; New-Item -ItemType Directory -Force $dl | Out-Null
+          Copy-Item dist/ParkWaitServer.exe $dl
+          $result = Join-Path $env:RUNNER_TEMP "selftest.json"
+          $env:PARKWAIT_SELFTEST = $result
+          $p = Start-Process -FilePath "$dl\ParkWaitServer.exe" -PassThru
+          $env:PARKWAIT_SELFTEST = $null
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          New-Item -ItemType Directory -Force ../shots | Out-Null
+          function Shot($name) {
+            try {
+              $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+              $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+              $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+              $bmp.Save("../shots/$name.png"); "screenshot $name"
+            } catch { "screenshot failed: $_" }
+          }
+          $t0 = Get-Date
+          while (-not (Test-Path $result) -and ((Get-Date) - $t0).TotalSeconds -lt 330) { Start-Sleep -Seconds 3 }
+          Start-Sleep -Seconds 2
+          Shot "window"
+          if (-not (Test-Path $result)) { throw "the window never reported" }
+          Get-Content $result
+          $r = Get-Content $result -Raw | ConvertFrom-Json
+          $t = Get-ScheduledTask -TaskName "ParkWait Server"
+          "task: $($t.State) $($t.Actions[0].Execute) $($t.Actions[0].Arguments)"
+          $fw = Get-NetFirewallRule -DisplayName "ParkWait Server" | Get-NetFirewallApplicationFilter
+          "firewall program: $($fw.Program)"
+          $bad = @()
+          foreach ($x in "app", "venv", "requirements.txt") { if (Test-Path "$root\$x") { $bad += "old $x still there" } }
+          if (-not (Test-Path "$root\data\keep-me.txt")) { $bad += "data folder lost" }
+          if ($t.Actions[0].Execute -ne "$root\ParkWaitServer.exe" -or $t.Actions[0].Arguments -ne "--serve") { $bad += "task not replaced" }
+          if ($fw.Program -ne "$root\ParkWaitServer.exe") { $bad += "firewall rule not replaced" }
+          if (-not $r.running) { $bad += "server not running" }
+          if (-not ($r.people -contains "owner" -and $r.people -contains "partner")) { $bad += "keys missing" }
+          if (-not $r.qr_start.StartsWith("parkwait://pair?")) { $bad += "no QR" }
+          if ($r.setup_error) { $bad += "setup error: $($r.setup_error)" }
+          if (-not (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\ParkWait Server.lnk")) { $bad += "no Start menu shortcut" }
+          try {
+            $h = Invoke-WebRequest -Uri "https://127.0.0.1:58737/health" -SkipCertificateCheck -UseBasicParsing
+            "health: $($h.StatusCode) $($h.Content)"
+          } catch { $bad += "no HTTPS answer" }
+          $p.WaitForExit(60000) | Out-Null
+          # Open it again from the Start menu copy: nothing to replace, server keeps running.
+          $env:PARKWAIT_SELFTEST = "$result.2"
+          $p2 = Start-Process -FilePath "$root\ParkWaitServer.exe" -PassThru
+          $env:PARKWAIT_SELFTEST = $null
+          $t0 = Get-Date
+          while (-not (Test-Path "$result.2") -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep -Seconds 3 }
+          Shot "window-again"
+          if (Test-Path "$result.2") { Get-Content "$result.2"; $r2 = Get-Content "$result.2" -Raw | ConvertFrom-Json; if (-not $r2.running) { $bad += "second open: not running" } } else { $bad += "second open never reported" }
+          $p2.WaitForExit(60000) | Out-Null
+          Get-Content "$root\data\app.log" -ErrorAction SilentlyContinue | Select-Object -Last 40
+          if ($bad) { throw ($bad -join "; ") }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-screenshots
+          path: shots
       - uses: actions/upload-artifact@v4
         with:
           name: ParkWaitServer-exe
@@ -167,9 +236,9 @@ jobs:
         run: |
           v=$(cd Server && python3 -c "import parkwait_server;print(parkwait_server.__version__)")
           tag="server-v$v"
-          files="art/ParkWaitServer/ParkWaitServer.zip art/ParkWaitServer-exe/ParkWaitServer.exe"
+          files="art/ParkWaitServer-exe/ParkWaitServer.exe"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" $files --clobber
           else
-            gh release create "$tag" $files --title "ParkWait server $v" --notes "ParkWaitServer.exe: double-click on the Windows PC. Forecasts are estimates."
+            gh release create "$tag" $files --title "ParkWait server $v" --notes "ParkWaitServer.exe for the Windows PC. Forecasts are estimates."
           fi

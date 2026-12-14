@@ -85,6 +85,24 @@ namespace ParkWaitSaver
         {
             string address = (rawAddress ?? "").Trim();
             string key = (rawKey ?? "").Trim();
+            // The pairing link the Windows app copies (parkwait://pair?...) can go in the Key field on its own.
+            if (key.StartsWith("parkwait://", StringComparison.OrdinalIgnoreCase))
+            {
+                var q = new System.Collections.Generic.Dictionary<string, string>();
+                int at = key.IndexOf('?');
+                if (at >= 0)
+                {
+                    foreach (string pair in key.Substring(at + 1).Split('&'))
+                    {
+                        int eq = pair.IndexOf('=');
+                        if (eq > 0) q[Uri.UnescapeDataString(pair.Substring(0, eq))] = Uri.UnescapeDataString(pair.Substring(eq + 1).Replace('+', ' '));
+                    }
+                }
+                string linkPort = q.TryGetValue("port", out string? p) ? p : "58737";
+                string linkHost = q.TryGetValue("host", out string? h) ? h : (q.TryGetValue("lan", out string? l) ? l : "");
+                if (address.Length == 0 && linkHost.Length > 0) address = linkHost.Contains(':') ? $"[{linkHost}]:{linkPort}" : $"{linkHost}:{linkPort}";
+                key = q.TryGetValue("key", out string? k) ? k : "";
+            }
             if (address.Length == 0 && key.Length == 0) return null;
             if (address.Length == 0) throw new FeedException("Add the server address in Options");
             if (key.Length == 0) throw new FeedException("Add the server key in Options");
