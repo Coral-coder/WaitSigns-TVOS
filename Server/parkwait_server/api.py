@@ -1,12 +1,14 @@
-"""The app talks to this over Tailscale. Every call needs the token from data\\token.txt."""
-import hmac
+"""The app talks to this over the internet on the UPnP port, over HTTPS with the server's own certificate.
+Every call needs one person's key (data\\keys.json). Read-only: nothing the app sends changes stored data."""
+import time
+from collections import defaultdict, deque
 from datetime import date, timedelta
 from html import escape
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 
-from . import __version__, analysis
+from . import __version__, analysis, keys
 from .util import now
 
 ATTRIBUTION = {"text": "Powered by Queue-Times.com", "url": "https://queue-times.com/"}
@@ -14,19 +16,32 @@ SOURCES = [
     {"name": "ThemeParks.wiki", "use": "live waits, hours, places"},
     {"name": "Queue-Times.com", "use": "live waits and lands", "credit": ATTRIBUTION},
     {"name": "TouringPlans", "use": "released historical wait files (personal use)"},
-    {"name": "Open-Meteo", "use": "weather forecast and history"},
+    {"name": "Open-Meteo", "use": "weather forecast and hourly history", "credit": {"text": "Weather data by Open-Meteo.com", "url": "https://open-meteo.com/"}},
     {"name": "holidays (Python)", "use": "US holidays"},
 ]
 
 
 def make_app(db, cfg, recorder):
     app = FastAPI(title="ParkWait home server", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
+    misses = defaultdict(deque)
 
     def auth(request: Request):
+        ip = request.client.host if request.client else "?"
+        q = misses[ip]
+        t = time.time()
+        while q and q[0] < t - 600:
+            q.popleft()
+        if len(q) >= 20:
+            raise HTTPException(429, "Too many wrong keys from this address; try again in 10 minutes")
         h = request.headers.get("authorization", "")
         tok = h[7:] if h.lower().startswith("bearer ") else request.query_params.get("token", "")
-        if not tok or not hmac.compare_digest(tok, cfg.token):
-            raise HTTPException(401, "Token needed")
+        if tok.startswith("pw1."):
+            tok = tok.split(".")[1]
+        name = keys.who(tok)
+        if not name:
+            q.append(t)
+            raise HTTPException(401, "Key needed")
+        request.state.person = name
 
     def park_or_404(park_id):
         p = db.one("SELECT id, name, destination, tz, lat, lon FROM parks WHERE id=?", (park_id,))
@@ -50,6 +65,7 @@ def make_app(db, cfg, recorder):
         by = db.query("SELECT source, COUNT(*) AS n FROM readings GROUP BY source")
         run = db.one("SELECT * FROM model_runs ORDER BY ts DESC LIMIT 1")
         return {"version": __version__, "readings": c, "by_source": by, "model": run,
+                "network": recorder.network(), "history": recorder.history_report(),
                 "jobs": recorder.status, "imports": db.query("SELECT * FROM imports"),
                 "sources": SOURCES, "attribution": ATTRIBUTION, "estimates_note": "Forecasts are estimates."}
 
@@ -124,6 +140,7 @@ def make_app(db, cfg, recorder):
 <style>body{{font:15px system-ui;margin:2em;max-width:44em}}td{{padding:2px 12px 2px 0}}</style>
 <h1>ParkWait server {__version__}</h1>
 <p>{s['readings']['n']} readings stored. Model: {escape(str(m.get('device', 'not trained yet')))}, typical miss {mae}.</p>
+<p>{escape(s['network'].get('message', ''))}</p>
 <table>{rows}</table>
 <p>Forecasts are estimates.</p>
 <p><a href="{ATTRIBUTION['url']}">{ATTRIBUTION['text']}</a></p>"""

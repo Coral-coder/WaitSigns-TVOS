@@ -15,7 +15,7 @@ permissions:
 jobs:
   server:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: Server
@@ -49,20 +49,41 @@ jobs:
           assert q("SELECT COUNT(*) FROM parks")[0][0] > 0, "no parks"
           assert q("SELECT COUNT(*) FROM readings WHERE source='themeparks'")[0][0] > 0, "no ThemeParks.wiki readings"
           PY
-      - name: History files check (TouringPlans metadata and one ride file)
+      - name: Full history pull, hourly weather and model comparison
         env:
           PARKWAIT_DATA: ${{ runner.temp }}/pw
         continue-on-error: true
+        timeout-minutes: 60
         run: |
           python - <<'PY'
-          import os
+          import json, time
+          from datetime import date, datetime, timezone
           from parkwait_server.config import Config, data_dir
           from parkwait_server.db import DB
-          from parkwait_server.sources import touringplans
+          from parkwait_server.scheduler import Recorder
+          from parkwait_server.sources import touringplans, weather
           cfg = Config.load(); db = DB(data_dir() / "parkwait.db")
-          print("metadata:", touringplans.import_metadata(db, cfg.touringplans_base))
-          print("rides:", touringplans.import_rides(db, cfg.touringplans_base, ["soarin.csv"]))
-          print("day_meta rows:", db.one("SELECT COUNT(*) AS n FROM day_meta"))
+          rec = Recorder(db, cfg)
+          t = time.time()
+          print("TouringPlans metadata:", touringplans.import_metadata(db, cfg.touringplans_base))
+          for name, res in touringplans.import_rides(db, cfg.touringplans_base, cfg.touringplans_files).items():
+              print("TouringPlans", name, "->", res)
+          first = db.one("SELECT MIN(ts) AS t FROM readings")["t"]
+          try:
+              print("weather archive rows added:", weather.backfill(db, date.fromtimestamp(first), date.today()))
+          except Exception as e:
+              print("WEATHER BACKFILL FAILED:", e)
+          day = lambda ts: datetime.fromtimestamp(ts, timezone.utc).date().isoformat() if isinstance(ts, int) else ts
+          for h in rec.history_report():
+              print("HISTORY", h["what"], h["rows"], day(h["first"]), "to", day(h["last"]))
+          print("history pull minutes:", round((time.time() - t) / 60, 1))
+          t = time.time()
+          best = rec._choose()
+          print("MODEL", json.dumps(rec.status.get("model_choice"), default=str))
+          for k in ("train_trees", "train_network"):
+              print(k, json.dumps(rec.status.get(k), default=str))
+          print("training minutes:", round((time.time() - t) / 60, 1))
+          print("log:", db.query("SELECT kind, substr(message,1,300) AS m FROM log"))
           PY
       - name: Package
         run: |

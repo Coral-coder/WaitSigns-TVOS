@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 import requests
 
 SESSION = requests.Session()
-SESSION.headers["User-Agent"] = "ParkWait-home-server/1.0"
+SESSION.headers["User-Agent"] = "ParkWait-home-server/1.1"
 
 
 def get_json(url, params=None, timeout=30):

@@ -1,0 +1,109 @@
+# Builds the ParkWait screensavers (Mac .saver and Windows .scr) and, on main, publishes them
+# to the screensaver-v1.0.0 release.
+name: Screensavers
+
+on:
+  push:
+    paths: ['Screensaver/**', '.github/workflows/screensaver.yml']
+  pull_request:
+    paths: ['Screensaver/**', '.github/workflows/screensaver.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select the newest Xcode
+        run: |
+          best=$(ls -d /Applications/Xcode*.app | grep -iv beta | sort -V | tail -1)
+          echo "Using $best"
+          sudo xcode-select -s "$best/Contents/Developer"
+          xcrun swiftc --version
+      - name: Build ParkWait.saver
+        run: |
+          set -euo pipefail
+          sdk=$(xcrun --sdk macosx --show-sdk-path)
+          mkdir -p build
+          build() {
+            arch=$1
+            out="build/ParkWait-$arch"
+            common=(-O -module-name ParkWaitSaver -parse-as-library -emit-library
+                    -target "$arch-apple-macos14" -sdk "$sdk"
+                    -framework ScreenSaver -framework SwiftUI -framework AppKit
+                    Screensaver/Mac/*.swift -o "$out")
+            if ! xcrun swiftc "${common[@]}" -Xlinker -bundle; then
+              echo "::warning::Linking as a bundle failed for $arch; building it as a loadable dylib instead"
+              xcrun swiftc "${common[@]}"
+            fi
+          }
+          build arm64
+          build x86_64
+          rm -rf ParkWait.saver
+          mkdir -p ParkWait.saver/Contents/MacOS
+          lipo -create build/ParkWait-arm64 build/ParkWait-x86_64 -output ParkWait.saver/Contents/MacOS/ParkWait
+          cp Screensaver/Mac/Info.plist ParkWait.saver/Contents/Info.plist
+          plutil -lint ParkWait.saver/Contents/Info.plist
+          file ParkWait.saver/Contents/MacOS/ParkWait
+          codesign --force --deep -s - ParkWait.saver
+          codesign --verify --verbose ParkWait.saver
+          ditto -c -k --keepParent ParkWait.saver ParkWait-Mac-Screensaver.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ParkWait-Mac-Screensaver
+          path: ParkWait-Mac-Screensaver.zip
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build ParkWait.scr
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet publish Screensaver/Windows/ParkWaitSaver.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item out/ParkWait.exe ParkWait.scr
+          Compress-Archive -Path ParkWait.scr -DestinationPath ParkWait-Windows-Screensaver.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ParkWait-Windows-Screensaver
+          path: ParkWait-Windows-Screensaver.zip
+          if-no-files-found: error
+
+  release:
+    needs: [mac, windows]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          ls -l dist
+          tag=screensaver-v1.0.0
+          files=(dist/ParkWait-Mac-Screensaver.zip dist/ParkWait-Windows-Screensaver.zip)
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" "${files[@]}" --clobber
+          else
+            gh release create "$tag" "${files[@]}" \
+              --target "$GITHUB_SHA" \
+              --title "ParkWait screensavers 1.0" \
+              --notes "Live ParkWait wait sign as a screensaver for Mac and Windows."
+          fi

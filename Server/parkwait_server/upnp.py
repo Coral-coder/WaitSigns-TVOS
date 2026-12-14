@@ -1,0 +1,163 @@
+"""Opens the server's port on the home router with UPnP and keeps the mapping alive.
+
+Every step that fails says which step it was, so the status page can show why the port isn't open.
+"""
+import re
+import socket
+import time
+import urllib.parse
+import xml.etree.ElementTree as ET
+
+from .util import SESSION
+
+SSDP = ("239.255.255.250", 1900)
+TARGETS = ("urn:schemas-upnp-org:device:InternetGatewayDevice:2",
+           "urn:schemas-upnp-org:device:InternetGatewayDevice:1",
+           "urn:schemas-upnp-org:service:WANIPConnection:1",
+           "urn:schemas-upnp-org:service:WANPPPConnection:1")
+SERVICES = ("urn:schemas-upnp-org:service:WANIPConnection:2",
+            "urn:schemas-upnp-org:service:WANIPConnection:1",
+            "urn:schemas-upnp-org:service:WANPPPConnection:1")
+LEASE = 3600
+DESCRIPTION = "ParkWait server"
+
+
+class UPnPError(Exception):
+    pass
+
+
+def discover(timeout=3.0):
+    """Returns the router's description URLs that answered the UPnP search."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+    s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
+    s.settimeout(timeout)
+    try:
+        for st in TARGETS:
+            msg = ("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\n"
+                   f"MX: 2\r\nST: {st}\r\n\r\n")
+            s.sendto(msg.encode(), SSDP)
+        found = []
+        end = time.time() + timeout
+        while time.time() < end:
+            try:
+                data, _ = s.recvfrom(4096)
+            except socket.timeout:
+                break
+            m = re.search(rb"(?im)^location:\s*(\S+)", data)
+            if m:
+                loc = m.group(1).decode(errors="replace")
+                if loc not in found:
+                    found.append(loc)
+        return found
+    finally:
+        s.close()
+
+
+def control_url(location, xml_text):
+    """Finds the WAN connection service in a router's description. Returns (control URL, service type) or None."""
+    root = ET.fromstring(xml_text)
+    ns = {"d": "urn:schemas-upnp-org:device-1-0"}
+    base = root.findtext("d:URLBase", default="", namespaces=ns) or location
+    for want in SERVICES:
+        for svc in root.iter("{urn:schemas-upnp-org:device-1-0}service"):
+            st = svc.findtext("d:serviceType", default="", namespaces=ns)
+            if st == want:
+                ctl = svc.findtext("d:controlURL", default="", namespaces=ns)
+                return urllib.parse.urljoin(base, ctl), st
+    return None
+
+
+def _soap(url, service, action, args):
+    body = "".join(f"<{k}>{v}</{k}>" for k, v in args)
+    env = ('<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
+           's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>'
+           f'<u:{action} xmlns:u="{service}">{body}</u:{action}></s:Body></s:Envelope>')
+    r = SESSION.post(url, data=env.encode(), timeout=10, headers={
+        "Content-Type": 'text/xml; charset="utf-8"', "SOAPAction": f'"{service}#{action}"'})
+    if r.status_code != 200:
+        code = re.search(r"<errorCode>(\d+)</errorCode>", r.text)
+        desc = re.search(r"<errorDescription>([^<]*)</errorDescription>", r.text)
+        raise UPnPError(f"router refused {action}: HTTP {r.status_code}"
+                        + (f", error {code.group(1)}" if code else "")
+                        + (f" ({desc.group(1)})" if desc else ""))
+    return r.text
+
+
+def lan_ip(router_url):
+    host = urllib.parse.urlparse(router_url).hostname
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect((host, 1900))
+        return s.getsockname()[0]
+    finally:
+        s.close()
+
+
+class PortMapper:
+    def __init__(self, port):
+        self.port = port
+        self.ctl = None
+        self.service = None
+        self.permanent = False
+        self.state = {"ok": False, "port": port, "message": "not tried yet"}
+
+    def _find(self):
+        locs = discover()
+        if not locs:
+            raise UPnPError("no router answered the UPnP search; UPnP may be off on the router")
+        errors = []
+        for loc in locs:
+            try:
+                r = SESSION.get(loc, timeout=10)
+                r.raise_for_status()
+                hit = control_url(loc, r.text)
+                if hit:
+                    self.ctl, self.service = hit
+                    return
+                errors.append(f"{loc}: no WAN connection service")
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"{loc}: {e}")
+        raise UPnPError("router found but it offers no port mapping service (" + "; ".join(errors)[:300] + ")")
+
+    def _map(self, internal):
+        lease = 0 if self.permanent else LEASE
+        try:
+            _soap(self.ctl, self.service, "AddPortMapping", [
+                ("NewRemoteHost", ""), ("NewExternalPort", self.port), ("NewProtocol", "TCP"),
+                ("NewInternalPort", self.port), ("NewInternalClient", internal), ("NewEnabled", 1),
+                ("NewPortMappingDescription", DESCRIPTION), ("NewLeaseDuration", lease)])
+        except UPnPError as e:
+            if "725" in str(e) and not self.permanent:  # OnlyPermanentLeasesSupported
+                self.permanent = True
+                return self._map(internal)
+            raise
+
+    def refresh(self):
+        """Adds or renews the mapping. Safe to call every few minutes."""
+        try:
+            if not self.ctl:
+                self._find()
+            internal = lan_ip(self.ctl)
+            self._map(internal)
+            ext = None
+            try:
+                txt = _soap(self.ctl, self.service, "GetExternalIPAddress", [])
+                m = re.search(r"<NewExternalIPAddress>([^<]*)</NewExternalIPAddress>", txt)
+                ext = m.group(1) if m and m.group(1) else None
+            except UPnPError:
+                pass
+            self.state = {"ok": True, "port": self.port, "internal": internal, "external_ip": ext,
+                          "message": f"port {self.port} open on the router to {internal}", "ts": int(time.time())}
+        except Exception as e:  # noqa: BLE001 - shown on the status page as is
+            self.ctl = None
+            self.state = {"ok": False, "port": self.port, "message": f"UPnP: {e}", "ts": int(time.time())}
+        return self.state
+
+    def remove(self):
+        if not self.ctl:
+            return
+        try:
+            _soap(self.ctl, self.service, "DeletePortMapping",
+                  [("NewRemoteHost", ""), ("NewExternalPort", self.port), ("NewProtocol", "TCP")])
+        except Exception:  # noqa: BLE001
+            pass

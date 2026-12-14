@@ -92,6 +92,20 @@ class Context:
         return f["weekday"], x
 
 
+def holdout(S, days=14):
+    """Marks the newest 14 days that have readings, so the miss is measured on days the model never saw.
+    Live readings on later days don't push the window past the history."""
+    day = S // 86400
+    counts = np.bincount(day - day.min())
+    present = np.nonzero(counts >= 50)[0] + day.min()
+    if len(present) <= days:
+        return np.zeros(len(S), bool)
+    hold = np.isin(day, present[-days:])
+    if hold.sum() < 500 or (~hold).sum() < 1000:
+        return np.zeros(len(S), bool)
+    return hold
+
+
 def _training_rows(db):
     return db.query(
         "SELECT r.entity_id, r.park_id, (r.ts / 900) * 900 AS s, AVG(r.standby) AS w "
@@ -100,11 +114,11 @@ def _training_rows(db):
         "GROUP BY r.entity_id, s")
 
 
-def train(db, max_minutes=20.0):
+def train(db, max_minutes=20.0, rows=None, ctx=None):
     import torch
 
     t0 = time.time()
-    rows = _training_rows(db)
+    rows = rows if rows is not None else _training_rows(db)
     counts = {}
     for r in rows:
         counts[r["entity_id"]] = counts.get(r["entity_id"], 0) + 1
@@ -112,7 +126,7 @@ def train(db, max_minutes=20.0):
     if len(rows) < 2000:
         db.note("model", f"Not enough history to train yet ({len(rows)} usable 15-minute readings).")
         return None
-    ctx = Context(db)
+    ctx = ctx or Context(db)
     ents = sorted({r["entity_id"] for r in rows})
     parks = sorted({r["park_id"] for r in rows})
     ei = {e: i for i, e in enumerate(ents)}
@@ -130,11 +144,8 @@ def train(db, max_minutes=20.0):
         X[i] = x
         Y[i] = r["w"]
         S[i] = r["s"]
-    # Hold out the newest 14 days to report how far off it is on days it hasn't seen.
-    cut = S.max() - 14 * 86400
-    hold = S > cut
-    if hold.sum() < 500 or (~hold).sum() < 1000:
-        hold = np.zeros(len(rows), bool)
+    # Hold out the newest 14 days of history to report how far off it is on days it hasn't seen.
+    hold = holdout(S)
     dev, dev_name = _device()
     net = Net(len(ents), len(parks)).m.to(dev)
     opt = torch.optim.AdamW(net.parameters(), lr=2e-3, weight_decay=1e-4)
@@ -165,7 +176,8 @@ def train(db, max_minutes=20.0):
         mae = float(np.mean(np.abs(pred - Y[hi])))
     db.execute("INSERT INTO model_runs VALUES(?,?,?,?,?,?,?)",
                (now(), dev_name, int(len(tr)), epochs, mae, int(hold.sum()), f"{len(ents)} rides, {len(parks)} parks"))
-    return {"net": net, "ents": ents, "parks": parks, "ei": ei, "pi": pi_, "device": dev, "ctx": ctx}
+    return {"kind": "network", "net": net, "ents": ents, "parks": parks, "ei": ei, "pi": pi_, "device": dev,
+            "ctx": ctx, "mae": mae, "device_name": dev_name}
 
 
 def _operating_window(db, ctx, park_id, d: date):

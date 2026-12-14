@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import Security
+import CryptoKit
 
 // MARK: - What the home server sends back
 
@@ -8,7 +9,9 @@ struct ServerStatus: Decodable {
     struct Count: Decodable { let n: Int; let first: Double?; let last: Double? }
     struct ModelRun: Decodable { let ts: Double; let device: String; let holdoutMae: Double?; let rows: Int? }
     struct Job: Decodable { let ok: Bool; let error: String? }
+    struct Network: Decodable { let ok: Bool; let message: String?; let externalIp: String?; let port: Int? }
     let version: String
+    let network: Network?
     let readings: Count
     let model: ModelRun?
     let jobs: [String: Job]
@@ -65,7 +68,9 @@ struct ServerPlan: Decodable {
 
 // MARK: - Client
 
-/// The ParkWait server on the home PC, reached over Tailscale. Address and token are entered in Settings.
+/// The ParkWait server on the home PC, reached over the internet on its UPnP port. The address (IP, optional port)
+/// and the person's key are entered in Settings. The key carries the server certificate's fingerprint, and the app
+/// talks only to a server whose certificate matches it.
 @MainActor
 @Observable
 final class HomeServer {
@@ -79,7 +84,19 @@ final class HomeServer {
     private(set) var lastError: String?
     private(set) var checking = false
 
-    var isSetUp: Bool { baseURL != nil && !token.isEmpty }
+    static let defaultPort = 58737
+
+    var isSetUp: Bool { baseURL != nil && key != nil }
+
+    /// The key as typed: pw1.<token>.<certificate fingerprint>.
+    var key: (token: String, fingerprint: String)? {
+        let parts = token.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[0] == "pw1", !parts[1].isEmpty, parts[2].count == 64 else { return nil }
+        return (String(parts[1]), parts[2].lowercased())
+    }
+
+    private var session: URLSession?
+    private var sessionPin = ""
 
     init() {
         address = UserDefaults.standard.string(forKey: "homeServer.address") ?? ""
@@ -89,9 +106,10 @@ final class HomeServer {
     var baseURL: URL? {
         var s = address.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty else { return nil }
-        if !s.contains("://") { s = "http://" + s }
+        if let r = s.range(of: "://") { s = String(s[r.upperBound...]) }
+        s = "https://" + s
         guard var c = URLComponents(string: s), c.host?.isEmpty == false else { return nil }
-        if c.port == nil && c.scheme == "http" { c.port = 8737 }
+        if c.port == nil { c.port = Self.defaultPort }
         c.path = ""
         return c.url
     }
@@ -103,21 +121,27 @@ final class HomeServer {
     }()
 
     private func request(_ path: String, query: [URLQueryItem] = [], body: [String: Any]? = nil) async throws -> Data {
-        guard let base = baseURL, !token.isEmpty else { throw ServerError.notSetUp }
+        guard let base = baseURL else { throw ServerError.notSetUp }
+        guard let key else { throw token.isEmpty ? ServerError.notSetUp : ServerError.badKeyFormat }
+        if session == nil || sessionPin != key.fingerprint {
+            session = URLSession(configuration: .ephemeral, delegate: PinnedTrust(fingerprint: key.fingerprint), delegateQueue: nil)
+            sessionPin = key.fingerprint
+        }
         var c = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty { c.queryItems = query }
         var r = URLRequest(url: c.url!, timeoutInterval: 20)
-        r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        r.setValue("Bearer \(key.token)", forHTTPHeaderField: "Authorization")
         if let body {
             r.httpMethod = "POST"
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
             r.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        let (data, resp) = try await URLSession.shared.data(for: r)
+        let (data, resp) = try await session!.data(for: r)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         switch code {
         case 200: return data
         case 401: throw ServerError.badToken
+        case 429: throw ServerError.tooManyTries
         default: throw ServerError.http(code)
         }
     }
@@ -154,22 +178,50 @@ final class HomeServer {
 }
 
 enum ServerError: Error {
-    case notSetUp, badToken, http(Int)
+    case notSetUp, badToken, badKeyFormat, tooManyTries, http(Int)
 
     static func describe(_ e: Error) -> String {
         switch e {
-        case ServerError.notSetUp: return "Add the home server's address and token."
-        case ServerError.badToken: return "The home server didn't accept the token."
+        case ServerError.notSetUp: return "Add the home server's IP address and your key."
+        case ServerError.badToken: return "The home server didn't accept this key. It may have been revoked."
+        case ServerError.badKeyFormat: return "That key isn't complete. It starts with pw1. and has two dots."
+        case ServerError.tooManyTries: return "Too many wrong keys from this network. Wait 10 minutes."
         case ServerError.http(let c): return "The home server answered with error \(c)."
+        case let u as URLError where u.code == .cancelled || u.code == .serverCertificateUntrusted
+            || u.code == .serverCertificateHasUnknownRoot || u.code == .secureConnectionFailed:
+            return "The server's certificate doesn't match your key."
         case let u as URLError where u.code == .timedOut || u.code == .cannotConnectToHost || u.code == .notConnectedToInternet:
-            return "Can't reach the home server. Check Tailscale is on."
+            return "Can't reach the home server at that address and port."
         case is DecodingError: return "The home server sent something this version can't read."
         default: return e.localizedDescription
         }
     }
 }
 
-/// Small Keychain wrapper for the server token.
+/// Accepts only the server whose certificate's SHA-256 matches the fingerprint in the person's key.
+final class PinnedTrust: NSObject, URLSessionDelegate {
+    let fingerprint: String
+    init(fingerprint: String) { self.fingerprint = fingerprint }
+
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge) async
+        -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              let trust = challenge.protectionSpace.serverTrust,
+              let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
+              let leaf = chain.first else {
+            return (.cancelAuthenticationChallenge, nil)
+        }
+        let der = SecCertificateCopyData(leaf) as Data
+        guard Self.sha256Hex(der) == fingerprint else { return (.cancelAuthenticationChallenge, nil) }
+        return (.useCredential, URLCredential(trust: trust))
+    }
+
+    static func sha256Hex(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+/// Small Keychain wrapper for the server key.
 enum Keychain {
     private static let service = "com.lightwave.wait"
 

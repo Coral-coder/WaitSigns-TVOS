@@ -6,7 +6,8 @@ import traceback
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from . import model
+from . import model, model_gbm
+from .upnp import PortMapper
 from .sources import themeparks, queuetimes, weather, touringplans
 from .util import now
 
@@ -19,11 +20,18 @@ class Recorder:
         self.trained = None
         self.training = threading.Lock()
         self.status = {}
+        self.mapper = PortMapper(cfg.port) if cfg.upnp else None
 
     def _run(self, name, fn, *a):
         try:
             out = fn(*a)
-            self.status[name] = {"ok": True, "ts": now(), "result": out if isinstance(out, (int, str, dict)) else None}
+            shown = out if isinstance(out, (int, str, dict)) else None
+            if isinstance(out, dict) and "kind" in out:  # a trained model: show only its summary
+                shown = {"kind": out["kind"], "missed_by_minutes": out.get("mae"),
+                         "device": out.get("device_name") or out.get("device")}
+                if not isinstance(shown["device"], str):
+                    shown["device"] = str(shown["device"])
+            self.status[name] = {"ok": True, "ts": now(), "result": shown}
             return out
         except Exception as e:  # noqa: BLE001 - every failure is logged and shown on the status page
             self.status[name] = {"ok": False, "ts": now(), "error": str(e)[:300]}
@@ -54,12 +62,54 @@ class Recorder:
         if not self.db.one("SELECT 1 AS x FROM forecasts LIMIT 1"):
             self.retrain()
 
+    def network(self):
+        if not self.mapper:
+            return {"ok": False, "port": self.cfg.port, "message": "UPnP is off in config.json"}
+        return self.mapper.state
+
+    def history_report(self):
+        """What history is stored, per source, with its first and last day."""
+        out = []
+        for r in self.db.query("SELECT source, COUNT(*) AS n, MIN(ts) AS first, MAX(ts) AS last FROM readings GROUP BY source"):
+            out.append({"what": f"waits from {r['source']}", "rows": r["n"], "first": r["first"], "last": r["last"]})
+        for r in self.db.query("SELECT kind, COUNT(*) AS n, MIN(ts) AS first, MAX(ts) AS last FROM weather GROUP BY kind"):
+            out.append({"what": f"weather {r['kind']} (Open-Meteo, hourly)", "rows": r["n"], "first": r["first"], "last": r["last"]})
+        d = self.db.one("SELECT COUNT(*) AS n, MIN(date) AS first, MAX(date) AS last FROM day_meta")
+        if d and d["n"]:
+            out.append({"what": "calendar days (TouringPlans)", "rows": d["n"], "first": d["first"], "last": d["last"]})
+        return out
+
+    def _choose(self):
+        """Trains the trees and, when PyTorch is installed, the network on the same rows; keeps the one
+        that missed least on the newest 14 days it didn't see."""
+        rows = model._training_rows(self.db)
+        ctx = model.Context(self.db)
+        tried = []
+        trees = self._run("train_trees", model_gbm.train, self.db, 20.0, rows, ctx)
+        if trees:
+            tried.append(trees)
+        try:
+            import torch  # noqa: F401
+            net = self._run("train_network", model.train, self.db, 20.0, rows, ctx)
+            if net:
+                tried.append(net)
+        except ImportError:
+            self.status["train_network"] = {"ok": True, "ts": now(), "result": "skipped: PyTorch not installed"}
+        if not tried:
+            return None
+        measured = [t for t in tried if t["mae"] is not None]
+        best = min(measured, key=lambda t: t["mae"]) if measured else tried[0]
+        self.status["model_choice"] = {"ok": True, "ts": now(), "result": {
+            "kept": best["kind"], "tried": {t["kind"]: t["mae"] for t in tried}}}
+        return best
+
     def retrain(self):
         if not self.training.acquire(blocking=False):
             return
         try:
-            self.trained = self._run("train", model.train, self.db) or self.trained
-            self._run("forecast", model.forecast, self.db, self.trained, self.cfg.forecast_days)
+            self.trained = self._choose() or self.trained
+            fc = model_gbm.forecast if (self.trained or {}).get("kind") == "lightgbm" else model.forecast
+            self._run("forecast", fc, self.db, self.trained, self.cfg.forecast_days)
         finally:
             self.training.release()
 
@@ -68,6 +118,14 @@ class Recorder:
         tz = ZoneInfo("America/New_York")
         trained_on = None
         while not self.stop.is_set():
+            if self.mapper and self._due("upnp", 20 * 60 if self.mapper.state.get("ok") else 2 * 60):
+                st = self.mapper.refresh()
+                try:
+                    import json
+                    from .config import data_dir
+                    (data_dir() / "network.json").write_text(json.dumps(st, indent=2), encoding="utf-8")
+                except OSError:
+                    pass
             if self._due("live", self.cfg.poll_minutes * 60):
                 self._run("live", themeparks.poll_live, self.db)
                 self._run("queuetimes", queuetimes.poll, self.db)

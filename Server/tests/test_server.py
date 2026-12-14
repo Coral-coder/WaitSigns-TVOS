@@ -55,7 +55,32 @@ def test_calendar():
 def test_config_token():
     c = Config.load()
     assert len(c.token) > 20 and (data_dir() / "token.txt").read_text() == c.token
-    assert c.port != 8999
+    assert c.port != 8999 and 50000 <= c.port <= 59999
+
+
+def test_keys_and_pairing():
+    from parkwait_server import keys
+    t = keys.add("someone")
+    assert keys.who(t) == "someone" and keys.who("nope") is None
+    p = keys.pairing(t, "ab" * 32)
+    assert p.startswith("pw1.") and p.split(".")[1] == t
+    assert keys.revoke("someone") and keys.who(t) is None
+
+
+def test_tls_fingerprint():
+    from parkwait_server import tls
+    fp = tls.fingerprint()
+    assert len(fp) == 64 and fp == tls.fingerprint()
+
+
+def test_upnp_description_parse():
+    from parkwait_server.upnp import control_url
+    xml = """<?xml version="1.0"?><root xmlns="urn:schemas-upnp-org:device-1-0"><device><deviceList><device>
+    <deviceList><device><serviceList><service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType>
+    <controlURL>/ctl/IPConn</controlURL></service></serviceList></device></deviceList></device></deviceList></device></root>"""
+    url, st = control_url("http://192.168.1.1:5000/rootDesc.xml", xml)
+    assert url == "http://192.168.1.1:5000/ctl/IPConn" and st.endswith("WANIPConnection:1")
+    assert control_url("http://x/", '<root xmlns="urn:schemas-upnp-org:device-1-0"/>') is None
 
 
 def test_baseline_and_days(db):
@@ -89,13 +114,24 @@ def test_api(db):
     from fastapi.testclient import TestClient
     from parkwait_server.api import make_app
 
+    from parkwait_server import keys
+
     class Rec:
         status = {"live": {"ok": True}}
+
+        def network(self):
+            return {"ok": False, "message": "UPnP: test"}
+
+        def history_report(self):
+            return []
     cfg = Config.load()
     c = TestClient(make_app(db, cfg, Rec()))
     assert c.get("/health").status_code == 200
     assert c.get("/v1/parks").status_code == 401
-    h = {"Authorization": f"Bearer {cfg.token}"}
+    tok = keys.add("tester")
+    h = {"Authorization": f"Bearer {keys.pairing(tok, 'cd' * 32)}"}
+    assert c.get("/v1/status", headers=h).json()["network"]["message"] == "UPnP: test"
+    h = {"Authorization": f"Bearer {tok}"}
     r = c.get("/v1/parks", headers=h).json()
     assert r["attribution"]["text"] == "Powered by Queue-Times.com" and len(r["parks"]) == 2
     assert c.get("/v1/days?n=2", headers=h).json()["days"]
@@ -118,3 +154,29 @@ def test_model_trains(db):
         db.execute("INSERT OR REPLACE INTO hours VALUES(?,?,?,?,?)", ("p1", d.isoformat(), int(o.timestamp()), int(o.timestamp()) + 12 * 3600, "OPERATING"))
     n = model.forecast(db, model.train(db, max_minutes=1) or trained, days=3)
     assert n > 0
+
+
+def test_trees_train(db):
+    pytest.importorskip("lightgbm")
+    from parkwait_server import model_gbm
+    trained = model_gbm.train(db, max_minutes=1)
+    assert trained is not None and trained["kind"] == "lightgbm"
+    today = datetime.now(TZ).date()
+    for k in range(3):
+        d = today + timedelta(days=k)
+        o = datetime(d.year, d.month, d.day, 9, tzinfo=TZ)
+        db.execute("INSERT OR REPLACE INTO hours VALUES(?,?,?,?,?)", ("p1", d.isoformat(), int(o.timestamp()), int(o.timestamp()) + 12 * 3600, "OPERATING"))
+    trained["ctx"] = __import__("parkwait_server.model", fromlist=["Context"]).Context(db)
+    assert model_gbm.forecast(db, trained, days=3) > 0
+
+
+def test_wrong_keys_are_slowed():
+    from fastapi.testclient import TestClient
+    from parkwait_server.api import make_app
+
+    class Rec:
+        status = {}
+    d = DB(data_dir() / f"w{time.time_ns()}.db")
+    c = TestClient(make_app(d, Config.load(), Rec()))
+    codes = [c.get("/v1/parks", headers={"Authorization": "Bearer wrong"}).status_code for _ in range(22)]
+    assert codes[0] == 401 and codes[-1] == 429

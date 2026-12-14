@@ -4,4 +4,6 @@ uvicorn>=0.29
 numpy>=1.26
 holidays>=0.50
 tzdata>=2024.1
+cryptography>=42
+lightgbm>=4.3
 # torch is installed by install.ps1 (CUDA build when an NVIDIA GPU is present, CPU build otherwise)

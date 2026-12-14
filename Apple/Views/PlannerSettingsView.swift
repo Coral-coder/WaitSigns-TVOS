@@ -119,24 +119,27 @@ struct ParkChooser: View {
     }
 }
 
-/// Address and token for the ParkWait server on the home PC.
+/// IP address and key for the ParkWait server on the home PC. Each person has their own key.
 struct HomeServerSection: View {
     @Environment(PlannerModel.self) private var model
 
     var body: some View {
         @Bindable var server = model.homeServer
         Section {
-            TextField("Address, like pegasus.your-tailnet.ts.net", text: $server.address)
+            TextField("IP address (port \(HomeServer.defaultPort) unless you add one)", text: $server.address)
                 .autocorrectionDisabled()
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
-                .keyboardType(.URL)
+                .keyboardType(.numbersAndPunctuation)
                 #endif
-            SecureField("Token", text: $server.token)
+            SecureField("Key (starts with pw1.)", text: $server.token)
             Button(server.checking ? "Checking…" : "Check connection") { Task { await server.check() } }
                 .disabled(!server.isSetUp || server.checking)
             if let s = server.status {
                 LabeledContent("Readings stored", value: s.readings.n.formatted())
+                if let n = s.network, !n.ok, let msg = n.message {
+                    Text(msg).foregroundStyle(Theme.rose)
+                }
                 if let m = s.model {
                     LabeledContent("Model", value: m.device)
                     if let mae = m.holdoutMae { LabeledContent("Typical miss", value: "\(Int(mae.rounded())) min") }
@@ -152,7 +155,7 @@ struct HomeServerSection: View {
         } header: {
             Text("Home server")
         } footer: {
-            Text("Your PC over Tailscale. It records all day and does the forecasting.")
+            Text("Your PC, over HTTPS on its own port. It records all day and does the forecasting.")
         }
         .task { if server.isSetUp && server.status == nil { await server.check() } }
     }
