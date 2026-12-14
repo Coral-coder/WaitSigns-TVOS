@@ -60,8 +60,17 @@ struct ServerConfig {
     static let defaultPort = 58737
 
     static func parse(address rawAddress: String, key rawKey: String) throws -> ServerConfig? {
-        let address = rawAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-        let key = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        var address = rawAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        var key = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The pairing link the Windows app copies (parkwait://pair?...) can go in the Key field on its own.
+        if key.lowercased().hasPrefix("parkwait://"), let link = URLComponents(string: key) {
+            func v(_ n: String) -> String? { link.queryItems?.first { $0.name == n }?.value }
+            let port = v("port") ?? String(defaultPort)
+            if address.isEmpty, let h = v("host") ?? v("lan"), !h.isEmpty {
+                address = h.contains(":") ? "[\(h)]:\(port)" : "\(h):\(port)"
+            }
+            key = v("key") ?? ""
+        }
         if address.isEmpty && key.isEmpty { return nil }
         if address.isEmpty { throw FeedError("Add the server address in Options") }
         if key.isEmpty { throw FeedError("Add the server key in Options") }

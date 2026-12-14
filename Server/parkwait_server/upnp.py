@@ -93,6 +93,16 @@ def lan_ip(router_url):
         s.close()
 
 
+def local_ip():
+    """This PC's address on the home network (no packet is sent)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))
+            return s.getsockname()[0]
+    except OSError:
+        return None
+
+
 class PortMapper:
     def __init__(self, port):
         self.port = port
@@ -150,7 +160,8 @@ class PortMapper:
                           "message": f"port {self.port} open on the router to {internal}", "ts": int(time.time())}
         except Exception as e:  # noqa: BLE001 - shown on the status page as is
             self.ctl = None
-            self.state = {"ok": False, "port": self.port, "message": f"UPnP: {e}", "ts": int(time.time())}
+            self.state = {"ok": False, "port": self.port, "internal": local_ip(), "message": f"UPnP: {e}",
+                          "ts": int(time.time())}
         return self.state
 
     def remove(self):

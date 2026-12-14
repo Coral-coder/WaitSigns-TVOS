@@ -11,7 +11,7 @@ def data_dir() -> Path:
     if base:
         p = Path(base)
     elif os.name == "nt" and getattr(sys, "frozen", False):
-        # The .exe keeps its data in the same place install.ps1 used, so history carries over.
+        # The .exe keeps its data where the older install.ps1 setup kept it, so history carries over.
         p = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "ParkWaitServer" / "data"
     elif os.name == "nt":
         p = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "ParkWaitServer" / "data"

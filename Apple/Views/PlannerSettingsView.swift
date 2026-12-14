@@ -119,22 +119,26 @@ struct ParkChooser: View {
     }
 }
 
-/// IP address and key for the ParkWait server on the home PC. Each person has their own key.
+/// The ParkWait server on the home PC: scan the code its Windows app shows, or type the address and key.
 struct HomeServerSection: View {
     @Environment(PlannerModel.self) private var model
+    @State private var scanning = false
+    @State private var byHand = false
 
     var body: some View {
         @Bindable var server = model.homeServer
         Section {
-            TextField("IP address (port \(HomeServer.defaultPort) unless you add one)", text: $server.address)
-                .autocorrectionDisabled()
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                .keyboardType(.numbersAndPunctuation)
-                #endif
-            SecureField("Key (starts with pw1.)", text: $server.token)
-            Button(server.checking ? "Checking…" : "Check connection") { Task { await server.check() } }
-                .disabled(!server.isSetUp || server.checking)
+            Button {
+                scanning = true
+            } label: {
+                Label(server.isSetUp ? "Scan a new code" : "Scan the server's code", systemImage: "qrcode.viewfinder")
+            }
+            if server.isSetUp {
+                if let name = server.pairedAs { LabeledContent("Paired as", value: name) }
+                LabeledContent("Reaching it", value: server.viaHome ? "on the home network" : "over the internet")
+                Button(server.checking ? "Checking…" : "Check connection") { Task { await server.check() } }
+                    .disabled(server.checking)
+            }
             if let s = server.status {
                 LabeledContent("Readings stored", value: s.readings.n.formatted())
                 if let n = s.network, !n.ok, let msg = n.message {
@@ -152,10 +156,28 @@ struct HomeServerSection: View {
                 }
             }
             if let e = server.lastError { Text(e).foregroundStyle(Theme.rose) }
+            DisclosureGroup("Address and key", isExpanded: $byHand) {
+                TextField("Internet address (port \(HomeServer.defaultPort) unless you add one)", text: $server.address)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.numbersAndPunctuation)
+                    #endif
+                TextField("Home network address", text: $server.lanAddress)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.numbersAndPunctuation)
+                    #endif
+                SecureField("Key (starts with pw1.)", text: $server.token)
+            }
         } header: {
             Text("Home server")
         } footer: {
             Text("Your PC, over HTTPS on its own port. It records all day and does the forecasting.")
+        }
+        .sheet(isPresented: $scanning) {
+            PairScannerView { url in server.apply(link: url) }
         }
         .task { if server.isSetUp && server.status == nil { await server.check() } }
     }

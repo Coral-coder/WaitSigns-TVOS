@@ -1,9 +1,7 @@
 # ParkWait server
 
-Home recorder for ParkWait on a Windows PC. It opens its port on the router with UPnP, answers over HTTPS with its own certificate, and needs a key from each person. It keeps live waits and history and learns from them.
+Home recorder for ParkWait on a Windows PC: `ParkWaitServer.exe` from the server release. It opens a window with the server's status, the devices using it and a QR code per person for pairing, and keeps the server running in the background (starts with Windows). It replaces the older install.ps1 setup and keeps its data.
 
-- Install: `install.ps1` from an admin PowerShell. It prints the address and keys.
-- Keys: `--add-key`, `--revoke-key`, `--keys`.
-- Sources: ThemeParks.wiki, Queue-Times.com (Powered by Queue-Times.com), TouringPlans released files (personal use), Open-Meteo (weather data by Open-Meteo.com), US holidays.
+Port 58737 on the router by UPnP, HTTPS with its own certificate, one key per person.
 
-Forecasts are estimates.
+Sources: ThemeParks.wiki, Queue-Times.com (Powered by Queue-Times.com), TouringPlans released files (personal use), Open-Meteo (weather data by Open-Meteo.com), US holidays. Forecasts are estimates.
