@@ -5,7 +5,7 @@ $root = Join-Path $env:ProgramData "ParkWaitServer"
 $app = Join-Path $root "app"
 $venv = Join-Path $root "venv"
 $data = Join-Path $root "data"
-$port = 8737
+$port = 58737
 
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw "Run this from an admin PowerShell."
@@ -47,15 +47,35 @@ $settings = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New
 $principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -RunLevel Highest
 Register-ScheduledTask -TaskName "ParkWait Server" -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
 
-# Reachable from Tailscale addresses only.
+# Open to the internet on the UPnP port. Every call needs a key; HTTPS with the server's own certificate.
 Get-NetFirewallRule -DisplayName "ParkWait Server" -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-New-NetFirewallRule -DisplayName "ParkWait Server" -Direction Inbound -Protocol TCP -LocalPort $port -RemoteAddress 100.64.0.0/10 -Action Allow | Out-Null
+New-NetFirewallRule -DisplayName "ParkWait Server" -Direction Inbound -Protocol TCP -LocalPort $port -Action Allow | Out-Null
 
+# Keys: one for the owner, one for a second person. Each can be revoked on its own.
+$env:PARKWAIT_DATA = $data
+Push-Location $app
+& $vpy -m parkwait_server --keys | Out-Null
+$names = & $vpy -c "import parkwait_server.keys as k; print(' '.join(k.load()))"
+if ($names -notmatch "partner") { & $vpy -m parkwait_server --add-key partner | Out-Null }
+$list = & $vpy -m parkwait_server --keys
+Pop-Location
+
+Stop-ScheduledTask -TaskName "ParkWait Server" -ErrorAction SilentlyContinue
 Start-ScheduledTask -TaskName "ParkWait Server"
-Start-Sleep -Seconds 8
-$token = Get-Content (Join-Path $data "token.txt")
-$ts = $null
-try { $ts = (& tailscale ip -4 2>$null | Select-Object -First 1) } catch {}
+Start-Sleep -Seconds 15
+$net = $null
+$netFile = Join-Path $data "network.json"
+if (Test-Path $netFile) { $net = Get-Content $netFile -Raw | ConvertFrom-Json }
 Write-Host ""
-Write-Host "Server address: http://$(if ($ts) { $ts } else { '<this PC Tailscale address>' }):$port"
-Write-Host "Token: $token"
+if ($net -and $net.ok) {
+    $ip = if ($net.external_ip) { $net.external_ip } else { "<your public IP>" }
+    Write-Host "Router: $($net.message)"
+    Write-Host "Address for ParkWait: ${ip}:$port"
+} elseif ($net) {
+    Write-Host "Router: $($net.message)"
+    Write-Host "Port $port is not open on the router yet."
+} else {
+    Write-Host "Router: no UPnP result yet (see data\network.json)"
+}
+Write-Host ""
+$list | ForEach-Object { Write-Host $_ }
