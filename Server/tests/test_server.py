@@ -1,0 +1,120 @@
+"""Offline checks with made-up rows in a temporary database (test fixtures only; nothing here ships as data)."""
+import os
+import tempfile
+import time
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
+
+os.environ["PARKWAIT_DATA"] = tempfile.mkdtemp()
+
+from parkwait_server import analysis  # noqa: E402
+from parkwait_server.calendar_features import day_features  # noqa: E402
+from parkwait_server.config import Config, data_dir  # noqa: E402
+from parkwait_server.db import DB  # noqa: E402
+
+TZ = ZoneInfo("America/New_York")
+
+
+@pytest.fixture()
+def db():
+    d = DB(data_dir() / f"t{time.time_ns()}.db")
+    d.execute("INSERT INTO parks VALUES('p1','Park One','Dest','America/New_York',28.4,-81.5,6)")
+    d.execute("INSERT INTO parks VALUES('p2','Park Two','Dest','America/New_York',28.3,-81.6,5)")
+    for i in range(3):
+        d.execute("INSERT INTO entities VALUES(?,?,?,?,?,?,?)", (f"r{i}", "p1", f"Ride {i}", "ATTRACTION", 28.4 + i / 1000, -81.5, "Land A" if i < 2 else "Land B"))
+    d.execute("INSERT INTO entities VALUES('q0','p2','Ride Q','ATTRACTION',28.3,-81.6,'Land Q')")
+    today = datetime.now(TZ).date()
+    rows, frows = [], []
+    for k in range(-30, 0):
+        day0 = datetime(*(today + timedelta(days=k)).timetuple()[:3], 9, tzinfo=TZ)
+        for h in range(0, 12 * 4):
+            ts = int(day0.timestamp()) + h * 900
+            for i in range(3):
+                rows.append((ts, f"r{i}", "p1", "themeparks", "OPERATING", 10 + 10 * i + h % 8, None, None, None, None))
+            rows.append((ts, "q0", "p2", "themeparks", "OPERATING", 20, None, None, None, None))
+    for k in range(0, 3):
+        day0 = datetime(*(today + timedelta(days=k)).timetuple()[:3], 9, tzinfo=TZ)
+        for h in range(0, 12 * 4):
+            ts = int(day0.timestamp()) + h * 900
+            for i in range(3):
+                frows.append((f"r{i}", "p1", ts, 15.0 + 10 * i + (h % 8)))
+            frows.append(("q0", "p2", ts, 40.0))
+    d.executemany("INSERT INTO readings VALUES(?,?,?,?,?,?,?,?,?,?)", rows)
+    d.executemany("INSERT INTO forecasts VALUES(?,?,?,?)", frows)
+    return d
+
+
+def test_calendar():
+    f = day_features(date(2026, 12, 25))
+    assert f["holiday"] == 1 and f["holiday_name"]
+    assert day_features(date(2026, 12, 14))["weekday"] == 0
+
+
+def test_config_token():
+    c = Config.load()
+    assert len(c.token) > 20 and (data_dir() / "token.txt").read_text() == c.token
+    assert c.port != 8999
+
+
+def test_baseline_and_days(db):
+    b = analysis.baseline(db, "p1")
+    assert b and b["days"] == 30
+    days = analysis.days_ahead(db, 3)
+    assert len(days) == 3
+    assert days[0]["parks"][0]["park_id"] in ("p1", "p2")
+    assert all(p["index"] is not None for p in days[0]["parks"])
+
+
+def test_heatmap_flow_typical(db):
+    hm = analysis.heatmap(db, "p1")
+    assert hm["source"] == "forecast" or hm["points"]
+    fl = analysis.flow(db, "p1", datetime.now(TZ).date() + timedelta(days=1))
+    assert set(fl["lands"]) == {"Land A", "Land B"}
+    tw = analysis.typical_week(db, "p1")
+    assert tw and all(0 <= c["weekday"] <= 6 for c in tw)
+
+
+def test_best_and_plan(db):
+    d = datetime.now(TZ).date() + timedelta(days=1)
+    best = analysis.ride_best_times(db, "p1", d)
+    assert len(best) == 3 and len(best[0]["best"]) == 3
+    plan = analysis.plan(db, "p1", d)
+    assert {s["id"] for s in plan["steps"]} == {"r0", "r1", "r2"}
+    assert [s["at"] for s in plan["steps"]] == sorted(s["at"] for s in plan["steps"])
+
+
+def test_api(db):
+    from fastapi.testclient import TestClient
+    from parkwait_server.api import make_app
+
+    class Rec:
+        status = {"live": {"ok": True}}
+    cfg = Config.load()
+    c = TestClient(make_app(db, cfg, Rec()))
+    assert c.get("/health").status_code == 200
+    assert c.get("/v1/parks").status_code == 401
+    h = {"Authorization": f"Bearer {cfg.token}"}
+    r = c.get("/v1/parks", headers=h).json()
+    assert r["attribution"]["text"] == "Powered by Queue-Times.com" and len(r["parks"]) == 2
+    assert c.get("/v1/days?n=2", headers=h).json()["days"]
+    assert c.get("/v1/parks/p1/heatmap", headers=h).status_code == 200
+    assert c.get("/v1/parks/nope/heatmap", headers=h).status_code == 404
+    assert c.post("/v1/parks/p1/plan", headers=h, json={}).status_code == 200
+    assert "Queue-Times" in c.get("/", headers=h).text
+
+
+def test_model_trains(db):
+    torch = pytest.importorskip("torch")
+    from parkwait_server import model
+    trained = model.train(db, max_minutes=1)
+    assert trained is not None
+    assert db.one("SELECT * FROM model_runs")["rows"] > 0
+    today = datetime.now(TZ).date()
+    for k in range(3):
+        d = today + timedelta(days=k)
+        o = datetime(d.year, d.month, d.day, 9, tzinfo=TZ)
+        db.execute("INSERT OR REPLACE INTO hours VALUES(?,?,?,?,?)", ("p1", d.isoformat(), int(o.timestamp()), int(o.timestamp()) + 12 * 3600, "OPERATING"))
+    n = model.forecast(db, model.train(db, max_minutes=1) or trained, days=3)
+    assert n > 0

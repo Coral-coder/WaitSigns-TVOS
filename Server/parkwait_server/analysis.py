@@ -1,0 +1,179 @@
+"""Turns the combined history and forecasts into answers: lightest park, heat map, flow, baselines, plans.
+
+Everything forward-looking here is an estimate from the model.
+"""
+from collections import defaultdict
+from datetime import datetime, date, timedelta
+from statistics import median
+from zoneinfo import ZoneInfo
+
+from .calendar_features import day_features
+from .util import now
+
+
+def _tz(db, park_id):
+    p = db.one("SELECT tz FROM parks WHERE id=?", (park_id,))
+    return ZoneInfo((p or {}).get("tz") or "America/New_York")
+
+
+def _day_bounds(tz, d: date):
+    start = datetime(d.year, d.month, d.day, tzinfo=tz)
+    return int(start.timestamp()), int((start + timedelta(days=1)).timestamp())
+
+
+def baseline(db, park_id):
+    """Median of the park's daily average standby over the last year of recorded and imported days."""
+    since = now() - 365 * 86400
+    rows = db.query(
+        "SELECT date(r.ts, 'unixepoch') AS d, AVG(r.standby) AS a, COUNT(*) AS n FROM readings r "
+        "JOIN entities e ON e.id=r.entity_id WHERE r.park_id=? AND r.ts>? AND r.standby IS NOT NULL "
+        "AND r.status='OPERATING' AND e.type='ATTRACTION' GROUP BY d HAVING n >= 30", (park_id, since))
+    if len(rows) < 5:
+        rows = db.query(
+            "SELECT date(r.ts, 'unixepoch') AS d, AVG(r.standby) AS a, COUNT(*) AS n FROM readings r "
+            "JOIN entities e ON e.id=r.entity_id WHERE r.park_id=? AND r.standby IS NOT NULL "
+            "AND r.status='OPERATING' AND e.type='ATTRACTION' GROUP BY d HAVING n >= 30", (park_id,))
+    if not rows:
+        return None
+    return {"average": median(r["a"] for r in rows), "days": len(rows)}
+
+
+def days_ahead(db, days=14):
+    """Per date: each park's expected average wait against its own baseline, and the lightest park."""
+    parks = db.query("SELECT id, name FROM parks")
+    base = {p["id"]: baseline(db, p["id"]) for p in parks}
+    out = []
+    today = datetime.now(ZoneInfo("America/New_York")).date()
+    for k in range(days):
+        d = today + timedelta(days=k)
+        entries = []
+        for p in parks:
+            lo, hi = _day_bounds(_tz(db, p["id"]), d)
+            row = db.one("SELECT AVG(minutes) AS a, COUNT(*) AS n FROM forecasts WHERE park_id=? AND ts>=? AND ts<?",
+                         (p["id"], lo, hi))
+            if not row or not row["n"]:
+                continue
+            b = base[p["id"]]
+            entries.append({"park_id": p["id"], "park": p["name"], "expected_average": round(row["a"], 1),
+                            "index": round(row["a"] / b["average"], 2) if b and b["average"] else None})
+        if not entries:
+            continue
+        ranked = sorted(entries, key=lambda e: (e["index"] if e["index"] is not None else 99, e["expected_average"]))
+        f = day_features(d)
+        out.append({"date": d.isoformat(), "holiday": f["holiday_name"], "parks": ranked,
+                    "lightest": ranked[0]["park_id"]})
+    return out
+
+
+def _latest_live(db, park_id, max_age=1200):
+    rows = db.query(
+        "SELECT r.entity_id, r.standby, r.status FROM readings r WHERE r.park_id=? AND r.source='themeparks' "
+        "AND r.ts = (SELECT MAX(ts) FROM readings WHERE park_id=? AND source='themeparks') AND r.ts > ?",
+        (park_id, park_id, now() - max_age))
+    return {r["entity_id"]: r for r in rows}
+
+
+def heatmap(db, park_id, at=None):
+    """Points with weights (minutes) for every placed ride: live now, or the forecast at a time."""
+    ents = {e["id"]: e for e in db.query(
+        "SELECT id, name, lat, lon, land FROM entities WHERE park_id=? AND type='ATTRACTION' AND lat IS NOT NULL", (park_id,))}
+    values = {}
+    source = "live"
+    if at is None:
+        for eid, r in _latest_live(db, park_id).items():
+            if r["status"] == "OPERATING" and r["standby"] is not None:
+                values[eid] = r["standby"]
+    if not values:
+        t = at or now()
+        source = "forecast"
+        slot = t - t % 900
+        for r in db.query("SELECT entity_id, minutes FROM forecasts WHERE park_id=? AND ts=?", (park_id, slot)):
+            values[r["entity_id"]] = r["minutes"]
+    points = [{"id": eid, "name": ents[eid]["name"], "lat": ents[eid]["lat"], "lon": ents[eid]["lon"],
+               "minutes": round(v, 1), "land": ents[eid]["land"]} for eid, v in values.items() if eid in ents]
+    lands = defaultdict(list)
+    for p in points:
+        lands[p["land"] or "Other"].append(p)
+    areas = [{"land": k, "minutes": round(sum(x["minutes"] for x in v) / len(v), 1),
+              "lat": sum(x["lat"] for x in v) / len(v), "lon": sum(x["lon"] for x in v) / len(v), "rides": len(v)}
+             for k, v in lands.items()]
+    return {"park_id": park_id, "source": source, "points": points, "areas": sorted(areas, key=lambda a: -a["minutes"])}
+
+
+def flow(db, park_id, d: date):
+    """Expected average wait by land through the day, in 30-minute steps."""
+    lo, hi = _day_bounds(_tz(db, park_id), d)
+    rows = db.query(
+        "SELECT (f.ts / 1800) * 1800 AS s, COALESCE(e.land, 'Other') AS land, AVG(f.minutes) AS a FROM forecasts f "
+        "JOIN entities e ON e.id=f.entity_id WHERE f.park_id=? AND f.ts>=? AND f.ts<? GROUP BY s, land ORDER BY s",
+        (park_id, lo, hi))
+    series = defaultdict(list)
+    for r in rows:
+        series[r["land"]].append({"ts": r["s"], "minutes": round(r["a"], 1)})
+    return {"park_id": park_id, "date": d.isoformat(), "lands": series}
+
+
+def typical_week(db, park_id):
+    """From the recorded and imported history: the park's average standby by weekday and hour."""
+    tz = _tz(db, park_id)
+    rows = db.query(
+        "SELECT (r.ts / 3600) * 3600 AS h, AVG(r.standby) AS a FROM readings r JOIN entities e ON e.id=r.entity_id "
+        "WHERE r.park_id=? AND r.standby IS NOT NULL AND r.status='OPERATING' AND e.type='ATTRACTION' GROUP BY h",
+        (park_id,))
+    cells = defaultdict(list)
+    for r in rows:
+        dt = datetime.fromtimestamp(r["h"], tz)
+        cells[(dt.weekday(), dt.hour)].append(r["a"])
+    return [{"weekday": k[0], "hour": k[1], "minutes": round(median(v), 1), "samples": len(v)}
+            for k, v in sorted(cells.items())]
+
+
+def ride_best_times(db, park_id, d: date, top=3):
+    lo, hi = _day_bounds(_tz(db, park_id), d)
+    rows = db.query(
+        "SELECT f.entity_id, e.name, f.ts, f.minutes FROM forecasts f JOIN entities e ON e.id=f.entity_id "
+        "WHERE f.park_id=? AND f.ts>=? AND f.ts<? ORDER BY f.entity_id, f.minutes", (park_id, lo, hi))
+    out = defaultdict(list)
+    names = {}
+    for r in rows:
+        names[r["entity_id"]] = r["name"]
+        if len(out[r["entity_id"]]) < top:
+            out[r["entity_id"]].append({"ts": r["ts"], "minutes": round(r["minutes"], 1)})
+    peak = {r["entity_id"]: r["m"] for r in db.query(
+        "SELECT entity_id, MAX(minutes) AS m FROM forecasts WHERE park_id=? AND ts>=? AND ts<? GROUP BY entity_id",
+        (park_id, lo, hi))}
+    return sorted([{"id": k, "name": names[k], "best": v, "peak": round(peak.get(k, 0), 1)} for k, v in out.items()],
+                  key=lambda x: -x["peak"])
+
+
+def plan(db, park_id, d: date, ride_ids=None, step_minutes=15):
+    """A ride order for the day: always the ride whose expected wait is lowest against its own peak next.
+
+    Time between rides is the expected wait plus a fixed allowance for riding and walking (step_minutes),
+    which is an assumption, not a measured value.
+    """
+    lo, hi = _day_bounds(_tz(db, park_id), d)
+    rows = db.query("SELECT entity_id, ts, minutes FROM forecasts WHERE park_id=? AND ts>=? AND ts<? ORDER BY ts",
+                    (park_id, lo, hi))
+    if not rows:
+        return {"park_id": park_id, "date": d.isoformat(), "steps": [], "note": "No forecast for this day."}
+    by = defaultdict(dict)
+    for r in rows:
+        by[r["entity_id"]][r["ts"]] = r["minutes"]
+    names = {e["id"]: e["name"] for e in db.query("SELECT id, name FROM entities WHERE park_id=?", (park_id,))}
+    todo = [e for e in (ride_ids or sorted(by, key=lambda e: -max(by[e].values()))[:10]) if e in by]
+    peak = {e: max(by[e].values()) or 1 for e in todo}
+    t = max(min(r["ts"] for r in rows), now() - now() % 900 if d == date.today() else 0)
+    end = max(r["ts"] for r in rows)
+    steps = []
+    while todo and t <= end:
+        slot = t - t % 900
+        cand = [(by[e].get(slot), e) for e in todo if by[e].get(slot) is not None]
+        if not cand:
+            t += 900
+            continue
+        wait, e = min(cand, key=lambda c: c[0] / peak[c[1]])
+        steps.append({"id": e, "name": names.get(e, e), "at": slot, "expected_wait": round(wait, 1)})
+        todo.remove(e)
+        t = slot + int((wait + step_minutes) * 60)
+    return {"park_id": park_id, "date": d.isoformat(), "steps": steps, "step_allowance_minutes": step_minutes}

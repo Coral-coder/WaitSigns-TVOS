@@ -1,0 +1,131 @@
+"""The app talks to this over Tailscale. Every call needs the token from data\\token.txt."""
+import hmac
+from datetime import date, timedelta
+from html import escape
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse
+
+from . import __version__, analysis
+from .util import now
+
+ATTRIBUTION = {"text": "Powered by Queue-Times.com", "url": "https://queue-times.com/"}
+SOURCES = [
+    {"name": "ThemeParks.wiki", "use": "live waits, hours, places"},
+    {"name": "Queue-Times.com", "use": "live waits and lands", "credit": ATTRIBUTION},
+    {"name": "TouringPlans", "use": "released historical wait files (personal use)"},
+    {"name": "Open-Meteo", "use": "weather forecast and history"},
+    {"name": "holidays (Python)", "use": "US holidays"},
+]
+
+
+def make_app(db, cfg, recorder):
+    app = FastAPI(title="ParkWait home server", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
+
+    def auth(request: Request):
+        h = request.headers.get("authorization", "")
+        tok = h[7:] if h.lower().startswith("bearer ") else request.query_params.get("token", "")
+        if not tok or not hmac.compare_digest(tok, cfg.token):
+            raise HTTPException(401, "Token needed")
+
+    def park_or_404(park_id):
+        p = db.one("SELECT id, name, destination, tz, lat, lon FROM parks WHERE id=?", (park_id,))
+        if not p:
+            raise HTTPException(404, "Unknown park")
+        return p
+
+    def day(s):
+        try:
+            return date.fromisoformat(s) if s else date.today()
+        except ValueError:
+            raise HTTPException(400, "Date must be YYYY-MM-DD")
+
+    @app.get("/health")
+    def health():
+        return {"ok": True, "version": __version__}
+
+    @app.get("/v1/status", dependencies=[Depends(auth)])
+    def status():
+        c = db.one("SELECT COUNT(*) AS n, MIN(ts) AS first, MAX(ts) AS last FROM readings")
+        by = db.query("SELECT source, COUNT(*) AS n FROM readings GROUP BY source")
+        run = db.one("SELECT * FROM model_runs ORDER BY ts DESC LIMIT 1")
+        return {"version": __version__, "readings": c, "by_source": by, "model": run,
+                "jobs": recorder.status, "imports": db.query("SELECT * FROM imports"),
+                "sources": SOURCES, "attribution": ATTRIBUTION, "estimates_note": "Forecasts are estimates."}
+
+    @app.get("/v1/parks", dependencies=[Depends(auth)])
+    def parks():
+        out = []
+        for p in db.query("SELECT id, name, destination, tz, lat, lon FROM parks ORDER BY destination, name"):
+            p["baseline"] = analysis.baseline(db, p["id"])
+            out.append(p)
+        return {"parks": out, "attribution": ATTRIBUTION}
+
+    @app.get("/v1/parks/{park_id}/live", dependencies=[Depends(auth)])
+    def live(park_id: str):
+        park_or_404(park_id)
+        rows = db.query(
+            "SELECT e.id, e.name, e.type, e.land, e.lat, e.lon, r.ts, r.status, r.standby, r.single, r.return_state, r.paid_price "
+            "FROM entities e JOIN readings r ON r.entity_id=e.id AND r.source='themeparks' "
+            "AND r.ts=(SELECT MAX(ts) FROM readings WHERE entity_id=e.id AND source='themeparks') "
+            "WHERE e.park_id=? AND r.ts > ?", (park_id, now() - 3600))
+        return {"park_id": park_id, "items": rows, "attribution": ATTRIBUTION}
+
+    @app.get("/v1/days", dependencies=[Depends(auth)])
+    def days(n: int = Query(14, ge=1, le=16)):
+        return {"days": analysis.days_ahead(db, n), "estimate": True}
+
+    @app.get("/v1/parks/{park_id}/heatmap", dependencies=[Depends(auth)])
+    def heatmap(park_id: str, at: int | None = None):
+        park_or_404(park_id)
+        return analysis.heatmap(db, park_id, at)
+
+    @app.get("/v1/parks/{park_id}/flow", dependencies=[Depends(auth)])
+    def flow(park_id: str, d: str | None = Query(None, alias="date")):
+        park_or_404(park_id)
+        return {**analysis.flow(db, park_id, day(d)), "estimate": True}
+
+    @app.get("/v1/parks/{park_id}/typical", dependencies=[Depends(auth)])
+    def typical(park_id: str):
+        park_or_404(park_id)
+        return {"park_id": park_id, "cells": analysis.typical_week(db, park_id), "baseline": analysis.baseline(db, park_id)}
+
+    @app.get("/v1/parks/{park_id}/best", dependencies=[Depends(auth)])
+    def best(park_id: str, d: str | None = Query(None, alias="date")):
+        park_or_404(park_id)
+        return {"park_id": park_id, "rides": analysis.ride_best_times(db, park_id, day(d)), "estimate": True}
+
+    @app.get("/v1/rides/{entity_id}/forecast", dependencies=[Depends(auth)])
+    def ride_forecast(entity_id: str, d: str | None = Query(None, alias="date")):
+        e = db.one("SELECT id, park_id, name FROM entities WHERE id=?", (entity_id,))
+        if not e:
+            raise HTTPException(404, "Unknown ride")
+        d0 = day(d)
+        lo = int(__import__("datetime").datetime(d0.year, d0.month, d0.day).timestamp()) - 86400
+        rows = db.query("SELECT ts, minutes FROM forecasts WHERE entity_id=? AND ts BETWEEN ? AND ?",
+                        (entity_id, lo, lo + 3 * 86400))
+        return {**e, "points": rows, "estimate": True}
+
+    @app.post("/v1/parks/{park_id}/plan", dependencies=[Depends(auth)])
+    async def plan(park_id: str, request: Request):
+        park_or_404(park_id)
+        body = await request.json() if await request.body() else {}
+        ids = body.get("rides") if isinstance(body.get("rides"), list) else None
+        return {**analysis.plan(db, park_id, day(body.get("date")), ids), "estimate": True}
+
+    @app.get("/", response_class=HTMLResponse, dependencies=[Depends(auth)])
+    def page():
+        s = status()
+        rows = "".join(f"<tr><td>{escape(k)}</td><td>{'ok' if v.get('ok') else escape(v.get('error', ''))}</td></tr>"
+                       for k, v in s["jobs"].items())
+        m = s["model"] or {}
+        mae = f"{m['holdout_mae']:.1f} min" if m.get("holdout_mae") is not None else "not measured yet"
+        return f"""<!doctype html><meta name=viewport content="width=device-width"><title>ParkWait server</title>
+<style>body{{font:15px system-ui;margin:2em;max-width:44em}}td{{padding:2px 12px 2px 0}}</style>
+<h1>ParkWait server {__version__}</h1>
+<p>{s['readings']['n']} readings stored. Model: {escape(str(m.get('device', 'not trained yet')))}, typical miss {mae}.</p>
+<table>{rows}</table>
+<p>Forecasts are estimates.</p>
+<p><a href="{ATTRIBUTION['url']}">{ATTRIBUTION['text']}</a></p>"""
+
+    return app
