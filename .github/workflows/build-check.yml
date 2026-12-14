@@ -1,5 +1,6 @@
-# Compiles the app for the tvOS Simulator with no signing, on every push and pull request,
-# so code errors show up without needing the App Store Connect keys.
+# Compiles ParkWait for the iPhone/iPad Simulator, the Mac and the Apple TV Simulator with no
+# signing, on every push and pull request, so code errors show up without the App Store Connect
+# keys. All three build in one job on one runner.
 name: Build check
 
 on:
@@ -10,7 +11,7 @@ on:
 jobs:
   build:
     runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Select the newest Xcode
@@ -23,17 +24,25 @@ jobs:
         run: |
           brew install --quiet xcodegen
           xcodegen generate
-      - name: Build for the tvOS Simulator
+      - name: Build all three
         run: |
-          set -o pipefail
-          xcodebuild -project WaitSigns.xcodeproj -scheme WaitSigns -configuration Debug \
-            -destination 'generic/platform=tvOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO ENABLE_PREVIEWS=NO build > build.log 2>&1 || {
-              grep -E ': error: ' build.log | sort -u | head -40 | while IFS= read -r line; do
-                echo "::error::$(echo "$line" | sed -E "s#^$GITHUB_WORKSPACE/##")"
+          failed=""
+          for entry in "ParkWait-iOS:generic/platform=iOS Simulator" "ParkWait-macOS:generic/platform=macOS" "ParkWait-tvOS:generic/platform=tvOS Simulator"; do
+            scheme=${entry%%:*}; dest=${entry#*:}
+            echo "::group::$scheme"
+            if xcodebuild -project ParkWait.xcodeproj -scheme "$scheme" -configuration Debug \
+                -destination "$dest" CODE_SIGNING_ALLOWED=NO ENABLE_PREVIEWS=NO build > "$scheme.log" 2>&1; then
+              echo "::endgroup::"
+              grep -E ': warning: ' "$scheme.log" | sort -u | head -15 || true
+              echo "$scheme built"
+            else
+              echo "::endgroup::"
+              grep -E ': error: ' "$scheme.log" | sort -u | head -40 | while IFS= read -r line; do
+                echo "::error::$scheme: $(echo "$line" | sed -E "s#^$GITHUB_WORKSPACE/##")"
               done
-              tail -60 build.log
-              exit 1
-            }
-          grep -E ': warning: ' build.log | sort -u | head -20 || true
-          echo "Build succeeded"
+              tail -40 "$scheme.log"
+              failed="$failed $scheme"
+            fi
+          done
+          if [ -n "$failed" ]; then echo "Failed:$failed"; exit 1; fi
+          echo "All three built"

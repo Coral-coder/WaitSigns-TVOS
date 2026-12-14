@@ -1,33 +1,78 @@
-name: WaitSigns
+name: ParkWait
 options:
   bundleIdPrefix: com.lightwave
   deploymentTarget:
     tvOS: "17.0"
+    iOS: "17.0"
+    macOS: "14.0"
 settings:
   base:
     MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: ""
+    PRODUCT_BUNDLE_IDENTIFIER: com.lightwave.wait
+    PRODUCT_NAME: ParkWait
+    ENABLE_PREVIEWS: NO
+    CODE_SIGN_STYLE: Automatic
 targets:
-  WaitSigns:
+  # Apple TV: the minimal sign, shows with band cues, streams and the phone page.
+  ParkWait-tvOS:
     type: application
     platform: tvOS
     sources:
-      - path: WaitSigns
+      - path: Shared
+      - path: TV
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.lightwave.waitsigns
-        PRODUCT_NAME: WaitSigns
-        INFOPLIST_FILE: WaitSigns/Info.plist
+        INFOPLIST_FILE: TV/Info.plist
         TARGETED_DEVICE_FAMILY: "3"
         ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
-        ENABLE_PREVIEWS: NO
-        CODE_SIGN_STYLE: Automatic
+  # iPhone and iPad: the planner (live waits, walking, park hop, the learned forecast) plus the sign.
+  ParkWait-iOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: Shared
+      - path: Apple
+      - path: iOS
+    settings:
+      base:
+        INFOPLIST_FILE: iOS/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+  # Mac: the planner and the sign in a window.
+  ParkWait-macOS:
+    type: application
+    platform: macOS
+    sources:
+      - path: Shared
+      - path: Apple
+      - path: Mac
+    settings:
+      base:
+        INFOPLIST_FILE: Mac/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Mac/ParkWait.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
 schemes:
-  WaitSigns:
+  ParkWait-tvOS:
     build:
       targets:
-        WaitSigns: all
+        ParkWait-tvOS: all
+    archive:
+      config: Release
+  ParkWait-iOS:
+    build:
+      targets:
+        ParkWait-iOS: all
+    archive:
+      config: Release
+  ParkWait-macOS:
+    build:
+      targets:
+        ParkWait-macOS: all
     archive:
       config: Release
