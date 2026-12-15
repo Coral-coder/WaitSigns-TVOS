@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 #if os(iOS)
 import CoreBluetooth
@@ -9,11 +10,76 @@ struct PlannerSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var scanning = false
+    @State private var photoItem: PhotosPickerItem?
+    @State private var photoNote: String?
+
+    private var lookSection: some View {
+        Section {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(Palette.all) { p in
+                        Button {
+                            model.themeId = p.id
+                        } label: {
+                            VStack(spacing: 6) {
+                                ZStack {
+                                    LinearGradient(colors: [p.deep, p.night, p.glow], startPoint: .top, endPoint: .bottom)
+                                    Image(systemName: Self.symbol(p.art)).font(.title2).foregroundStyle(p.gold)
+                                }
+                                .frame(width: 74, height: 96)
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                                .overlay(RoundedRectangle(cornerRadius: 14).stroke(model.themeId == p.id ? p.gold : .clear, lineWidth: 3))
+                                Text(p.name).font(.caption2).lineLimit(1).frame(width: 80)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            PhotosPicker(selection: $photoItem, matching: .images) {
+                Label(FileManager.default.fileExists(atPath: Palette.photoURL.path) ? "Change your photo" : "Pick your photo",
+                      systemImage: "photo.on.rectangle")
+            }
+            if let photoNote { Text(photoNote).font(.footnote).foregroundStyle(Theme.rose) }
+        } header: {
+            Text("Look")
+        } footer: {
+            Text("Your photo stays on this device.")
+        }
+    }
+
+    private static func symbol(_ art: Palette.Art) -> String {
+        switch art {
+        case .stars: return "moon.stars.fill"
+        case .castle: return "building.columns.fill"
+        case .fireworks: return "sparkles"
+        case .lagoon: return "sun.horizon.fill"
+        case .rockets: return "airplane.departure"
+        case .photo: return "photo.fill"
+        }
+    }
+
+    private var showSection: some View {
+        @Bindable var m = model
+        return Section {
+            Toggle("Next-hour picks on Now", isOn: $m.showPicks)
+            Toggle("Lightning Lane return times", isOn: $m.showReturnTimes)
+            Button("Show the walkthrough") { dismiss(); model.showWalkthrough = true }
+            Button("What's new in this build") { dismiss(); model.showWhatsNew = true }
+        } header: {
+            Text("What's shown")
+        } footer: {
+            Text("Next-hour picks come from your home server's ride model. Return times are off unless you turn them on.")
+        }
+    }
 
     var body: some View {
         @Bindable var alerts = model.alerts
         NavigationStack {
             Form {
+                lookSection
+                showSection
                 Section {
                     NavigationLink("Parks (\(model.settings.parkIds.isEmpty ? "Walt Disney World" : "\(model.settings.parkIds.count) picked"))") {
                         ParkChooser()
@@ -125,6 +191,24 @@ struct PlannerSettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            .themedList()
+            .onChange(of: photoItem) { _, item in
+                guard let item else { return }
+                Task {
+                    if let d = try? await item.loadTransferable(type: Data.self) {
+                        do {
+                            try d.write(to: Palette.photoURL, options: .atomic)
+                            model.themeId = "photo"
+                            model.themeStamp += 1
+                            photoNote = nil
+                        } catch {
+                            photoNote = "Couldn't keep that picture: \(error.localizedDescription)"
+                        }
+                    } else {
+                        photoNote = "Couldn't read that picture."
+                    }
+                }
+            }
             // On the form itself, not inside a section: a sheet on a row closes when the row changes.
             .sheet(isPresented: $scanning) { PairScannerView() }
             #if os(iOS)

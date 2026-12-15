@@ -30,7 +30,26 @@ struct RideDetailView: View {
                         LabeledContent("Single rider", value: "\(sr) min")
                     }
                 }
-                if r.returnLane != nil || r.paidLane != nil {
+                if let n = model.soon[b.id]?.rides.first(where: { $0.id == r.id }) {
+                    Section {
+                        ForEach(n.ahead, id: \.inMinutes) { a in
+                            LabeledContent("In \(a.inMinutes) min",
+                                           value: "\(Fmt.minutes(a.minutes)) min" + (a.usual.map { " (usual \(Fmt.minutes($0)))" } ?? ""))
+                        }
+                        if let w = model.walkMinutes(to: r.id) {
+                            LabeledContent("When you'd get there (\(max(1, Int(w.rounded()))) min walk)",
+                                           value: "\(Fmt.minutes(n.wait(inMinutes: w))) min")
+                        }
+                        if n.stopLikely == true {
+                            Label("This ride often stops around now", systemImage: "pause.circle.fill").foregroundStyle(Theme.rose)
+                        }
+                    } header: {
+                        Text("Next hour")
+                    } footer: {
+                        Text("Predicted by your home server's ride model from this ride's history, the weather, shows and nearby stops.")
+                    }
+                }
+                if model.showReturnTimes, r.returnLane != nil || r.paidLane != nil {
                     Section {
                         if let lane = r.returnLane { laneRow("Return time", lane, b) }
                         if let lane = r.paidLane { laneRow("Paid return time", lane, b) }
@@ -69,6 +88,7 @@ struct RideDetailView: View {
                 Text("This ride isn't in the latest reading.").foregroundStyle(.secondary)
             }
         }
+        .themedList()
         .navigationTitle(ride?.name ?? "Ride")
         .toolbar {
             ToolbarItem {

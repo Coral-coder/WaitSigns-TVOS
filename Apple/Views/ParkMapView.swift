@@ -16,6 +16,8 @@ struct ParkMapView: View {
     @State private var heat = false
     @State private var heatSpots: [HeatSpot] = []
     @State private var heatNote: String?
+    /// Minutes ahead for the crowd heat: 0 is now, else the ride model's prediction.
+    @State private var heatAhead = 0
 
     var body: some View {
         NavigationStack {
@@ -51,6 +53,15 @@ struct ParkMapView: View {
                             }
                         }
                         Toggle(isOn: $heat) { Label("Crowd heat", systemImage: "flame") }
+                        if heat {
+                            Picker(selection: $heatAhead) {
+                                Text("Now").tag(0)
+                                Text("In 30 min").tag(30)
+                                Text("In 60 min").tag(60)
+                            } label: {
+                                Label("Heat for", systemImage: "clock")
+                            }
+                        }
                         Divider()
                         Toggle(isOn: $hybrid) { Label("Satellite", systemImage: "globe.americas") }
                     } label: {
@@ -78,8 +89,29 @@ struct ParkMapView: View {
             #endif
             if heat {
                 ForEach(heatSpots) { h in
+                    MapCircle(center: h.coordinate, radius: h.radius * 1.6)
+                        .foregroundStyle(HeatSpot.thermal(h.minutes).opacity(0.16))
                     MapCircle(center: h.coordinate, radius: h.radius)
-                        .foregroundStyle(Theme.waitColor(Int(h.minutes)).opacity(0.32))
+                        .foregroundStyle(HeatSpot.thermal(h.minutes).opacity(0.28))
+                    MapCircle(center: h.coordinate, radius: h.radius * 0.45)
+                        .foregroundStyle(HeatSpot.thermal(h.minutes).opacity(0.42))
+                }
+            }
+            if let s = model.soon[b.id] {
+                ForEach(s.closures, id: \.key) { c in
+                    MapCircle(center: .init(latitude: c.lat, longitude: c.lon), radius: c.radiusM)
+                        .foregroundStyle(Theme.rose.opacity(0.22))
+                        .stroke(Theme.rose, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                    Annotation("Closed for \(c.show ?? "the show")", coordinate: .init(latitude: c.lat, longitude: c.lon), anchor: .bottom) {
+                        Image(systemName: "nosign").font(.caption.weight(.bold)).padding(5)
+                            .background(Theme.rose, in: Circle()).foregroundStyle(.white)
+                    }
+                }
+                ForEach(s.shows.filter { $0.lat != nil && $0.lon != nil }, id: \.key) { sh in
+                    Annotation(sh.name ?? "Show", coordinate: .init(latitude: sh.lat!, longitude: sh.lon!), anchor: .center) {
+                        Image(systemName: Self.showSymbol(sh.kind)).font(.caption.weight(.bold)).padding(6)
+                            .background(Theme.gold, in: Circle()).foregroundStyle(.black)
+                    }
                 }
             }
             ForEach(shown) { p in
@@ -117,7 +149,8 @@ struct ParkMapView: View {
             .padding(.bottom, 8)
         }
         .onAppear { fit(b, pins) }
-        .task(id: HeatKey(on: heat, park: b.id, updated: b.liveUpdated)) { if heat { await loadHeat(b) } }
+        .task(id: HeatKey(on: heat, park: b.id, updated: b.liveUpdated, ahead: heatAhead)) { if heat { await loadHeat(b) } }
+        .task(id: b.id) { model.refreshSoon(force: true) }
         .onChange(of: b.id) { _, _ in
             selection = nil
             clearRoute()
@@ -155,6 +188,10 @@ struct ParkMapView: View {
                 Text(Fmt.ago(b.liveUpdated)).font(.caption).foregroundStyle(.secondary)
             }
             if heat, let heatNote { Text(heatNote).font(.caption2).foregroundStyle(.secondary) }
+            if let c = model.soon[b.id]?.closures.first {
+                Text("Red dashed circle: \(c.what), during \(c.show ?? "the show"). Approximate, from \(c.source).")
+                    .font(.caption2).foregroundStyle(Theme.rose)
+            }
             if !short.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -212,8 +249,8 @@ struct ParkMapView: View {
                         if let u = model.usualNow(r.id, board: b) {
                             Text("Usual now \(Fmt.minutes(u)) min").font(.caption)
                         }
-                        if let lane = r.returnLane { ReturnChip(title: "Return", window: lane, tz: b.timeZone) }
-                        if let lane = r.paidLane { ReturnChip(title: "Paid return", window: lane, tz: b.timeZone) }
+                        if model.showReturnTimes, let lane = r.returnLane { ReturnChip(title: "Return", window: lane, tz: b.timeZone) }
+                        if model.showReturnTimes, let lane = r.paidLane { ReturnChip(title: "Paid return", window: lane, tz: b.timeZone) }
                         if let sr = r.singleRider { Text("Single rider \(sr) min").font(.caption) }
                     }
                     .foregroundStyle(.secondary)
@@ -297,9 +334,15 @@ struct ParkMapView: View {
     private func loadHeat(_ b: ParkBoard) async {
         if model.homeServer.isSetUp {
             do {
-                let h = try await model.homeServer.heatmap(park: b.id)
+                let h = try await model.homeServer.heatmap(park: b.id, ahead: heatAhead == 0 ? nil : heatAhead)
                 heatSpots = h.points.map { HeatSpot(id: $0.id, coordinate: .init(latitude: $0.lat, longitude: $0.lon), minutes: $0.minutes) }
-                heatNote = h.source == "live" ? "Heat: live waits from your home server." : "Heat: home server estimate for now."
+                if heatAhead > 0 {
+                    heatNote = h.source.hasPrefix("predicted")
+                        ? "Heat: predicted \(heatAhead) min from now by your home server's ride model."
+                        : "The ride model isn't ready yet, so this heat is for now."
+                } else {
+                    heatNote = h.source == "live" ? "Heat: live waits from your home server." : "Heat: home server estimate for now."
+                }
                 return
             } catch {
                 heatNote = ServerError.describe(error) + " Heat is from this device's live waits."
@@ -490,6 +533,21 @@ struct HeatSpot: Identifiable {
     let id: String
     let coordinate: CLLocationCoordinate2D
     let minutes: Double
+
+    /// Thermal-camera colours: blue for short lines through green and yellow to red for long ones.
+    static func thermal(_ m: Double) -> Color {
+        let stops: [(Double, Double, Double, Double)] = [
+            (0, 0.15, 0.30, 1.00), (15, 0.10, 0.85, 0.95), (30, 0.30, 0.95, 0.35),
+            (45, 1.00, 0.90, 0.20), (65, 1.00, 0.50, 0.10), (90, 0.95, 0.10, 0.20),
+        ]
+        guard m > stops[0].0 else { return Color(red: stops[0].1, green: stops[0].2, blue: stops[0].3) }
+        for (a, b) in zip(stops, stops.dropFirst()) where m <= b.0 {
+            let f = (m - a.0) / (b.0 - a.0)
+            return Color(red: a.1 + (b.1 - a.1) * f, green: a.2 + (b.2 - a.2) * f, blue: a.3 + (b.3 - a.3) * f)
+        }
+        let l = stops[stops.count - 1]
+        return Color(red: l.1, green: l.2, blue: l.3)
+    }
     /// Longer waits spread wider, from 30 m up to about 150 m.
     var radius: CLLocationDistance { 30 + min(minutes, 120) }
 }
@@ -498,4 +556,16 @@ private struct HeatKey: Equatable {
     let on: Bool
     let park: String
     let updated: Date?
+    let ahead: Int
+}
+
+extension ParkMapView {
+    static func showSymbol(_ kind: String?) -> String {
+        switch kind {
+        case "fireworks": return "sparkles"
+        case "parade": return "flag.2.crossed.fill"
+        case "night show": return "moon.stars.fill"
+        default: return "theatermasks.fill"
+        }
+    }
 }

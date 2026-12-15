@@ -1,18 +1,80 @@
 import SwiftUI
 
+/// A look for the app: colours plus its own background art (all drawn here, no outside artwork).
+struct Palette: Identifiable, Equatable {
+    enum Art: String { case stars, castle, fireworks, lagoon, rockets, photo }
+
+    let id: String
+    let name: String
+    let night: Color
+    let deep: Color
+    let card: Color
+    let line: Color
+    let gold: Color
+    let teal: Color
+    let rose: Color
+    let dim: Color
+    let glow: Color
+    let art: Art
+
+    static let all: [Palette] = [
+        Palette(id: "starry", name: "Starry night", night: rgb(0.04, 0.07, 0.19), deep: rgb(0.02, 0.03, 0.10),
+                card: rgb(0.09, 0.13, 0.30), line: rgb(0.18, 0.23, 0.48), gold: rgb(1.00, 0.78, 0.34),
+                teal: rgb(0.25, 0.84, 0.78), rose: rgb(1.00, 0.45, 0.52), dim: rgb(0.62, 0.66, 0.86),
+                glow: rgb(0.10, 0.08, 0.28), art: .stars),
+        Palette(id: "castle", name: "Castle at dusk", night: rgb(0.16, 0.10, 0.32), deep: rgb(0.05, 0.04, 0.16),
+                card: rgb(0.20, 0.14, 0.38), line: rgb(0.38, 0.28, 0.62), gold: rgb(1.00, 0.80, 0.40),
+                teal: rgb(0.45, 0.88, 0.95), rose: rgb(1.00, 0.52, 0.72), dim: rgb(0.80, 0.72, 0.95),
+                glow: rgb(0.95, 0.50, 0.55), art: .castle),
+        Palette(id: "fireworks", name: "Fireworks", night: rgb(0.06, 0.03, 0.16), deep: rgb(0.01, 0.01, 0.06),
+                card: rgb(0.13, 0.08, 0.28), line: rgb(0.30, 0.18, 0.50), gold: rgb(1.00, 0.84, 0.30),
+                teal: rgb(0.35, 0.95, 0.75), rose: rgb(1.00, 0.35, 0.65), dim: rgb(0.75, 0.68, 0.92),
+                glow: rgb(0.30, 0.06, 0.40), art: .fireworks),
+        Palette(id: "lagoon", name: "Tropical lagoon", night: rgb(0.02, 0.16, 0.22), deep: rgb(0.01, 0.06, 0.10),
+                card: rgb(0.05, 0.22, 0.28), line: rgb(0.10, 0.38, 0.42), gold: rgb(1.00, 0.76, 0.32),
+                teal: rgb(0.30, 0.95, 0.80), rose: rgb(1.00, 0.48, 0.45), dim: rgb(0.62, 0.86, 0.86),
+                glow: rgb(0.02, 0.34, 0.36), art: .lagoon),
+        Palette(id: "rockets", name: "Rocket night", night: rgb(0.03, 0.05, 0.14), deep: rgb(0.00, 0.01, 0.05),
+                card: rgb(0.07, 0.10, 0.24), line: rgb(0.14, 0.24, 0.50), gold: rgb(0.40, 0.90, 1.00),
+                teal: rgb(0.40, 1.00, 0.60), rose: rgb(1.00, 0.40, 0.55), dim: rgb(0.60, 0.70, 0.95),
+                glow: rgb(0.05, 0.10, 0.35), art: .rockets),
+        Palette(id: "photo", name: "Your photo", night: rgb(0.04, 0.07, 0.19), deep: rgb(0.02, 0.03, 0.10),
+                card: rgb(0.09, 0.13, 0.30), line: rgb(0.18, 0.23, 0.48), gold: rgb(1.00, 0.78, 0.34),
+                teal: rgb(0.25, 0.84, 0.78), rose: rgb(1.00, 0.45, 0.52), dim: rgb(0.62, 0.66, 0.86),
+                glow: rgb(0.10, 0.08, 0.28), art: .photo),
+    ]
+
+    private static func rgb(_ r: Double, _ g: Double, _ b: Double) -> Color { Color(red: r, green: g, blue: b) }
+
+    static let key = "appearance.theme"
+    static private(set) var current: Palette = all.first { $0.id == UserDefaults.standard.string(forKey: key) } ?? all[0]
+
+    static func select(_ id: String) {
+        current = all.first { $0.id == id } ?? all[0]
+        UserDefaults.standard.set(current.id, forKey: key)
+    }
+
+    /// Where "Your photo" keeps the picture chosen in Settings (on this device only).
+    static var photoURL: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("theme-photo.jpg")
+    }
+}
+
 enum Theme {
-    static let night = Color(red: 0.04, green: 0.07, blue: 0.19)
-    static let deep = Color(red: 0.02, green: 0.03, blue: 0.10)
-    static let card = Color(red: 0.09, green: 0.13, blue: 0.30)
-    static let line = Color(red: 0.18, green: 0.23, blue: 0.48)
-    static let gold = Color(red: 1.00, green: 0.78, blue: 0.34)
-    static let teal = Color(red: 0.25, green: 0.84, blue: 0.78)
-    static let rose = Color(red: 1.00, green: 0.45, blue: 0.52)
-    static let dim = Color(red: 0.62, green: 0.66, blue: 0.86)
+    static var night: Color { Palette.current.night }
+    static var deep: Color { Palette.current.deep }
+    static var card: Color { Palette.current.card }
+    static var line: Color { Palette.current.line }
+    static var gold: Color { Palette.current.gold }
+    static var teal: Color { Palette.current.teal }
+    static var rose: Color { Palette.current.rose }
+    static var dim: Color { Palette.current.dim }
 
     static var background: some View {
         ZStack {
-            LinearGradient(colors: [deep, night, Color(red: 0.10, green: 0.08, blue: 0.28)],
+            LinearGradient(colors: [deep, night, Palette.current.glow],
                            startPoint: .top, endPoint: .bottom)
             StarField()
         }

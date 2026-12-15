@@ -41,6 +41,7 @@ struct ParkHopView: View {
                     Section { LearningNote() }
                 }
             }
+            .themedList()
             .navigationTitle("Park hop")
             .refreshable { model.parks.refreshNow() }
         }

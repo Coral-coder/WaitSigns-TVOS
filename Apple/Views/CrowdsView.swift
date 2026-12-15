@@ -33,6 +33,7 @@ struct CrowdsView: View {
                     list
                 }
             }
+            .themedList()
             .navigationTitle("Crowds")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)

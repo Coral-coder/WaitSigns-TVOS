@@ -45,6 +45,7 @@ struct DayView: View {
                     }
                 }
             }
+            .themedList()
             .navigationTitle("Day")
             .onAppear { model.steps.begin() }
             .onDisappear { model.steps.end() }

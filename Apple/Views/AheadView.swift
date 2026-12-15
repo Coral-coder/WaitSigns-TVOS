@@ -56,6 +56,7 @@ struct AheadView: View {
                     }
                 }
             }
+            .themedList()
             .navigationTitle("Ahead")
         }
     }

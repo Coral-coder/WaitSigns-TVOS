@@ -50,6 +50,7 @@ struct TogetherView: View {
                     if let n = g.note { Section { Text(n).foregroundStyle(Theme.rose) } }
                 }
             }
+            .themedList()
             .navigationTitle("Together")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)

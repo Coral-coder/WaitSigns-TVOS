@@ -26,6 +26,13 @@ struct PlannerRoot: View {
                 .tabItem { Label("Sign", systemImage: "sparkles.tv") }
                 .tag(4)
         }
+        .tint(Theme.gold)
+        // A new theme redraws every screen with its colours.
+        .id("\(model.themeId)-\(model.themeStamp)")
+        .sheet(isPresented: $m.showSettings) { PlannerSettingsView().environment(model) }
+        .sheet(isPresented: $m.showWalkthrough) { WalkthroughView() }
+        .sheet(isPresented: $m.showWhatsNew) { WhatsNewView() }
+        .task { await FirstRun.run(model) }
         .onChange(of: model.hopRequested) { tab = 2 }
         .onAppear { if model.hopRequested > 0 { tab = 2 } }
         .alert(model.hopSuggestion?.title ?? "", isPresented: Binding(
