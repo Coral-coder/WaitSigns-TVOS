@@ -396,6 +396,7 @@ struct HeroCard: View {
                     }
                 }
             }
+            bandsRow(b)
             HStack {
                 if let o = model.weather.outlook[b.id], let start = o.rainStarts {
                     Label(start.timeIntervalSinceNow < 300 ? "Rain now" : "Rain from \(Fmt.time(start, tz: b.timeZone))",
@@ -429,6 +430,35 @@ struct HeroCard: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(value).font(.system(size: 30, weight: .heavy, design: .rounded).monospacedDigit()).foregroundStyle(color)
             Text(label).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    /// MagicBands: what this phone hears now, and the last 15 minutes from every paired phone in this park.
+    @ViewBuilder
+    private func bandsRow(_ b: ParkBoard) -> some View {
+        let d = model.bandDensity[b.id]
+        #if os(iOS)
+        let here = model.countBands && model.inParkForAlerts == b.id ? model.bands.count : nil
+        #else
+        let here: Int? = nil
+        #endif
+        if here != nil || d?.now != nil {
+            HStack(spacing: 6) {
+                Image(systemName: "wave.3.right").foregroundStyle(Theme.gold)
+                if let here {
+                    Text("\(here) MagicBand\(here == 1 ? "" : "s") near you")
+                        .font(.footnote.weight(.semibold))
+                }
+                if let n = d?.now {
+                    Text(here == nil ? "\(Int(n.bands.rounded())) MagicBands heard, last 15 min" : "· \(Int(n.bands.rounded())) avg last 15 min")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                if let n = d?.now, let u = d?.usual {
+                    Text(n.bands > u.bands * 1.2 ? "· more than usual" : n.bands < u.bands * 0.8 ? "· fewer than usual" : "· about usual")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
         }
     }
 

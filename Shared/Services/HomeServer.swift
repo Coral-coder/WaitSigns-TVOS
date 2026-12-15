@@ -377,11 +377,38 @@ final class HomeServer {
     func best(park: String, date: String) async throws -> ServerBest {
         try await get(ServerBest.self, "v1/parks/\(park)/best", query: [.init(name: "date", value: date)])
     }
+    /// One count of the MagicBands this phone heard near it, for the park it's in.
+    func sendBands(park: String, bands: Int, windowSeconds: Int) async throws {
+        let body: [String: Any] = ["bands": bands, "window_s": windowSeconds, "ts": Int(Date().timeIntervalSince1970)]
+        _ = try await request("v1/parks/\(park)/bands", body: body)
+    }
+    /// Today's MagicBand counts for a park from every paired phone, in 15-minute slots.
+    func bands(park: String) async throws -> ServerBands { try await get(ServerBands.self, "v1/parks/\(park)/bands") }
     func plan(park: String, date: String, rides: [String]?) async throws -> ServerPlan {
         var body: [String: Any] = ["date": date]
         if let rides { body["rides"] = rides }
         return try Self.decoder.decode(ServerPlan.self, from: try await request("v1/parks/\(park)/plan", body: body))
     }
+}
+
+/// MagicBands heard by the paired phones in one park (crowd density).
+struct ServerBands: Decodable {
+    struct Count: Decodable {
+        let bands: Double
+        let counts: Int
+    }
+    struct Point: Decodable {
+        let ts: Double
+        let bands: Double
+        let counts: Int
+    }
+    let parkId: String
+    /// The average count over the last 15 minutes, nil without counts then.
+    let now: Count?
+    /// The usual for this quarter-hour on earlier days, nil until there are some.
+    let usual: Count?
+    let today: [Point]
+    let stored: Int
 }
 
 enum ServerError: Error {

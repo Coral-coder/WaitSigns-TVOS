@@ -137,6 +137,22 @@ def make_app(db, cfg, recorder):
         ids = body.get("rides") if isinstance(body.get("rides"), list) else None
         return {**analysis.plan(db, park_id, day(body.get("date")), ids), "estimate": True}
 
+    @app.post("/v1/parks/{park_id}/bands", dependencies=[Depends(auth)])
+    async def bands_post(park_id: str, request: Request):
+        park_or_404(park_id)
+        try:
+            body = await request.json()
+            n = int(body["bands"])
+        except Exception:
+            raise HTTPException(400, "Send {\"bands\": number}")
+        device = request.headers.get("x-parkwait-device") or getattr(request.state, "person", "?")
+        return analysis.band_record(db, park_id, device, n, body.get("window_s", 60), body.get("ts"))
+
+    @app.get("/v1/parks/{park_id}/bands", dependencies=[Depends(auth)])
+    def bands_get(park_id: str):
+        park_or_404(park_id)
+        return analysis.band_density(db, park_id)
+
     @app.get("/", response_class=HTMLResponse, dependencies=[Depends(auth)])
     def page():
         s = status()

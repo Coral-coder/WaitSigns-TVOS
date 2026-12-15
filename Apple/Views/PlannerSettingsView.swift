@@ -1,5 +1,6 @@
 import SwiftUI
 #if os(iOS)
+import CoreBluetooth
 import UIKit
 #endif
 
@@ -72,6 +73,22 @@ struct PlannerSettingsView: View {
                     @Bindable var m = model
                     Toggle("Switch to the park I'm in", isOn: $m.followLocation)
                     Toggle("Suggest a park hop", isOn: $m.hopAlerts)
+                    Toggle("Count MagicBands nearby", isOn: $m.countBands)
+                    if model.countBands {
+                        switch model.bands.authorization {
+                        case .denied, .restricted:
+                            Text("Bluetooth is off for ParkWait in Settings.").foregroundStyle(Theme.rose)
+                        default:
+                            if model.bands.state == .poweredOff {
+                                Text("Bluetooth is off.").foregroundStyle(Theme.rose)
+                            } else if let n = model.bands.count {
+                                LabeledContent("Heard in the last minute", value: "\(n)")
+                            }
+                        }
+                        if let p = model.bandSendProblem {
+                            Text(p).font(.footnote).foregroundStyle(Theme.rose)
+                        }
+                    }
                     switch model.location.status {
                     case .authorizedAlways, .authorizedWhenInUse:
                         LabeledContent("Now", value: model.inParkForAlerts.map { id in model.parkNames[id] ?? "In a park" } ?? "Not in a park")
@@ -95,8 +112,8 @@ struct PlannerSettingsView: View {
                     Text("Where you are")
                 } footer: {
                     Text(model.location.status == .authorizedAlways
-                         ? "Rain and park hop alerts reach you in a park even with ParkWait closed."
-                         : "With location While Using, ParkWait knows your park only while it's open, so rain and park hop alerts can miss you with it closed.")
+                         ? "Rain and park hop alerts reach you in a park even with ParkWait closed. MagicBands are counted only while ParkWait is open, and each count goes to your home server for the park you're in."
+                         : "With location While Using, ParkWait knows your park only while it's open, so rain and park hop alerts can miss you with it closed. MagicBands are counted only while ParkWait is open, and each count goes to your home server for the park you're in.")
                 }
                 #endif
                 if let e = model.parks.lastError {

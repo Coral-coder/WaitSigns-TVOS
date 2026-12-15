@@ -147,6 +147,14 @@ def test_api(db):
     assert pr["park_id"] == "p1" and len(pr["days"]) == 2 and pr["days"][0]["rides"]
     assert c.get("/v1/parks/nope/predictions", headers=h).status_code == 404
     assert "Queue-Times" in c.get("/", headers=h).text
+    # MagicBand counts from a phone: stored per park and read back as the newest 15 minutes.
+    r = c.post("/v1/parks/p1/bands", headers={**h, "X-ParkWait-Device": "iPhone"}, json={"bands": 42, "window_s": 60})
+    assert r.status_code == 200 and r.json()["bands"] == 42
+    assert c.post("/v1/parks/p1/bands", headers=h, json={"nope": 1}).status_code == 400
+    assert c.post("/v1/parks/nope/bands", headers=h, json={"bands": 1}).status_code == 404
+    assert c.post("/v1/parks/p1/bands", json={"bands": 1}).status_code == 401
+    d = c.get("/v1/parks/p1/bands", headers=h).json()
+    assert d["now"]["bands"] == 42 and d["stored"] == 1 and d["today"][0]["bands"] == 42
 
 
 def test_predictions_for_the_app(db):
@@ -380,3 +388,19 @@ def test_status_counts_in_background(db):
     assert rec.summary() is None
     sm = rec.summarize()
     assert sm["readings"]["n"] >= 0 and "history" in sm and rec.summary() is sm
+
+
+def test_band_density(db):
+    t0 = int(datetime.now(TZ).replace(hour=12, minute=0, second=0, microsecond=0).timestamp())
+    # Two phones in the same quarter-hour average; a far-off phone clock takes the server's time.
+    analysis.band_record(db, "p1", "a", 30, 60, ts=t0 + 60, now=t0 + 120)
+    analysis.band_record(db, "p1", "b", 50, 60, ts=t0 + 120, now=t0 + 120)
+    analysis.band_record(db, "p1", "c", 99999, 60, ts=t0 - 86400 * 5, now=t0 + 120)
+    rows = db.query("SELECT ts, bands FROM band_counts WHERE device='c'")
+    assert rows == [{"ts": t0 + 120, "bands": 5000}]
+    # Yesterday at the same time: the usual.
+    analysis.band_record(db, "p1", "a", 20, 60, ts=t0 - 86400 + 300, now=t0 - 86400 + 300)
+    d = analysis.band_density(db, "p1", now=t0 + 300)
+    assert d["today"][0]["ts"] == t0 and d["today"][0]["counts"] == 3
+    assert d["now"]["counts"] == 3 and d["usual"] == {"bands": 20.0, "counts": 1}
+    assert analysis.band_density(db, "p2", now=t0)["now"] is None

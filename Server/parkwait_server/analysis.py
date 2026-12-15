@@ -2,6 +2,7 @@
 
 Everything forward-looking here is an estimate from the model.
 """
+import time
 from collections import defaultdict
 from datetime import datetime, date, timedelta
 from statistics import median
@@ -225,3 +226,57 @@ def predictions(db, park_id, days=7):
             entry["rides"] = [{"id": e, "name": names.get(e, e), "points": p} for e, p in rides.items()]
         out.append(entry)
     return {"park_id": park_id, "model": model_info(db), "days": out}
+
+
+# ---- MagicBand counts (crowd density from the phones' Bluetooth) --------------------------------
+
+BAND_SLOT = 900  # 15 minutes
+
+
+def band_record(db, park_id, device, bands, window_s, ts=None, now=None):
+    """Stores one phone's count of distinct MagicBands heard over its last window_s seconds."""
+    now = int(now if now is not None else time.time())
+    ts = int(ts) if ts is not None else now
+    if abs(ts - now) > 3600:  # a phone clock far off: the server's time
+        ts = now
+    ts -= ts % 60
+    bands = max(0, min(int(bands), 5000))
+    window_s = max(10, min(int(window_s), 600))
+    db.execute("INSERT OR REPLACE INTO band_counts(park_id, ts, device, bands, window_s) VALUES(?,?,?,?,?)",
+               (park_id, ts, (device or "?")[:80], bands, window_s))
+    db.execute("DELETE FROM band_counts WHERE ts < ?", (now - 400 * 86400,))
+    return {"park_id": park_id, "ts": ts, "bands": bands}
+
+
+def band_density(db, park_id, now=None):
+    """Today's MagicBand counts in 15-minute slots (the average of every phone's counts in the slot),
+    the newest slot, and the usual for this time of day on earlier days."""
+    now = int(now if now is not None else time.time())
+    tz = _tz(db, park_id)
+    today = datetime.fromtimestamp(now, tz).date()
+    lo, hi = _day_bounds(tz, today)
+    rows = db.query("SELECT ts, bands FROM band_counts WHERE park_id=? AND ts>=? AND ts<?", (park_id, lo, hi))
+    slots = defaultdict(list)
+    for r in rows:
+        slots[r["ts"] - (r["ts"] - lo) % BAND_SLOT].append(r["bands"])
+    points = [{"ts": t, "bands": round(sum(v) / len(v), 1), "counts": len(v)} for t, v in sorted(slots.items())]
+    latest = None
+    recent = [r["bands"] for r in rows if r["ts"] >= now - BAND_SLOT]
+    if recent:
+        latest = {"bands": round(sum(recent) / len(recent), 1), "counts": len(recent)}
+    # Usual: the same 15 minutes of the day on earlier days, when there were counts then.
+    here = datetime.fromtimestamp(now, tz)
+    minute = here.hour * 60 + here.minute
+    minute -= minute % 15
+    past = db.query("SELECT ts, bands FROM band_counts WHERE park_id=? AND ts<? AND ts>=?",
+                    (park_id, lo, lo - 60 * 86400))
+    same = []
+    for r in past:
+        t = datetime.fromtimestamp(r["ts"], tz)
+        m = t.hour * 60 + t.minute
+        if m - m % 15 == minute:
+            same.append(r["bands"])
+    usual = {"bands": round(sum(same) / len(same), 1), "counts": len(same)} if same else None
+    total = db.one("SELECT COUNT(*) AS n, MIN(ts) AS first FROM band_counts WHERE park_id=?", (park_id,))
+    return {"park_id": park_id, "now": latest, "usual": usual, "today": points,
+            "stored": total["n"] if total else 0, "since": total["first"] if total else None}

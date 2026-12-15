@@ -50,7 +50,13 @@ final class PlannerModel {
     #if os(iOS)
     let location = LocationService()
     let steps = StepCounter()
+    let bands = BandCounter()
     #endif
+    /// MagicBands heard by the paired phones, per park, from the home server.
+    private(set) var bandDensity: [String: ServerBands] = [:]
+    /// Why the newest band count didn't reach the home server, if it didn't.
+    private(set) var bandSendProblem: String?
+    private var appActive = false
 
     private(set) var parkVisits: [String: ClosedRange<Date>] = [:]
 
@@ -75,6 +81,14 @@ final class PlannerModel {
         didSet {
             UserDefaults.standard.set(hopAlerts, forKey: "planner.hopAlerts")
             if hopAlerts { alerts.askIfUndecided() }
+        }
+    }
+    /// Count the MagicBands near the phone by Bluetooth while ParkWait is open, and send the count to the
+    /// home server for the park you're in.
+    var countBands: Bool = UserDefaults.standard.object(forKey: "planner.countBands") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(countBands, forKey: "planner.countBands")
+            updateBandScan()
         }
     }
     /// The park the phone is in, from GPS while ParkWait is open and the park fences otherwise.
@@ -106,6 +120,7 @@ final class PlannerModel {
         }
         location.onFence = { [weak self] in self?.fenceChanged() }
         location.wantsAlways = followLocation
+        bands.onCount = { [weak self] n in self?.bandsCounted(n) }
         #endif
         alerts.onOpenHop = { [weak self] in self?.openParkHop() }
     }
@@ -129,6 +144,7 @@ final class PlannerModel {
         #if os(iOS)
         if followLocation, location.status != .denied, location.status != .restricted { location.begin() }
         #endif
+        setActive(true)
         if hopAlerts || alerts.rainAlerts {
             Task { await alerts.readPermission(); alerts.askIfUndecided() }
         }
@@ -136,6 +152,7 @@ final class PlannerModel {
 
     private func afterRefresh(_ boards: [ParkBoard]) {
         history.record(boards)
+        if appActive { refreshBandDensity() }
         refreshPredictions()
         updateFences()
         updateInside()
@@ -441,6 +458,48 @@ final class PlannerModel {
         arrivalTask = .invalid
     }
     #endif
+
+    // MARK: - MagicBands nearby
+
+    /// ParkWait came on screen or left it: the band count runs only on screen (iOS gives no
+    /// manufacturer-data broadcasts to a background scan).
+    func setActive(_ active: Bool) {
+        appActive = active
+        updateBandScan()
+        if active { refreshBandDensity() }
+    }
+
+    private func updateBandScan() {
+        #if os(iOS)
+        if countBands && appActive { bands.start() } else { bands.stop() }
+        #endif
+    }
+
+    private func bandsCounted(_ n: Int) {
+        guard let park = inParkForAlerts else { return }
+        guard homeServer.isSetUp else {
+            bandSendProblem = "Pair the home server to keep these counts."
+            return
+        }
+        Task {
+            do {
+                try await homeServer.sendBands(park: park, bands: n, windowSeconds: 60)
+                bandSendProblem = nil
+                await loadBandDensity(park)
+            } catch {
+                bandSendProblem = ServerError.describe(error)
+            }
+        }
+    }
+
+    func refreshBandDensity() {
+        guard homeServer.isSetUp, let id = currentBoard?.id else { return }
+        Task { await loadBandDensity(id) }
+    }
+
+    private func loadBandDensity(_ park: String) async {
+        if let d = try? await homeServer.bands(park: park) { bandDensity[park] = d }
+    }
 
     // MARK: - Park hop
 

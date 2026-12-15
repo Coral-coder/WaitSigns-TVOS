@@ -31,6 +31,10 @@ CREATE TABLE IF NOT EXISTS imports(
   name TEXT PRIMARY KEY, ts INTEGER, rows INTEGER, status TEXT);
 CREATE TABLE IF NOT EXISTS log(ts INTEGER, kind TEXT, message TEXT);
 CREATE TABLE IF NOT EXISTS model_info(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS band_counts(
+  park_id TEXT, ts INTEGER, device TEXT, bands INTEGER, window_s INTEGER,
+  PRIMARY KEY(park_id, ts, device));
+CREATE INDEX IF NOT EXISTS band_counts_ts ON band_counts(park_id, ts);
 """
 
 
