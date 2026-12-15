@@ -35,6 +35,14 @@ CREATE TABLE IF NOT EXISTS band_counts(
   park_id TEXT, ts INTEGER, device TEXT, bands INTEGER, window_s INTEGER,
   PRIMARY KEY(park_id, ts, device));
 CREATE INDEX IF NOT EXISTS band_counts_ts ON band_counts(park_id, ts);
+CREATE TABLE IF NOT EXISTS shows(
+  entity_id TEXT, park_id TEXT, start_ts INTEGER, end_ts INTEGER, kind TEXT, name TEXT, source TEXT,
+  PRIMARY KEY(entity_id, start_ts, source));
+CREATE INDEX IF NOT EXISTS shows_park ON shows(park_id, start_ts);
+CREATE TABLE IF NOT EXISTS ride_closures(
+  entity_id TEXT, park_id TEXT, start_ts INTEGER, end_ts INTEGER, source TEXT,
+  PRIMARY KEY(entity_id, start_ts, source));
+CREATE INDEX IF NOT EXISTS ride_closures_park ON ride_closures(park_id, start_ts);
 """
 
 

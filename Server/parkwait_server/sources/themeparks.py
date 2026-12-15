@@ -46,6 +46,7 @@ def poll_live(db):
         pid = park["id"]
         data = get_json(f"{BASE}/entity/{pid}/live")
         rows = []
+        shows = []
         for item in data.get("liveData", []):
             kind = item.get("entityType")
             if kind not in KINDS:
@@ -60,14 +61,43 @@ def poll_live(db):
                 sizes = [d for d in (item.get("diningAvailability") or []) if d.get("waitTime") is not None]
                 if sizes:
                     standby = min(sizes, key=lambda d: d.get("partySize") or 99).get("waitTime")
+            if kind == "SHOW":
+                shows.extend(_showtimes(item, pid))
             rows.append((ts, item["id"], pid, "themeparks", item.get("status"),
                          int(round(standby)) if standby is not None else None, None,
                          int(round(single)) if single is not None else None, ret, price))
             db.execute("INSERT INTO entities(id, park_id, name, type) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING",
                        (item["id"], pid, (item.get("name") or "").strip(), kind))
         db.executemany("INSERT OR IGNORE INTO readings VALUES(?,?,?,?,?,?,?,?,?,?)", rows)
+        if shows:
+            db.executemany("INSERT OR REPLACE INTO shows VALUES(?,?,?,?,?,?,?)", shows)
         total += len(rows)
     return total
+
+
+def show_kind(name):
+    """parade, fireworks, night show or show, from the show's name."""
+    n = (name or "").lower()
+    if any(w in n for w in ("parade", "festival of fantasy", "cavalcade", "starlight")):
+        return "parade"
+    if any(w in n for w in ("firework", "happily ever after", "luminous", "epcot forever")):
+        return "fireworks"
+    if "fantasmic" in n or "harmonious" in n or "nighttime" in n:
+        return "night show"
+    return "show"
+
+
+def _showtimes(item, pid):
+    """Today's show times from a SHOW item's live data (start, and end when given)."""
+    out = []
+    name = (item.get("name") or "").strip()
+    for s in item.get("showtimes") or []:
+        st = parse_iso(s.get("startTime"))
+        if not st:
+            continue
+        en = parse_iso(s.get("endTime")) or None
+        out.append((item["id"], pid, st, en, show_kind(name), name, "themeparks"))
+    return out
 
 
 def sync_hours(db):

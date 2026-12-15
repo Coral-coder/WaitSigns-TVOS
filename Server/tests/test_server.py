@@ -404,3 +404,110 @@ def test_band_density(db):
     assert d["today"][0]["ts"] == t0 and d["today"][0]["counts"] == 3
     assert d["now"]["counts"] == 3 and d["usual"] == {"bands": 20.0, "counts": 1}
     assert analysis.band_density(db, "p2", now=t0)["now"] is None
+
+
+def _soon_history(db, days=200):
+    """Made-up 10-minute readings for a park: three rides, one that stops now and then, a fireworks show
+    each night, hourly weather with an afternoon storm on some days."""
+    rng = __import__("random").Random(4)
+    db.execute("INSERT INTO entities VALUES('f1','p1','Happily Ever After','SHOW',28.401,-81.5,'Land A')")
+    end = datetime.now(TZ).date()
+    rows, closures = [], []
+    for k in range(-days, 1):
+        d = end + timedelta(days=k)
+        o = datetime(d.year, d.month, d.day, 9, tzinfo=TZ)
+        db.execute("INSERT OR REPLACE INTO hours VALUES(?,?,?,?,?)", ("p1", d.isoformat(), int(o.timestamp()), int(o.timestamp()) + 12 * 3600, "OPERATING"))
+        storm = rng.random() < 0.2
+        for hr in range(24):
+            ts = int(datetime(d.year, d.month, d.day, hr, tzinfo=TZ).timestamp())
+            wet = storm and 14 <= hr <= 16
+            db.execute("INSERT OR REPLACE INTO weather VALUES(?,?,?,?,?,?,?)", ("p1", ts, 30.0, 3.0 if wet else 0.0, 80 if wet else 5, 95 if wet else 1, "history"))
+        fw = int(datetime(d.year, d.month, d.day, 20, tzinfo=TZ).timestamp())
+        db.execute("INSERT OR REPLACE INTO shows VALUES(?,?,?,?,?,?,?)", ("f1", "p1", fw, fw + 18 * 60, "fireworks", "Happily Ever After", "touringplans"))
+        stop_at = rng.randrange(12, 50) if rng.random() < 0.9 else None
+        for s in range(72):
+            ts = int(o.timestamp()) + s * 600
+            hr = 9 + s // 6
+            for i in range(3):
+                w = 15 + 10 * i + 20 * (11 <= hr <= 17) + rng.randrange(0, 6)
+                if storm and 14 <= hr <= 16:
+                    w = max(5, w - 15)
+                if i == 2 and stop_at is not None and stop_at <= s < stop_at + 4:
+                    rows.append((ts, f"r{i}", "p1", "history", "DOWN", None, None, None, None, None))
+                    continue
+                rows.append((ts, f"r{i}", "p1", "history", "OPERATING", w, None, None, None, None))
+    db.executemany("INSERT OR REPLACE INTO readings VALUES(?,?,?,?,?,?,?,?,?,?)", rows)
+
+
+def test_next_hour_model(db, monkeypatch):
+    from parkwait_server import soon
+    db.execute("DELETE FROM readings")
+    _soon_history(db)
+    monkeypatch.setattr(soon, "ROUNDS", 30)
+    monkeypatch.setattr(soon, "TEST_DAYS", 30)
+    t = soon.train(db)
+    assert t["ok"], t
+    rep = t["report"]
+    for h in soon.HORIZONS:
+        assert rep[f"miss_{h}"] >= 0 and f"miss_{h}_stays_same" in rep
+    assert "stop_auc" in rep  # ride 2 stops on most days
+    today = datetime.now(TZ).date()
+    at = int(datetime(today.year, today.month, today.day, 13, 5, tzinfo=TZ).timestamp())
+    rides = soon.predict(db, t, "p1", at)
+    assert {r["id"] for r in rides} <= {"r0", "r1", "r2"} and rides
+    r = rides[0]
+    assert [a["in"] for a in r["ahead"]] == list(soon.HORIZONS)
+    assert r["usual"] is not None and isinstance(r["abnormal"], bool)
+    assert r["best_minutes"] <= r["minutes"] or not r["drop"]
+    assert r["stop_risk"] is not None
+    # Through the API the phone uses.
+    from fastapi.testclient import TestClient
+    from parkwait_server import keys
+    from parkwait_server.api import make_app
+
+    class Rec:
+        soon = t
+    c = TestClient(make_app(db, Config.load(), Rec()))
+    h = {"Authorization": f"Bearer {keys.add('soon-tester')}"}
+    s = c.get("/v1/parks/p1/soon", headers=h).json()
+    assert s["ready"] is True and s["measured"]["miss_30"] >= 0 and "closures" in s and "down" in s
+    hm = c.get("/v1/parks/p1/heatmap?ahead=30", headers=h)
+    assert hm.status_code == 200 and "closures" in hm.json() and "context" in hm.json()
+
+
+def test_show_kinds_and_closures(db):
+    from parkwait_server import soon
+    from parkwait_server.sources.themeparks import show_kind
+    assert show_kind("Disney Starlight: Dream the Night Away") == "parade"
+    assert show_kind("Happily Ever After") == "fireworks"
+    assert show_kind("Fantasmic!") == "night show"
+    assert show_kind("Mickey's Magical Friendship Faire") == "show"
+    db.execute("INSERT INTO entities VALUES('f1','p1','Happily Ever After','SHOW',28.401,-81.5,'Land A')")
+    t = int(time.time())
+    db.execute("INSERT INTO shows VALUES(?,?,?,?,?,?,?)", ("f1", "p1", t + 600, t + 600 + 1080, "fireworks", "Happily Ever After", "themeparks"))
+    z = soon.closure_zones(db, "p1", t)
+    assert len(z) == 1 and z[0]["source"].startswith("AllEars") and z[0]["radius_m"] > 0
+    assert soon.closure_zones(db, "p1", t + 7200) == []
+    assert soon.park_context(db, "p1", t)["shows"][0]["kind"] == "fireworks"
+
+
+def test_history_closures_and_shows(db, monkeypatch):
+    from parkwait_server.sources import touringplans
+    db.execute("INSERT INTO parks VALUES('mk','Magic Kingdom Park','WDW','America/New_York',28.4,-81.6,6)")
+    meta = "DATE,MKOPEN,MKCLOSE,MKFIRET1,MKPRDDT1\n11/05/2017,9:00,23:00,21:00,15:00\n"
+    monkeypatch.setattr(touringplans, "_download", lambda url: meta)
+    assert touringplans.import_show_times(db, "https://example.invalid/") == "2 show times from 2 columns"
+    kinds = {r["kind"] for r in db.query("SELECT kind FROM shows WHERE park_id='mk'")}
+    assert kinds == {"fireworks", "parade"}
+    fname = next(iter(touringplans.RIDES))
+    ride_csv = ("date,datetime,SACTMIN,SPOSTMIN\n"
+                "11/05/2017,2017-11-05 10:00:00,,30\n11/05/2017,2017-11-05 10:10:00,,-999\n"
+                "11/05/2017,2017-11-05 10:20:00,,-999\n11/05/2017,2017-11-05 10:40:00,,25\n"
+                "11/05/2017,2017-11-05 22:50:00,,-999\n11/06/2017,2017-11-06 09:00:00,,10\n")
+    monkeypatch.setattr(touringplans, "_download", lambda url: ride_csv)
+    park = touringplans.RIDES[fname][1]
+    db.execute("INSERT OR IGNORE INTO parks VALUES('x1',?,'WDW','America/New_York',28.4,-81.6,6)", (park,))
+    res = touringplans.import_closures(db, "https://example.invalid/", [fname])
+    assert res[fname] == "1 closures", res  # the overnight -999 run is not a stop
+    c = db.one("SELECT start_ts, end_ts FROM ride_closures")
+    assert c["end_ts"] - c["start_ts"] == 30 * 60

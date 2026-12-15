@@ -8,7 +8,7 @@ from html import escape
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 
-from . import __version__, analysis, clients, keys
+from . import __version__, analysis, clients, keys, soon
 from .util import now
 
 ATTRIBUTION = {"text": "Powered by Queue-Times.com", "url": "https://queue-times.com/"}
@@ -94,10 +94,45 @@ def make_app(db, cfg, recorder):
     def days(n: int = Query(14, ge=1, le=16)):
         return {"days": analysis.days_ahead(db, n), "estimate": True}
 
+    soon_cache = {}
+
+    def soon_now(park_id):
+        """The next-hour ride model's answer for a park, worked out at most once a minute."""
+        hit = soon_cache.get(park_id)
+        if hit and now() - hit[0] < 60:
+            return hit[1]
+        trained = getattr(recorder, "soon", None)
+        rides = soon.predict(db, trained, park_id) if trained else None
+        soon_cache[park_id] = (now(), rides)
+        return rides
+
     @app.get("/v1/parks/{park_id}/heatmap", dependencies=[Depends(auth)])
-    def heatmap(park_id: str, at: int | None = None):
+    def heatmap(park_id: str, at: int | None = None, ahead: int | None = None):
         park_or_404(park_id)
-        return analysis.heatmap(db, park_id, at)
+        out = analysis.heatmap(db, park_id, at)
+        if ahead:
+            rides = soon_now(park_id) or []
+            pts = []
+            for r in rides:
+                if r["lat"] is None or r["lon"] is None:
+                    continue
+                a = min(r["ahead"], key=lambda x: abs(x["in"] - ahead))
+                pts.append({"id": r["id"], "name": r["name"], "lat": r["lat"], "lon": r["lon"],
+                            "minutes": a["minutes"], "land": r["land"]})
+            if pts:
+                out["points"] = pts
+                out["source"] = f"predicted {ahead} min ahead"
+        out["context"] = soon.park_context(db, park_id)
+        out["closures"] = soon.closure_zones(db, park_id)
+        return out
+
+    @app.get("/v1/parks/{park_id}/soon", dependencies=[Depends(auth)])
+    def soon_rides(park_id: str):
+        park_or_404(park_id)
+        rides = soon_now(park_id)
+        rep = (getattr(recorder, "soon", None) or {}).get("report")
+        return {"park_id": park_id, "rides": rides or [], "ready": rides is not None,
+                "measured": rep, **soon.park_context(db, park_id), "closures": soon.closure_zones(db, park_id)}
 
     @app.get("/v1/parks/{park_id}/flow", dependencies=[Depends(auth)])
     def flow(park_id: str, d: str | None = Query(None, alias="date")):
