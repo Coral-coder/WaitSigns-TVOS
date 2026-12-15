@@ -113,19 +113,23 @@ class Recorder:
         finally:
             self.training.release()
 
+    def _write_network(self, st):
+        try:
+            import json
+            from .config import data_dir
+            (data_dir() / "network.json").write_text(json.dumps(st, indent=2), encoding="utf-8")
+        except OSError:
+            pass
+
     def loop(self):
+        if self.mapper:
+            # The router port runs on its own thread from the first second, retrying until it opens.
+            threading.Thread(target=self.mapper.run, args=(self.stop, self._write_network),
+                             daemon=True, name="upnp").start()
         self.startup()
         tz = ZoneInfo("America/New_York")
         trained_on = None
         while not self.stop.is_set():
-            if self.mapper and self._due("upnp", 20 * 60 if self.mapper.state.get("ok") else 2 * 60):
-                st = self.mapper.refresh()
-                try:
-                    import json
-                    from .config import data_dir
-                    (data_dir() / "network.json").write_text(json.dumps(st, indent=2), encoding="utf-8")
-                except OSError:
-                    pass
             if self._due("live", self.cfg.poll_minutes * 60):
                 self._run("live", themeparks.poll_live, self.db)
                 self._run("queuetimes", queuetimes.poll, self.db)

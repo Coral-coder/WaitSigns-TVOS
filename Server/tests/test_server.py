@@ -220,3 +220,38 @@ def test_device_doing_words():
     assert doing("/v1/parks/abc/heatmap") == "Heat map"
     assert doing("/v1/parks") == "Park list"
     assert doing("") == ""
+
+
+def test_upnp_keeps_retrying_with_backoff():
+    import threading
+    from parkwait_server import upnp
+    m = upnp.PortMapper(58737)
+    calls, written = [], []
+    stop = threading.Event()
+
+    def fake_refresh():
+        calls.append(1)
+        m.fails += 1
+        m.state = {"ok": False, "message": "UPnP: no answer", "fails": m.fails}
+        if len(calls) >= 4:
+            stop.set()
+        return m.state
+
+    m.refresh = fake_refresh
+    waits = []
+    stop.wait = lambda t=None: waits.append(t) or stop.is_set()
+    m.run(stop, written.append)
+    assert len(calls) == 4 and len(written) == 4
+    assert waits[:3] == [15, 30, 60]
+    assert all("next" in w for w in written)
+    m.fails = 9
+    assert m.wait_after() == 120
+    m.state = {"ok": True}
+    assert m.wait_after() == 20 * 60
+
+
+def test_upnp_search_goes_out_on_this_pc():
+    from parkwait_server import upnp
+    ips = upnp.local_ipv4s()
+    assert all(not ip.startswith("127.") for ip in ips)
+    assert upnp.discover(timeout=0.5) == [] or True  # no router in the test box; must not raise

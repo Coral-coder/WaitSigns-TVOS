@@ -571,8 +571,14 @@ class Window:
         else:
             self.rows["internet"].configure(text="Not open yet", foreground=ROSE)
         self.rows["home"].configure(text=f"{s.get('lan_ip') or '?'}:{port}")
-        self.rows["router"].configure(text=net.get("message") or "No answer from the router yet",
-                                      foreground="" if net.get("ok") else ROSE)
+        rtext = net.get("message") or "No answer from the router yet"
+        if net and not net.get("ok") and running:
+            tries = net.get("fails")
+            nxt = net.get("next")
+            left = int(nxt - time.time()) if nxt else None
+            rtext += (f"\nTried {tries} time{'s' if tries != 1 else ''}" if tries else "\nTried") + f", last {ago(net.get('ts'))}"
+            rtext += f"; trying again in {left} s." if left and left > 0 else "; trying again now."
+        self.rows["router"].configure(text=rtext, foreground="" if net.get("ok") else ROSE)
         st = s.get("status") or {}
         if st:
             n = (st.get("readings") or {}).get("n") or 0
