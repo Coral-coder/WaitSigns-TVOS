@@ -33,7 +33,10 @@ NEAR = ["others_closed", "others_bd30", "park_resid", "park_closed"]
 WX_NOW = ["temp0", "rain0", "rain_prev", "code0", "thunder0"]
 WX_AHEAD = ["temp1h", "rain1h", "rain2h", "temp_change1h", "rain_start1h", "code1h", "thunder1h", "code2h"]
 SHOW = ["show_next", "show_since_end"]
-FEATURES = CORE + BREAK + NEAR + WX_NOW + WX_AHEAD + SHOW
+FEATURES = CORE + BREAK + NEAR + WX_NOW + WX_AHEAD + SHOW  # stop risk uses all of these
+# Wait models keep only what the Dec 15 backtest showed helps: weather now, shows and stop history made the
+# held-out miss slightly worse when added, so they are left out of the wait models.
+WAIT_FEATURES = CORE + NEAR + WX_AHEAD
 
 ROUNDS = 400
 PARAMS = dict(objective="l1", learning_rate=0.06, num_leaves=127, min_data_in_leaf=200, feature_fraction=0.8,
@@ -276,17 +279,17 @@ def train(db, max_rows=1_500_000):
         a = tr[tr[y].notna()]
         if len(a) > max_rows:
             a = a.sample(max_rows, random_state=1)
-        m = lgb.train(PARAMS, lgb.Dataset(a[FEATURES], a[y] - a["w"]), num_boost_round=ROUNDS)
+        m = lgb.train(PARAMS, lgb.Dataset(a[WAIT_FEATURES], a[y] - a["w"]), num_boost_round=ROUNDS)
         b = te[te[y].notna()]
         if len(b):
-            p = (b["w"] + m.predict(b[FEATURES])).clip(lower=0)
+            p = (b["w"] + m.predict(b[WAIT_FEATURES])).clip(lower=0)
             report[f"miss_{h}"] = round(float((p - b[y]).abs().mean()), 2)
             report[f"miss_{h}_stays_same"] = round(float((b["w"] - b[y]).abs().mean()), 2)
         # Final model on everything.
         a = G[G[y].notna()]
         if len(a) > max_rows:
             a = a.sample(max_rows, random_state=2)
-        models[h] = lgb.train(PARAMS, lgb.Dataset(a[FEATURES], a[y] - a["w"]), num_boost_round=ROUNDS)
+        models[h] = lgb.train(PARAMS, lgb.Dataset(a[WAIT_FEATURES], a[y] - a["w"]), num_boost_round=ROUNDS)
     d = G[(G["closed"] == 0) & (G["to_close"] > 75) & (G["since_open"] > 30)]
     bd = None
     if d["bd_next30"].sum() >= 200:
@@ -353,7 +356,7 @@ def predict(db, trained, park_id, t=None):
     live = cur[cur["w"].notna()]
     for h in HORIZONS:
         if len(live):
-            preds[h] = np.maximum(live["w"].values + trained["models"][h].predict(live[FEATURES]), 0)
+            preds[h] = np.maximum(live["w"].values + trained["models"][h].predict(live[WAIT_FEATURES]), 0)
     risk = trained["breakdown"].predict(live[FEATURES]) if trained.get("breakdown") is not None and len(live) else None
     thr = trained["report"].get("stop_flag_threshold")
     for i, (_, r) in enumerate(live.iterrows()):
