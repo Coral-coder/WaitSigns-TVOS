@@ -280,3 +280,74 @@ def band_density(db, park_id, now=None):
     total = db.one("SELECT COUNT(*) AS n, MIN(ts) AS first FROM band_counts WHERE park_id=?", (park_id,))
     return {"park_id": park_id, "now": latest, "usual": usual, "today": points,
             "stored": total["n"] if total else 0, "since": total["first"] if total else None}
+
+
+# ---- Park beacons (where each Disney Bluetooth beacon sits, from phones with a good GPS fix) -------
+
+BEACON_KEEP_DAYS = 60
+BEACON_MAX_ACC = 25.0      # metres: readings with a worse GPS fix are not kept
+BEACON_MAX_BATCH = 500
+
+
+def beacon_record(db, park_id, device, reads, now=None):
+    """Stores a phone's beacon sightings, each tied to the phone's GPS fix when it heard them.
+    A read is {"b": beacon id, "p": payload hex, "r": rssi, "lat", "lon", "acc", "ts"}."""
+    now = int(now if now is not None else time.time())
+    rows = []
+    for x in (reads or [])[:BEACON_MAX_BATCH]:
+        try:
+            b = str(x["b"])[:64]
+            lat, lon, acc = float(x["lat"]), float(x["lon"]), float(x["acc"])
+            rssi = int(x["r"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not b or not (-90 <= lat <= 90 and -180 <= lon <= 180) or not (0 < acc <= BEACON_MAX_ACC):
+            continue
+        if not (-127 <= rssi <= 20):
+            continue
+        ts = int(x.get("ts") or now)
+        if abs(ts - now) > 3600:
+            ts = now
+        payload = "".join(c for c in str(x.get("p") or "").upper() if c in "0123456789ABCDEF")[:62]
+        rows.append((park_id, ts, (device or "?")[:80], b, payload, rssi, lat, lon, acc))
+    if rows:
+        db.executemany("INSERT INTO beacon_reads(park_id, ts, device, beacon, payload, rssi, lat, lon, acc) "
+                       "VALUES(?,?,?,?,?,?,?,?,?)", rows)
+    db.execute("DELETE FROM beacon_reads WHERE ts < ?", (now - BEACON_KEEP_DAYS * 86400,))
+    return {"park_id": park_id, "stored": len(rows), "skipped": len(reads or []) - len(rows)}
+
+
+def _place(reads):
+    """Where one beacon sits: the GPS fixes of its strongest sightings (the phone was closest then),
+    weighted by signal and by how sure each fix was. Spread is how far those fixes sit from that spot."""
+    from .util import haversine
+    reads = sorted(reads, key=lambda r: r["rssi"], reverse=True)
+    top = reads[:max(3, len(reads) // 5)]
+    ws = [(10 ** ((r["rssi"] + 100) / 20.0)) / max(r["acc"], 3.0) ** 2 for r in top]
+    total = sum(ws)
+    lat = sum(w * r["lat"] for w, r in zip(ws, top)) / total
+    lon = sum(w * r["lon"] for w, r in zip(ws, top)) / total
+    spread = (sum(w * haversine(lat, lon, r["lat"], r["lon"]) ** 2 for w, r in zip(ws, top)) / total) ** 0.5
+    return lat, lon, spread, top[0]["rssi"]
+
+
+def beacon_places(db, park_id, min_reads=3):
+    """Every beacon heard in a park with where it most likely sits. Beacons are listed by the id the phone
+    gave them and, separately, by what they broadcast ("payload:<hex>"), since which of the two stays the
+    same for one beacon isn't known yet; a wide spread means that id doesn't pin one place."""
+    rows = db.query("SELECT beacon, payload, rssi, lat, lon, acc, ts FROM beacon_reads WHERE park_id=?", (park_id,))
+    groups = defaultdict(list)
+    for r in rows:
+        groups[r["beacon"]].append(r)
+        if r["payload"]:
+            groups["payload:" + r["payload"]].append(r)
+    out = []
+    for key, reads in groups.items():
+        if len(reads) < min_reads:
+            continue
+        lat, lon, spread, best = _place(reads)
+        out.append({"id": key, "lat": round(lat, 7), "lon": round(lon, 7), "spread_m": round(spread, 1),
+                    "reads": len(reads), "best_rssi": best, "last": max(r["ts"] for r in reads)})
+    out.sort(key=lambda b: (b["spread_m"], -b["reads"]))
+    total = db.one("SELECT COUNT(*) AS n FROM beacon_reads WHERE park_id=?", (park_id,))
+    return {"park_id": park_id, "beacons": out, "stored": total["n"] if total else 0}

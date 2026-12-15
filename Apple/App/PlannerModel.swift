@@ -51,6 +51,7 @@ final class PlannerModel {
     let location = LocationService()
     let steps = StepCounter()
     let bands = BandCounter()
+    let beacons = BeaconLog()
     let watchLink = WatchLink()
     #endif
     /// MagicBands heard by the paired phones, per park, from the home server.
@@ -89,6 +90,17 @@ final class PlannerModel {
     var countBands: Bool = UserDefaults.standard.object(forKey: "planner.countBands") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(countBands, forKey: "planner.countBands")
+            updateBandScan()
+        }
+    }
+    /// Send the park beacons heard (each tied to the phone's GPS fix) to the home server, which works out where
+    /// each beacon sits. On unless turned off.
+    var streamBeacons: Bool = UserDefaults.standard.object(forKey: "planner.streamBeacons") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(streamBeacons, forKey: "planner.streamBeacons")
+            #if os(iOS)
+            beacons.streaming = streamBeacons
+            #endif
             updateBandScan()
         }
     }
@@ -139,6 +151,11 @@ final class PlannerModel {
         location.onFence = { [weak self] in self?.fenceChanged() }
         location.wantsAlways = followLocation
         bands.onCount = { [weak self] n in self?.bandsCounted(n) }
+        bands.onBeacon = { [weak self] sender, body, rssi in self?.beacons.note(sender: sender, body: body, rssi: rssi) }
+        beacons.park = { [weak self] in self?.inParkForAlerts }
+        beacons.location = location
+        beacons.server = homeServer
+        beacons.streaming = streamBeacons
         #endif
         alerts.onOpenHop = { [weak self] in self?.openParkHop() }
     }
@@ -573,12 +590,19 @@ final class PlannerModel {
 
     private func updateBandScan() {
         #if os(iOS)
-        if countBands && appActive { bands.start() } else { bands.stop() }
+        // One Bluetooth scan serves both: the band count and the park beacons (mapping and position).
+        if (countBands || streamBeacons) && appActive {
+            bands.start()
+            beacons.start()
+        } else {
+            bands.stop()
+            beacons.stop()
+        }
         #endif
     }
 
     private func bandsCounted(_ n: Int) {
-        guard let park = inParkForAlerts else { return }
+        guard countBands, let park = inParkForAlerts else { return }
         guard homeServer.isSetUp else {
             bandSendProblem = "Pair the home server to keep these counts."
             return

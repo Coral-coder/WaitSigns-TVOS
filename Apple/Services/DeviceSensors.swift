@@ -11,6 +11,12 @@ import Observation
 final class LocationService: NSObject, CLLocationManagerDelegate {
     private(set) var point: GeoPoint?
     private(set) var pointAt: Date?
+    /// The newest GPS fix on its own (never a beacon fix), with how sure it is in metres.
+    private(set) var gps: GeoPoint?
+    private(set) var gpsAt: Date?
+    private(set) var gpsAccuracy: Double?
+    /// When `point` last came from park beacons instead of GPS.
+    private(set) var beaconAt: Date?
     private(set) var status: CLAuthorizationStatus = .notDetermined
     /// Parks whose fence iOS last said the phone is inside, kept across launches.
     private(set) var fenced: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "location.fenced") ?? [])
@@ -89,10 +95,35 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     func end() { manager.stopUpdatingLocation() }
 
+    /// GPS this loose (metres) gives way to park beacons.
+    static let looseGPS = 20.0
+
+    /// True when the newest GPS fix is sure enough to tie beacon sightings to (15 m, under 10 seconds old).
+    var gpsGoodForBeacons: Bool {
+        guard let a = gpsAccuracy, let t = gpsAt else { return false }
+        return a <= 15 && Date().timeIntervalSince(t) < 10
+    }
+
+    /// A position worked out from the park beacons heard just now. Used only while GPS is loose or stale.
+    func beaconFix(_ p: GeoPoint) {
+        if let a = gpsAccuracy, let t = gpsAt, a <= Self.looseGPS, Date().timeIntervalSince(t) < 30 { return }
+        beaconAt = Date()
+        point = p
+        pointAt = Date()
+        onUpdate?(p)
+    }
+
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let l = locations.last, l.horizontalAccuracy >= 0, l.horizontalAccuracy < 200 else { return }
         let p = GeoPoint(latitude: l.coordinate.latitude, longitude: l.coordinate.longitude)
+        let acc = l.horizontalAccuracy
+        let at = l.timestamp
         Task { @MainActor in
+            self.gps = p
+            self.gpsAt = at
+            self.gpsAccuracy = acc
+            // A beacon fix from the last 15 seconds beats a loose GPS fix.
+            if let b = self.beaconAt, Date().timeIntervalSince(b) < 15, acc > Self.looseGPS { return }
             self.point = p
             self.pointAt = Date()
             self.onUpdate?(p)

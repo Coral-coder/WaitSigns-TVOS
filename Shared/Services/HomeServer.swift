@@ -491,6 +491,12 @@ final class HomeServer {
         let body: [String: Any] = ["bands": bands, "window_s": windowSeconds, "ts": Int(Date().timeIntervalSince1970)]
         _ = try await request("v1/parks/\(park)/bands", body: body)
     }
+    /// Park beacon sightings, each tied to the phone's GPS fix when it heard them.
+    func sendBeacons(park: String, reads: [[String: Any]]) async throws {
+        _ = try await request("v1/parks/\(park)/beacons", body: ["reads": reads])
+    }
+    /// Where each beacon heard in a park most likely sits, from every paired phone's sightings.
+    func beacons(park: String) async throws -> ServerBeacons { try await get(ServerBeacons.self, "v1/parks/\(park)/beacons") }
     /// Today's MagicBand counts for a park from every paired phone, in 15-minute slots.
     func bands(park: String) async throws -> ServerBands { try await get(ServerBands.self, "v1/parks/\(park)/bands") }
     func plan(park: String, date: String, rides: [String]?) async throws -> ServerPlan {
@@ -501,6 +507,24 @@ final class HomeServer {
 }
 
 /// MagicBands heard by the paired phones in one park (crowd density).
+/// Where each park beacon most likely sits. A beacon is listed by the id this phone gave it and, separately,
+/// by what it broadcasts ("payload:<hex>"); a wide spread means that id doesn't pin one place.
+struct ServerBeacons: Decodable {
+    struct Beacon: Decodable, Identifiable, Hashable {
+        let id: String
+        let lat: Double
+        let lon: Double
+        let spreadM: Double
+        let reads: Int
+        let bestRssi: Int
+        let last: Double
+        var point: GeoPoint { GeoPoint(latitude: lat, longitude: lon) }
+    }
+    let parkId: String
+    let beacons: [Beacon]
+    let stored: Int
+}
+
 struct ServerBands: Decodable {
     struct Count: Decodable {
         let bands: Double

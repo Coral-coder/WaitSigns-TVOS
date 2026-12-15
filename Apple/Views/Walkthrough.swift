@@ -154,7 +154,7 @@ enum FirstRun {
         #if os(iOS)
         if model.followLocation, model.location.status == .notDetermined { return false }
         if model.hopAlerts || model.alerts.rainAlerts, model.alerts.permission == .notDetermined { return false }
-        if model.countBands, CBManager.authorization == .notDetermined { return false }
+        if model.countBands || model.streamBeacons, CBManager.authorization == .notDetermined { return false }
         #endif
         return true
     }

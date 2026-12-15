@@ -12,6 +12,8 @@ struct PlannerSettingsView: View {
     @State private var scanning = false
     @State private var photoItem: PhotosPickerItem?
     @State private var photoNote: String?
+    @State private var titleTaps = 0
+    @State private var showDebug = false
 
     private var lookSection: some View {
         Section {
@@ -140,6 +142,7 @@ struct PlannerSettingsView: View {
                     Toggle("Switch to the park I'm in", isOn: $m.followLocation)
                     Toggle("Suggest a park hop", isOn: $m.hopAlerts)
                     Toggle("Count MagicBands nearby", isOn: $m.countBands)
+                    Toggle("Send park beacons to my server", isOn: $m.streamBeacons)
                     if model.countBands {
                         switch model.bands.authorization {
                         case .denied, .restricted:
@@ -178,8 +181,8 @@ struct PlannerSettingsView: View {
                     Text("Where you are")
                 } footer: {
                     Text(model.location.status == .authorizedAlways
-                         ? "Rain and park hop alerts reach you in a park even with ParkWait closed. MagicBands are counted only while ParkWait is open, and each count goes to your home server for the park you're in."
-                         : "With location While Using, ParkWait knows your park only while it's open, so rain and park hop alerts can miss you with it closed. MagicBands are counted only while ParkWait is open, and each count goes to your home server for the park you're in.")
+                         ? "Rain and park hop alerts reach you in a park even with ParkWait closed. MagicBands and park beacons are heard only while ParkWait is open. Band counts, and beacons tied to your GPS spot, go to your home server for the park you're in."
+                         : "With location While Using, ParkWait knows your park only while it's open, so rain and park hop alerts can miss you with it closed. MagicBands and park beacons are heard only while ParkWait is open. Band counts, and beacons tied to your GPS spot, go to your home server for the park you're in.")
                 }
                 #endif
                 if let e = model.parks.lastError {
@@ -213,6 +216,21 @@ struct PlannerSettingsView: View {
             .sheet(isPresented: $scanning) { PairScannerView() }
             #if os(iOS)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                // Tapping the title five times opens the beacon debug screen.
+                ToolbarItem(placement: .principal) {
+                    Text("Settings").font(.headline)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            titleTaps += 1
+                            if titleTaps >= 5 { titleTaps = 0; showDebug = true }
+                        }
+                }
+            }
+            .navigationDestination(isPresented: $showDebug) { BeaconDebugView() }
+            #endif
             #endif
         }
     }
