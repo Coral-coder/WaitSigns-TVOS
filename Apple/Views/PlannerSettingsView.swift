@@ -168,7 +168,7 @@ struct HomeServerSection: View {
                     .textInputAutocapitalization(.never)
                     .keyboardType(.numbersAndPunctuation)
                     #endif
-                TextField("Home network address", text: $server.lanAddress)
+                TextField("Home network addresses (comma between them)", text: $server.lanAddress)
                     .autocorrectionDisabled()
                     #if os(iOS)
                     .textInputAutocapitalization(.never)

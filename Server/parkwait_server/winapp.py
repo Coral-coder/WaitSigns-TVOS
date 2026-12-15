@@ -63,11 +63,13 @@ def setup_state():
     """The start-up task and its firewall rule, as Windows has them now."""
     out = _ps(f"""
 $t = Get-ScheduledTask -TaskName '{TASK}' -ErrorAction SilentlyContinue
-$f = Get-NetFirewallRule -DisplayName '{TASK}' -ErrorAction SilentlyContinue | Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue | Select-Object -First 1
+$r = Get-NetFirewallRule -DisplayName '{TASK}' -ErrorAction SilentlyContinue | Select-Object -First 1
+$f = if ($r) {{ $r | Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue }} else {{ $null }}
 [pscustomobject]@{{
   exe = if ($t) {{ $t.Actions[0].Execute }} else {{ $null }}
   args = if ($t) {{ $t.Actions[0].Arguments }} else {{ $null }}
   fw = if ($f) {{ $f.Program }} else {{ $null }}
+  fw_profile = if ($r) {{ "$($r.Profile)" }} else {{ $null }}
 }} | ConvertTo-Json -Compress
 """)
     return json.loads(out) if out else {}
@@ -119,7 +121,7 @@ def install(log):
         # An older download was opened after the server updated itself: open the installed one instead.
         raise NewerInstalled(installed_version())
     task_ok = (state.get("exe") or "").lower() == str(tgt).lower() and (state.get("args") or "") == "--serve"
-    fw_ok = (state.get("fw") or "").lower() == str(tgt).lower()
+    fw_ok = (state.get("fw") or "").lower() == str(tgt).lower() and (state.get("fw_profile") or "") == "Any"
     changed = False
 
     if legacy or old_task:
@@ -177,7 +179,7 @@ Register-ScheduledTask -TaskName '{TASK}' -Action $a -Trigger $t -Settings $s -P
         log(f"Opening port {cfg.port} in Windows Firewall")
         _ps(f"""
 Get-NetFirewallRule -DisplayName '{TASK}' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-New-NetFirewallRule -DisplayName '{TASK}' -Direction Inbound -Program '{_q(tgt)}' -Protocol TCP -LocalPort {cfg.port} -Action Allow | Out-Null
+New-NetFirewallRule -DisplayName '{TASK}' -Direction Inbound -Program '{_q(tgt)}' -Protocol TCP -LocalPort {cfg.port} -Action Allow -Profile Any | Out-Null
 """)
     _ps(f"""
 $w = New-Object -ComObject WScript.Shell
@@ -271,16 +273,20 @@ def snapshot():
     """Everything the window shows, read in one go off the UI thread."""
     from . import clients, keys, tls  # noqa: F401
     from .config import data_dir
-    from .upnp import local_ip
+    from . import firewall
+    from .upnp import home_addresses
 
-    snap = {"port": _port(), "running": health(), "task": task_state() if os.name == "nt" else "n/a"}
+    snap = {"port": _port(), "running": health(), "task": task_state() if os.name == "nt" else "n/a",
+            "installed_version": installed_version(), "firewall": firewall.read()}
     try:
         snap["network"] = json.loads((data_dir() / "network.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         snap["network"] = None
     net = snap["network"] or {}
     snap["external_ip"] = net.get("external_ip")
-    snap["lan_ip"] = net.get("internal") or local_ip()
+    # Every address a phone at home might reach this PC on, the one facing the router first.
+    snap["lan_ips"] = home_addresses(net.get("internal") if net.get("ok") else None)
+    snap["lan_ip"] = snap["lan_ips"][0] if snap["lan_ips"] else None
     people = keys.load()
     snap["people"] = people
     file_fp = tls.fingerprint() if (data_dir() / "tls" / "cert.pem").exists() else None
@@ -294,20 +300,24 @@ def snapshot():
     snap["status"] = None
     if snap["running"] and "owner" in people:
         try:
-            snap["status"] = _get("/v1/status", people["owner"]["token"], timeout=8)
+            snap["status"] = _get("/v1/status", people["owner"]["token"], timeout=20)
         except Exception as e:  # noqa: BLE001
             snap["status_error"] = str(e)
     return snap
 
 
 def pairing_link(name, token, fingerprint, host, lan, port):
-    """What the QR code holds. ParkWait opens it and fills in the address and key."""
+    """What the QR code holds. ParkWait opens it and fills in the address and key.
+
+    `lan` is one home address or a list of them, best first; each goes in as its own lan= so the app tries them
+    all (older app builds read the first one)."""
     from . import keys
-    q = {"key": keys.pairing(token, fingerprint), "port": port, "name": name}
+    q = [("key", keys.pairing(token, fingerprint)), ("port", port), ("name", name)]
     if host and not is_private(host):
-        q["host"] = host
-    if lan:
-        q["lan"] = lan
+        q.append(("host", host))
+    for ip in ([lan] if isinstance(lan, str) else list(lan or [])):
+        if ip:
+            q.append(("lan", ip))
     return "parkwait://pair?" + urlencode(q)
 
 
@@ -384,7 +394,8 @@ class Window:
         self.b_start = ttk.Button(btns, text="Start", command=lambda: self._act("start"))
         self.b_stop = ttk.Button(btns, text="Stop", command=lambda: self._act("stop"))
         self.b_restart = ttk.Button(btns, text="Restart", command=lambda: self._act("restart"))
-        for i, b in enumerate((self.b_start, self.b_stop, self.b_restart)):
+        self.b_update = ttk.Button(btns, text="Update now", command=self._update_now)
+        for i, b in enumerate((self.b_update, self.b_start, self.b_stop, self.b_restart)):
             b.grid(row=0, column=i, padx=4)
 
         mid = ttk.Frame(r, padding=(18, 6))
@@ -397,7 +408,7 @@ class Window:
         info.columnconfigure(1, weight=1)
         self.rows = {}
         for i, (key, label) in enumerate([
-                ("internet", "Internet address"), ("home", "Home address"), ("router", "Router"),
+                ("internet", "Internet address"), ("home", "Home address"), ("router", "Router"), ("firewall", "Firewall"),
                 ("readings", "Waits stored"), ("history", "History"), ("model", "Forecast model"),
                 ("updated", "Last update"), ("version", "Version"), ("updates", "Updates")]):
             ttk.Label(info, text=label, foreground=DIM).grid(row=i, column=0, sticky="nw", pady=3, padx=(0, 14))
@@ -500,9 +511,39 @@ class Window:
                 self.busy = False
         threading.Thread(target=work, daemon=True).start()
 
+    def _update_now(self):
+        """Asks the running server to check GitHub now; it installs a newer release at once and restarts."""
+        from . import updater
+        try:
+            updater.ask_now()
+            self.asked_update = time.time()
+            self.log("Asked the server to check for an update now")
+            self.rows["updates"].configure(text="Checking GitHub now…", foreground=GOLD)
+        except OSError as e:
+            self.log(f"Update now didn't work: {e}")
+
     def _tick(self):
         self._refresh()
         self.root.after(4000, self._tick)
+
+    def _reopen_if_newer(self, s):
+        """The server updates itself in place; this window was opened from the older copy, so it reopens
+        from the installed one instead of showing the old version."""
+        from .updater import vtuple
+        if self.selftest or getattr(self, "_reopening", False) or self.busy:
+            return
+        if not (os.name == "nt" and getattr(sys, "frozen", False)):
+            return
+        newer = s.get("installed_version") or "0"
+        if vtuple(newer) <= vtuple(__version__) or not target().exists():
+            return
+        self._reopening = True
+        self.log(f"The server updated itself to {newer}. Reopening this window from it.")
+        try:
+            subprocess.Popen([str(target())], creationflags=NO_WINDOW, close_fds=True)
+            self.root.after(1500, self.root.destroy)
+        except OSError as e:
+            self.log(f"Couldn't reopen: {e}")
 
     def _refresh(self):
         def work():
@@ -520,6 +561,7 @@ class Window:
             self.rows["router"].configure(text=s["error"], foreground=ROSE)
             return
         self.snap = s
+        self._reopen_if_newer(s)
         running = s["running"]
         if running:
             self.pill.configure(text="  Running  ", bg=MINT)
@@ -530,6 +572,7 @@ class Window:
         self.b_start.state(["disabled"] if running or self.busy else ["!disabled"])
         self.b_stop.state(["!disabled"] if running and not self.busy else ["disabled"])
         self.b_restart.state(["disabled"] if self.busy else ["!disabled"])
+        self.b_update.state(["!disabled"] if running and not self.busy else ["disabled"])
 
         port, net = s["port"], s.get("network") or {}
         ext = s.get("external_ip")
@@ -551,8 +594,13 @@ class Window:
             self._act("restart")
         up = s.get("update") or {}
         ustate = up.get("state")
-        if ustate == "current":
-            utext, ucol = f"Up to date. Checks GitHub every 30 min (last {ago(up.get('ts'))}).", ""
+        asked = getattr(self, "asked_update", 0)
+        if asked and (up.get("ts") or 0) < asked and time.time() - asked < 120:
+            utext, ucol = "Checking GitHub now…", GOLD
+        elif ustate == "checking":
+            utext, ucol = "Checking GitHub now…", GOLD
+        elif ustate == "current":
+            utext, ucol = f"Up to date. Checks GitHub every 10 min (last {ago(up.get('ts'))}).", ""
         elif ustate in ("downloading", "installed"):
             utext, ucol = f"Updating to {up.get('latest')}…", GOLD
         elif ustate == "available":
@@ -560,7 +608,7 @@ class Window:
         elif ustate == "error":
             utext, ucol = f"Last check didn't work ({ago(up.get('ts'))}): {up.get('error')}", ROSE
         else:
-            utext, ucol = "Checks GitHub for new versions a minute after the server starts, then every 30 min.", ""
+            utext, ucol = "Checks GitHub for new versions a minute after the server starts, then every 10 min.", ""
         self.rows["updates"].configure(text=utext, foreground=ucol)
         if open_ext:
             self.rows["internet"].configure(text=f"{ext}:{port}", foreground="")
@@ -570,7 +618,14 @@ class Window:
                 foreground=ROSE)
         else:
             self.rows["internet"].configure(text="Not open yet", foreground=ROSE)
-        self.rows["home"].configure(text=f"{s.get('lan_ip') or '?'}:{port}")
+        ips = s.get("lan_ips") or ([s["lan_ip"]] if s.get("lan_ip") else [])
+        home = f"{ips[0]}:{port}" if ips else f"?:{port}"
+        if len(ips) > 1:
+            home += f"  (the code also gives {', '.join(ips[1:])}; ParkWait tries each)"
+        self.rows["home"].configure(text=home)
+        from . import firewall
+        ftext, fok = firewall.describe(s.get("firewall"), port)
+        self.rows["firewall"].configure(text=ftext, foreground="" if fok else ROSE)
         rtext = net.get("message") or "No answer from the router yet"
         if net and not net.get("ok") and running:
             tries = net.get("fails")
@@ -586,6 +641,13 @@ class Window:
             self.rows["readings"].configure(text=f"{n:,}" + (f"  ({by})" if by else ""))
             hist = [f"{h['what']}: {h['rows']:,}  {_day(h.get('first'))} to {_day(h.get('last'))}"
                     for h in st.get("history") or []]
+            jobs_ = st.get("jobs") or {}
+            if (jobs_.get("history") or {}).get("result") == "running":
+                done = sum(1 for i in st.get("imports") or [] if i.get("status") == "ok")
+                hist.append(f"Downloading history now: {done} of 15 TouringPlans files stored so far, then weather. "
+                            "It's kept here, so later starts and updates skip what's stored.")
+            elif not hist and not st.get("counted"):
+                hist.append("Counting what's stored…")
             self.rows["history"].configure(text="\n".join(hist) or "None yet")
             m = st.get("model") or {}
             mae = m.get("holdout_mae")
@@ -597,11 +659,14 @@ class Window:
             bad = sorted(k for k, j in jobs.items() if not j.get("ok"))
             self.rows["updated"].configure(text=ago(last) + (f"  (not working: {', '.join(bad)})" if bad else ""),
                                            foreground=ROSE if bad else "")
-            self.rows["version"].configure(text=st.get("version", __version__))
+            server_v = st.get("version", __version__)
+            self.rows["version"].configure(text=server_v)
+            self.root.title(f"ParkWait Server {server_v}")
         else:
             for k in ("readings", "history", "model", "updated"):
                 self.rows[k].configure(text="Waiting for the server" if not running else "…", foreground="")
-            self.rows["version"].configure(text=__version__)
+            running_v = (s.get("update") or {}).get("running") if running else None
+            self.rows["version"].configure(text=running_v or __version__)
 
         names = list((s.get("people") or {}).keys())
         if list(self.pick["values"]) != names:
@@ -628,7 +693,7 @@ class Window:
         if not name or name not in people or not s.get("fingerprint"):
             return
         payload = pairing_link(name, people[name]["token"], s["fingerprint"], s.get("external_ip"),
-                               s.get("lan_ip"), s.get("port"))
+                               s.get("lan_ips") or s.get("lan_ip"), s.get("port"))
         if payload == self.qr_payload:
             return
         self.qr_payload = payload
@@ -705,6 +770,9 @@ class Window:
         out = {
             "running": s.get("running"), "task": s.get("task"), "people": sorted((s.get("people") or {}).keys()),
             "qr_start": self.qr_payload.split("key=")[0], "qr_has_lan": "lan=" in self.qr_payload,
+            "qr_lans": self.qr_payload.count("lan="), "home": self.rows["home"].cget("text"),
+            "firewall": self.rows["firewall"].cget("text"), "version_row": self.rows["version"].cget("text"),
+            "update_button": str(self.b_update.cget("text")),
             "readings": ((s.get("status") or {}).get("readings") or {}).get("n"),
             "setup_error": self.setup_error, "installed_changed": self.installed,
             "cert_mismatch": s.get("cert_mismatch"), "qr_cert": (s.get("fingerprint") or "")[:8],

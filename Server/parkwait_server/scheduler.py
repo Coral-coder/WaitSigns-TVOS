@@ -21,6 +21,7 @@ class Recorder:
         self.training = threading.Lock()
         self.status = {}
         self.mapper = PortMapper(cfg.port) if cfg.upnp else None
+        self._summary = None
 
     def _run(self, name, fn, *a):
         try:
@@ -53,12 +54,17 @@ class Recorder:
             threading.Thread(target=self._history, daemon=True, name="history").start()
 
     def _history(self):
+        # Everything is kept in parkwait.db in the data folder, which updates never touch: a file that was
+        # imported once is skipped on every later start, and weather years already stored aren't fetched again.
+        self.status["history"] = {"ok": True, "ts": now(), "result": "running"}
         self._run("touringplans_metadata", touringplans.import_metadata, self.db, self.cfg.touringplans_base)
         self._run("touringplans_rides", touringplans.import_rides, self.db, self.cfg.touringplans_base,
                   self.cfg.touringplans_files)
         first = self.db.one("SELECT MIN(ts) AS t FROM readings")
         start = date.fromtimestamp(first["t"]) if first and first["t"] else date.today()
         self._run("weather_backfill", weather.backfill, self.db, start, date.today())
+        self.status["history"] = {"ok": True, "ts": now(), "result": "done"}
+        self.summarize()
         if not self.db.one("SELECT 1 AS x FROM forecasts LIMIT 1"):
             self.retrain()
 
@@ -78,6 +84,30 @@ class Recorder:
         if d and d["n"]:
             out.append({"what": "calendar days (TouringPlans)", "rows": d["n"], "first": d["first"], "last": d["last"]})
         return out
+
+    def summarize(self):
+        """Counts what's stored, for the status page. Done in the background so the page answers at once,
+        even while millions of history rows are being imported or the model is training."""
+        try:
+            self._summary = {
+                "readings": self.db.one("SELECT COUNT(*) AS n, MIN(ts) AS first, MAX(ts) AS last FROM readings"),
+                "by_source": self.db.query("SELECT source, COUNT(*) AS n FROM readings GROUP BY source"),
+                "model": self.db.one("SELECT * FROM model_runs ORDER BY ts DESC LIMIT 1"),
+                "history": self.history_report(),
+                "imports": self.db.query("SELECT * FROM imports"),
+                "counted": now(),
+            }
+        except Exception as e:  # noqa: BLE001 - kept from the last good count
+            self.db.note("summary", str(e))
+        return self._summary
+
+    def summary(self):
+        return self._summary
+
+    def _summarizer(self):
+        while not self.stop.is_set():
+            self.summarize()
+            self.stop.wait(60)
 
     def _choose(self):
         """Trains the trees and, when PyTorch is installed, the network on the same rows; keeps the one
@@ -112,6 +142,7 @@ class Recorder:
             self._run("forecast", fc, self.db, self.trained, self.cfg.forecast_days)
         finally:
             self.training.release()
+        self.summarize()
 
     def _write_network(self, st):
         try:
@@ -126,6 +157,7 @@ class Recorder:
             # The router port runs on its own thread from the first second, retrying until it opens.
             threading.Thread(target=self.mapper.run, args=(self.stop, self._write_network),
                              daemon=True, name="upnp").start()
+        threading.Thread(target=self._summarizer, daemon=True, name="summary").start()
         self.startup()
         tz = ZoneInfo("America/New_York")
         trained_on = None

@@ -90,7 +90,7 @@ jobs:
     # ParkWaitServer.exe: the Windows app (window, QR pairing, start/stop) with Python and every package inside.
     # No PyTorch; the trees model runs.
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 80
     defaults:
       run:
         working-directory: Server
@@ -219,6 +219,25 @@ jobs:
           Shot "window-again"
           if (Test-Path "$result.2") { Get-Content "$result.2"; $r2 = Get-Content "$result.2" -Raw | ConvertFrom-Json; if (-not $r2.running) { $bad += "second open: not running" } } else { $bad += "second open never reported" }
           $p2.WaitForExit(60000) | Out-Null
+          if ($r.qr_lans -lt 1) { $bad += "QR has no home address" }
+          "home row: $($r.home)"; "firewall row: $($r.firewall)"; "version row: $($r.version_row)"; "button: $($r.update_button)"
+          if ($r.update_button -ne "Update now") { $bad += "no Update now button" }
+          if ($r.version_row -ne (python -c "import parkwait_server;print(parkwait_server.__version__)")) { $bad += "version row isn't the running version" }
+          # The server keeps its own firewall rule: every network type, and a Windows block rule for it is removed.
+          $rule = Get-NetFirewallRule -DisplayName "ParkWait Server"
+          "firewall rule profile: $($rule.Profile)"
+          if ("$($rule.Profile)" -ne "Any") { $bad += "firewall rule isn't on every network type" }
+          New-NetFirewallRule -DisplayName "Windows block for ParkWait" -Direction Inbound -Program "$root\ParkWaitServer.exe" -Action Block -Profile Public | Out-Null
+          Remove-Item "$root\data\firewall.json" -ErrorAction SilentlyContinue
+          schtasks /End /TN "ParkWait Server" | Out-Null
+          Get-CimInstance Win32_Process -Filter "Name='ParkWaitServer.exe'" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          Start-Sleep 3; schtasks /Run /TN "ParkWait Server" | Out-Null
+          $t0 = Get-Date
+          while (-not (Test-Path "$root\data\firewall.json") -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep 3 }
+          $fwj = Get-Content "$root\data\firewall.json" -Raw -ErrorAction SilentlyContinue
+          "firewall.json: $fwj"
+          if (-not $fwj -or -not ($fwj | ConvertFrom-Json).ok) { $bad += "server didn't check its firewall rule" }
+          if (Get-NetFirewallRule -DisplayName "Windows block for ParkWait" -ErrorAction SilentlyContinue) { $bad += "block rule for ParkWait not removed" }
           Get-Content "$root\data\app.log" -ErrorAction SilentlyContinue | Select-Object -Last 40
           if ($bad) { throw ($bad -join "; ") }
       - name: Check the server updates itself from a newer release
@@ -231,19 +250,22 @@ jobs:
           $rel = @(@{ tag_name = "server-v9.9.9"; draft = $false; prerelease = $false; assets = @(@{ name = "ParkWaitServer.exe"; size = $f.Length; digest = "sha256:$sha"; browser_download_url = "http://127.0.0.1:8765/ParkWaitServer.exe" }) })
           ConvertTo-Json -InputObject $rel -Depth 5 | Set-Content "$feed\releases.json"
           $web = Start-Process python -ArgumentList "-m", "http.server", "8765", "--bind", "127.0.0.1", "--directory", $feed -PassThru -WindowStyle Hidden
-          '{"feed": "http://127.0.0.1:8765/releases.json", "delay": 5}' | Set-Content "$root\data\update-test.json"
+          # A long first wait, so only the Update now file (what the window's button writes) can start this check.
+          '{"feed": "http://127.0.0.1:8765/releases.json", "delay": 900}' | Set-Content "$root\data\update-test.json"
           Remove-Item "$root\data\update.json" -ErrorAction SilentlyContinue
           schtasks /End /TN "ParkWait Server" | Out-Null
           Get-CimInstance Win32_Process -Filter "Name='ParkWaitServer.exe'" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
           Start-Sleep 3; schtasks /Run /TN "ParkWait Server" | Out-Null
+          Start-Sleep 15
+          '{"ts": 1}' | Set-Content "$root\data\update-now.json"
           $bad = @(); $t0 = Get-Date; $u = $null
-          while (((Get-Date) - $t0).TotalSeconds -lt 240) {
+          while (((Get-Date) - $t0).TotalSeconds -lt 120) {
             Start-Sleep 1
             if (Test-Path "$root\data\update.json") { $u = Get-Content "$root\data\update.json" -Raw | ConvertFrom-Json; if ($u.state -eq "installed" -or $u.state -eq "error") { break } }
           }
           Remove-Item "$root\data\update-test.json" -ErrorAction SilentlyContinue
-          "update state: $($u | ConvertTo-Json -Compress)"
-          if ($u.state -ne "installed") { $bad += "update didn't install: $($u.state) $($u.error)" }
+          "update state after Update now: $($u | ConvertTo-Json -Compress) ($([int]((Get-Date) - $t0).TotalSeconds) s)"
+          if ($u.state -ne "installed") { $bad += "Update now didn't install: $($u.state) $($u.error)" }
           if (-not (Test-Path "$root\ParkWaitServer.old.exe")) { $bad += "old copy wasn't swapped out" }
           # The task brings the new copy back up; a minute later it checks GitHub's real releases.
           $ok = $false; $t0 = Get-Date
@@ -267,6 +289,47 @@ jobs:
           $global:LASTEXITCODE = 0
           Get-Content "$root\data\server.log" -ErrorAction SilentlyContinue | Select-Object -Last 20
           Stop-Process -Id $web.Id -Force -ErrorAction SilentlyContinue
+          if ($bad) { throw ($bad -join "; ") }
+      - name: Check history downloads, the model trains on it, and a restart keeps both
+        run: |
+          $root = "$env:ProgramData\ParkWaitServer"
+          $tok = (Get-Content "$root\data\keys.json" -Raw | ConvertFrom-Json).owner.token
+          $h = @{ Authorization = "Bearer $tok" }
+          function Status() {
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            $s = Invoke-RestMethod -Uri "https://127.0.0.1:58737/v1/status" -Headers $h -SkipCertificateCheck -TimeoutSec 30
+            $sw.Stop(); $s | Add-Member -NotePropertyName took -NotePropertyValue $sw.Elapsed.TotalSeconds -Force; return $s
+          }
+          $bad = @(); $slow = 0; $t0 = Get-Date; $s = $null
+          while (((Get-Date) - $t0).TotalMinutes -lt 40) {
+            Start-Sleep 20
+            try { $s = Status } catch { "status failed: $_"; continue }
+            if ($s.took -gt 5) { $slow++ }
+            $tp = @($s.history | Where-Object { $_.what -eq "waits from touringplans" })
+            "{0:N0} min: status {1:N1} s, history job {2}, touringplans rows {3}, model {4}" -f ((Get-Date) - $t0).TotalMinutes, $s.took, $s.jobs.history.result, ($tp | ForEach-Object rows), $s.model.device
+            if ($s.jobs.history.result -eq "done" -and $s.model) { break }
+          }
+          $s.history | ForEach-Object { "HISTORY $($_.what): $($_.rows)" }
+          "model: $($s.model | ConvertTo-Json -Compress)"
+          if ($slow) { $bad += "status took over 5 s $slow time(s)" }
+          if (-not (@($s.history | Where-Object { $_.what -eq "waits from touringplans" -and $_.rows -gt 1000000 }))) { $bad += "TouringPlans history not stored" }
+          if (-not $s.model) { $bad += "model didn't train on the history" }
+          # A restart (what an update does) must not download any of it again.
+          schtasks /End /TN "ParkWait Server" | Out-Null
+          Get-CimInstance Win32_Process -Filter "Name='ParkWaitServer.exe'" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          Start-Sleep 3; schtasks /Run /TN "ParkWait Server" | Out-Null
+          $t0 = Get-Date; $s2 = $null
+          while (((Get-Date) - $t0).TotalMinutes -lt 6) {
+            Start-Sleep 10
+            try { $s2 = Status } catch { continue }
+            if ($s2.jobs.history.result -eq "done") { break }
+          }
+          $again = [int]((Get-Date) - $t0).TotalSeconds
+          "history after restart: $($s2.jobs.history.result) in about $again s; imports: $(@($s2.imports | Where-Object status -eq 'ok').Count) ok"
+          if ($s2.jobs.history.result -ne "done") { $bad += "history check after restart didn't finish in 6 min" }
+          if (@($s2.imports | Where-Object status -eq 'ok').Count -lt 15) { $bad += "not every history file kept" }
+          if (-not $s2.model) { $bad += "model gone after restart" }
+          Get-Content "$root\data\server.log" -ErrorAction SilentlyContinue | Select-Object -Last 15
           if ($bad) { throw ($bad -join "; ") }
       - uses: actions/upload-artifact@v4
         if: always()

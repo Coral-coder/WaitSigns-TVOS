@@ -63,12 +63,13 @@ def make_app(db, cfg, recorder):
 
     @app.get("/v1/status", dependencies=[Depends(auth)])
     def status():
-        c = db.one("SELECT COUNT(*) AS n, MIN(ts) AS first, MAX(ts) AS last FROM readings")
-        by = db.query("SELECT source, COUNT(*) AS n FROM readings GROUP BY source")
-        run = db.one("SELECT * FROM model_runs ORDER BY ts DESC LIMIT 1")
-        return {"version": __version__, "readings": c, "by_source": by, "model": run,
-                "network": recorder.network(), "history": recorder.history_report(),
-                "jobs": recorder.status, "imports": db.query("SELECT * FROM imports"),
+        # Counts come from the recorder's last background count, so this answers at once even while
+        # history is importing or the model is training (both hold the database for a long time).
+        sm = recorder.summary() or {}
+        return {"version": __version__, "readings": sm.get("readings") or {"n": 0, "first": None, "last": None},
+                "by_source": sm.get("by_source") or [], "model": sm.get("model"),
+                "network": recorder.network(), "history": sm.get("history") or [], "counted": sm.get("counted"),
+                "jobs": dict(recorder.status), "imports": sm.get("imports") or [],
                 "sources": SOURCES, "attribution": ATTRIBUTION, "estimates_note": "Forecasts are estimates."}
 
     @app.get("/v1/parks", dependencies=[Depends(auth)])
