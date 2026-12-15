@@ -51,8 +51,8 @@ jobs:
         with:
           path: labdata
           key: lab-history-v1
-      - name: Run the lab (round 2)
-        run: python tools/model_lab2.py
+      - name: Run the lab (round 3)
+        run: python tools/model_lab3.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
