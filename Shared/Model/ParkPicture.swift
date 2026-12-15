@@ -58,10 +58,12 @@ struct ParkPicture: Codable, Equatable {
 
         init?(_ anchors: [Anchor]) {
             guard anchors.count >= 2 else { return nil }
-            lat0 = anchors.map(\.lat).reduce(0, +) / Double(anchors.count)
-            lon0 = anchors.map(\.lon).reduce(0, +) / Double(anchors.count)
-            let k = cos(lat0 * .pi / 180)
-            let en = anchors.map { (($0.lon - lon0) * 111_320 * k, ($0.lat - lat0) * 110_540) }
+            let la0 = anchors.map(\.lat).reduce(0, +) / Double(anchors.count)
+            let lo0 = anchors.map(\.lon).reduce(0, +) / Double(anchors.count)
+            lat0 = la0
+            lon0 = lo0
+            let k = cos(la0 * .pi / 180)
+            let en = anchors.map { (($0.lon - lo0) * 111_320 * k, ($0.lat - la0) * 110_540) }
             if anchors.count == 2 {
                 // Turn, scale and shift. North on the picture is up, so the picture's y runs against north:
                 // use z = e - i*n for the ground and z = x + i*y for the picture.
