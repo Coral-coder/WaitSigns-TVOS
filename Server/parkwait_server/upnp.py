@@ -48,6 +48,33 @@ def local_ipv4s():
     return out
 
 
+def home_addresses(preferred=None, limit=4):
+    """The addresses a phone on the home network can try, best first: the one facing the router, then this PC's
+    other private addresses, then VPN-style 100.64/10 ones. A PC with a VPN or virtual adapters has several, and the
+    default route can point at the wrong one, so devices are given each of them."""
+    import ipaddress
+    seen, rank = [], {}
+    for ip in ([preferred] if preferred else []) + local_ipv4s():
+        if not ip or ip in seen:
+            continue
+        try:
+            a = ipaddress.ip_address(ip)
+        except ValueError:
+            continue
+        if a.version != 4 or a.is_loopback or a.is_link_local or a.is_unspecified:
+            continue
+        seen.append(ip)
+        if ip == preferred:
+            rank[ip] = 0
+        elif a in ipaddress.ip_network("100.64.0.0/10"):
+            rank[ip] = 2
+        elif a.is_private:
+            rank[ip] = 1
+        else:
+            rank[ip] = 3
+    return sorted(seen, key=lambda ip: rank[ip])[:limit]
+
+
 def discover(timeout=4.0):
     """Returns the description URLs of the devices that answered the UPnP search, asked on every network."""
     socks = []

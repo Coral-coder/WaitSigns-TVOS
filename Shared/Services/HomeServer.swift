@@ -144,14 +144,29 @@ final class HomeServer {
         return c.url
     }
 
-    var baseURL: URL? { Self.url(address) ?? Self.url(lanAddress) }
+    /// The home network addresses: the server's code can carry several (a PC with a VPN or virtual adapters has
+    /// more than one), kept comma-separated.
+    var lanURLs: [URL] {
+        var out: [URL] = []
+        for part in lanAddress.split(separator: ",") {
+            if let u = Self.url(String(part)), !out.contains(u) { out.append(u) }
+        }
+        return out
+    }
 
-    /// Where to try: the one that worked last first; the home address first until one has worked.
+    var baseURL: URL? { Self.url(address) ?? lanURLs.first }
+
+    /// Where to try: home addresses first until a route has worked (the one that worked last leads them),
+    /// then the internet address; after an internet call worked, that goes first.
     private var bases: [URL] {
-        var list = [Self.url(address), Self.url(lanAddress)].compactMap { $0 }
-        if list.count == 2 && list[0] == list[1] { list.removeLast() }
-        if (viaHome || !routeKnown) && list.count == 2 { list.reverse() }
-        return list
+        var home = lanURLs
+        if let last = UserDefaults.standard.string(forKey: "homeServer.lastHome"),
+           let i = home.firstIndex(where: { $0.absoluteString == last }) {
+            home.insert(home.remove(at: i), at: 0)
+        }
+        let outside = Self.url(address).flatMap { home.contains($0) ? nil : $0 }
+        guard let outside else { return home }
+        return (viaHome || !routeKnown) ? home + [outside] : [outside] + home
     }
 
     /// First 8 characters of the certificate fingerprint in the key, as the server window shows it.
@@ -172,7 +187,12 @@ final class HomeServer {
             return h.contains(":") && !h.hasPrefix("[") ? "[\(h)]:\(port)" : "\(h):\(port)"
         }
         address = withPort(v("host"))
-        lanAddress = withPort(v("lan"))
+        // Every lan= the code carries, best first; each is tried.
+        lanAddress = items.filter { $0.name == "lan" }
+            .compactMap { $0.value?.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }.map { withPort($0) }
+            .joined(separator: ", ")
+        UserDefaults.standard.removeObject(forKey: "homeServer.lastHome")
         token = k
         pairedAs = v("name")
         viaHome = address.isEmpty
@@ -245,14 +265,15 @@ final class HomeServer {
             session = URLSession(configuration: .ephemeral, delegate: trust, delegateQueue: nil)
             sessionPin = key.fingerprint
         }
-        let lan = Self.url(lanAddress)
+        let lans = Set(lanURLs)
         var failure: Error = ServerError.notSetUp
         var mismatch: ServerError?
+        var tried: [ServerError.Attempt] = []
         for (i, base) in list.enumerated() {
             pinned?.forget(host: base.host ?? "")
             var c = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
             if !query.isEmpty { c.queryItems = query }
-            let isHome = base == lan
+            let isHome = lans.contains(base)
             var r = URLRequest(url: c.url!, timeoutInterval: i < list.count - 1 ? (isHome ? 4 : 8) : 20)
             r.setValue("Bearer \(key.token)", forHTTPHeaderField: "Authorization")
             r.setValue(deviceName, forHTTPHeaderField: "X-ParkWait-Device")
@@ -266,6 +287,7 @@ final class HomeServer {
                 let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
                 switch code {
                 case 200:
+                    if isHome { UserDefaults.standard.set(base.absoluteString, forKey: "homeServer.lastHome") }
                     if isHome != viaHome {
                         viaHome = isHome
                         UserDefaults.standard.set(isHome, forKey: "homeServer.viaHome")
@@ -286,10 +308,13 @@ final class HomeServer {
                                                         expected: String(key.fingerprint.prefix(8)))
                 }
                 failure = e
+                tried.append(.init(host: base.host ?? "?", home: isHome, error: e))
                 continue
             }
         }
-        throw mismatch ?? failure
+        if let mismatch { throw mismatch }
+        if tried.count == list.count, !tried.isEmpty { throw ServerError.unreachable(tried) }
+        throw failure
     }
 
     private func get<T: Decodable>(_ type: T.Type, _ path: String, query: [URLQueryItem] = []) async throws -> T {
@@ -329,6 +354,37 @@ final class HomeServer {
 enum ServerError: Error {
     case notSetUp, badToken, badKeyFormat, tooManyTries, http(Int)
     case certMismatch(host: String, seen: String, expected: String)
+    /// Every address was tried and none answered; each one's reason is kept.
+    case unreachable([Attempt])
+
+    struct Attempt {
+        let host: String
+        let home: Bool
+        let error: URLError
+    }
+
+    /// iOS and macOS stop calls to the home network when ParkWait isn't allowed Local Network access; the
+    /// system says so in the error it hands back.
+    static func localNetworkDenied(_ e: URLError) -> Bool {
+        let info = (e as NSError).userInfo
+        let path = info["_NSURLErrorNWPathKey"].map { String(describing: $0) } ?? ""
+        let reason = info["_NSURLErrorNWResolutionReportKey"].map { String(describing: $0) } ?? ""
+        return (path + reason).localizedCaseInsensitiveContains("local network prohibited")
+            || (path + reason).localizedCaseInsensitiveContains("localnetworkdenied")
+    }
+
+    private static func short(_ u: URLError) -> String {
+        switch u.code {
+        case .timedOut: return "no answer"
+        case .cannotConnectToHost: return "refused, nothing listening or blocked by a firewall"
+        case .notConnectedToInternet: return "this device isn't on a network that reaches it"
+        case .networkConnectionLost: return "connection dropped"
+        case .cannotFindHost, .dnsLookupFailed: return "address not found"
+        case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasUnknownRoot:
+            return "secure connection failed"
+        default: return u.localizedDescription
+        }
+    }
 
     static func describe(_ e: Error) -> String {
         switch e {
@@ -339,6 +395,16 @@ enum ServerError: Error {
         case ServerError.http(let c): return "The home server answered with error \(c)."
         case ServerError.certMismatch(let host, let seen, let expected):
             return "The server at \(host) has certificate ID \(seen), but your code is for \(expected). Scan the code in the server window again."
+        case ServerError.unreachable(let tried):
+            if tried.contains(where: { $0.home && localNetworkDenied($0.error) }) {
+                #if os(macOS)
+                return "ParkWait isn't allowed on your local network, so it can't reach the home server. Turn on ParkWait in System Settings > Privacy & Security > Local Network."
+                #else
+                return "ParkWait isn't allowed on your local network, so it can't reach the home server. Turn on Local Network for ParkWait in Settings > Privacy & Security > Local Network."
+                #endif
+            }
+            let list = tried.map { "\($0.host) (\($0.home ? "home" : "internet"): \(short($0.error)))" }
+            return "Can't reach the home server. Tried " + list.joined(separator: ", ") + "."
         case let u as URLError where u.code == .cancelled:
             return "The connection was stopped before the home server answered. Try Check connection again."
         case let u as URLError where u.code == .secureConnectionFailed || u.code == .serverCertificateUntrusted

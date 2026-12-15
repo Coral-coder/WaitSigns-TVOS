@@ -48,12 +48,30 @@ def main():
     threading.Thread(target=rec.loop, daemon=True, name="recorder").start()
     from . import updater
     updater.start()
+    _firewall(cfg.port)
     try:
         uvicorn.run(make_app(db, cfg, rec), host=cfg.host, port=cfg.port, log_level="warning",
                     ssl_certfile=str(cert), ssl_keyfile=str(key))
     finally:
         if rec.mapper:
             rec.mapper.remove()
+
+
+def _firewall(port):
+    """The installed server keeps its own firewall rule right (it runs as SYSTEM), so updates need no window."""
+    import os
+    import sys
+    from pathlib import Path
+    if os.name != "nt" or not getattr(sys, "frozen", False):
+        return
+    from . import firewall, updater
+    exe = updater.installed_exe()
+    try:
+        if Path(sys.executable).resolve() != exe.resolve():
+            return
+    except OSError:
+        return
+    threading.Thread(target=firewall.ensure, args=(exe, port), daemon=True, name="firewall").start()
 
 
 if __name__ == "__main__":

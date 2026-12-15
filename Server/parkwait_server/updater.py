@@ -1,6 +1,7 @@
 """Keeps ParkWaitServer.exe current from the repo's GitHub releases (server-v<version> tags).
 
-The running server checks at start and every 30 minutes. When a newer release has ParkWaitServer.exe, it downloads it
+The running server checks a minute after it starts, then every 10 minutes, and at once when the window's
+Update now button leaves data\\update-now.json. When a newer release has ParkWaitServer.exe, it downloads it
 next to the installed copy, checks its size and SHA-256 against what GitHub lists, swaps it in (Windows lets a running
 .exe be renamed, not overwritten) and restarts the start-up task. Data, keys and the certificate are not touched.
 What happened is written to data\\update.json for the window.
@@ -19,7 +20,8 @@ from . import __version__
 REPO = "Coral-coder/WaitSigns-TVOS"
 ASSET = "ParkWaitServer.exe"
 TASK = "ParkWait Server"
-EVERY = 30 * 60
+EVERY = 10 * 60
+NOW_FILE = "update-now.json"
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 
@@ -183,17 +185,45 @@ def cleanup():
         pass
 
 
+def _now_path():
+    from .config import data_dir
+    return data_dir() / NOW_FILE
+
+
+def ask_now():
+    """What the window's Update now button does: the server checks within a few seconds."""
+    _now_path().write_text(json.dumps({"ts": int(time.time())}), encoding="utf-8")
+
+
+def _wait(seconds):
+    """Sleeps up to `seconds`, ending early when Update now was pressed. Returns True if it was."""
+    end = time.time() + seconds
+    while time.time() < end:
+        p = _now_path()
+        if p.exists():
+            try:
+                p.unlink()
+            except OSError:
+                pass
+            return True
+        time.sleep(3)
+    return False
+
+
 def loop(log=print):
-    time.sleep(int(_test_hook().get("delay") or os.environ.get("PARKWAIT_UPDATE_DELAY") or 60))
+    asked = _wait(int(_test_hook().get("delay") or os.environ.get("PARKWAIT_UPDATE_DELAY") or 60))
     cleanup()
     while True:
         try:
+            if asked:
+                prev = read_state() or {}
+                _write(state="checking", latest=prev.get("latest"))
             check_once(log)
         except Exception as e:  # noqa: BLE001 - tried again next time
             prev = read_state() or {}
             _write(state="error", error=str(e)[:200], latest=prev.get("latest"))
             log(f"Update check didn't work: {e}")
-        time.sleep(EVERY)
+        asked = _wait(EVERY)
 
 
 def start(log=print):

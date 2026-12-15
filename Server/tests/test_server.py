@@ -124,13 +124,18 @@ def test_api(db):
 
         def history_report(self):
             return []
+
+        def summary(self):
+            return {"readings": {"n": 7, "first": 1, "last": 2}, "history": [{"what": "waits from touringplans", "rows": 7}]}
     cfg = Config.load()
     c = TestClient(make_app(db, cfg, Rec()))
     assert c.get("/health").status_code == 200
     assert c.get("/v1/parks").status_code == 401
     tok = keys.add("tester")
     h = {"Authorization": f"Bearer {keys.pairing(tok, 'cd' * 32)}"}
-    assert c.get("/v1/status", headers=h).json()["network"]["message"] == "UPnP: test"
+    st = c.get("/v1/status", headers=h).json()
+    assert st["network"]["message"] == "UPnP: test"
+    assert st["readings"]["n"] == 7 and st["history"][0]["rows"] == 7 and st["by_source"] == []
     h = {"Authorization": f"Bearer {tok}"}
     r = c.get("/v1/parks", headers=h).json()
     assert r["attribution"]["text"] == "Powered by Queue-Times.com" and len(r["parks"]) == 2
@@ -255,3 +260,42 @@ def test_upnp_search_goes_out_on_this_pc():
     ips = upnp.local_ipv4s()
     assert all(not ip.startswith("127.") for ip in ips)
     assert upnp.discover(timeout=0.5) == [] or True  # no router in the test box; must not raise
+
+
+def test_qr_carries_every_home_address():
+    from urllib.parse import parse_qs, urlparse
+    from parkwait_server import keys, upnp, winapp
+    tok = keys.ensure("tester")
+    link = winapp.pairing_link("tester", tok, "a" * 64, None, ["192.168.1.20", "10.5.0.2"], 58737)
+    q = parse_qs(urlparse(link).query)
+    assert q["lan"] == ["192.168.1.20", "10.5.0.2"]  # older app builds read the first
+    orig = upnp.local_ipv4s
+    upnp.local_ipv4s = lambda: ["100.101.1.2", "172.20.0.1", "127.0.0.1", "169.254.3.3", "192.168.1.20"]
+    try:
+        assert upnp.home_addresses("192.168.1.20") == ["192.168.1.20", "172.20.0.1", "100.101.1.2"]
+        # With no router answer, private home addresses come before VPN-style 100.64/10 ones.
+        assert upnp.home_addresses(None) == ["172.20.0.1", "192.168.1.20", "100.101.1.2"]
+    finally:
+        upnp.local_ipv4s = orig
+
+
+def test_update_now_and_every_ten_minutes(tmp_path, monkeypatch):
+    from parkwait_server import updater
+    assert updater.EVERY == 600
+    monkeypatch.setattr(updater, "_now_path", lambda: tmp_path / "update-now.json")
+    monkeypatch.setattr(updater.time, "sleep", lambda s: None)
+    t = [0.0]
+    monkeypatch.setattr(updater.time, "time", lambda: t.__setitem__(0, t[0] + 1) or t[0])
+    assert updater._wait(5) is False
+    (tmp_path / "update-now.json").write_text("{}")
+    assert updater._wait(600) is True and not (tmp_path / "update-now.json").exists()
+
+
+def test_status_counts_in_background(db):
+    from parkwait_server.scheduler import Recorder
+    cfg = Config.load()
+    cfg.upnp = False
+    rec = Recorder(db, cfg)
+    assert rec.summary() is None
+    sm = rec.summarize()
+    assert sm["readings"]["n"] >= 0 and "history" in sm and rec.summary() is sm
