@@ -94,15 +94,7 @@ struct WhatsNewView: View {
     @Environment(\.dismiss) private var dismiss
 
     static let items: [(String, String, String)] = [
-        ("sparkles", "Next hour picks",
-         "Your home server's new ride model says which rides will be shorter than usual when you get there, which are about to drop (come back in N minutes), and which are far longer than usual."),
-        ("figure.walk", "Your walk counts", "Picks use the wait predicted for when you'd arrive."),
-        ("flame.fill", "Thermal crowd heat", "The map's heat now, in 30 or in 60 minutes."),
-        ("nosign", "Fireworks closures", "The area closed during the fireworks shows on the map while it's closed (approximate)."),
-        ("wave.3.right", "MagicBands nearby", "While ParkWait is open in a park, it counts the MagicBands it hears and sends the count to your home server."),
-        ("applewatch", "Apple Watch", "Picks and the shortest waits on your wrist."),
-        ("paintpalette.fill", "Themes", "Castle at dusk, Fireworks, Tropical lagoon, Rocket night, or your own photo."),
-        ("switch.2", "Switches for everything", "Turn features on and off in Settings. Lightning Lane return times are off unless you turn them on."),
+        ("map", "Your own map picture", "Turn on Your map picture in the map's Layers, pick a picture, and tap two or three rides on it to line it up. Waits, heat, closures and you show on it."),
     ]
 
     var body: some View {

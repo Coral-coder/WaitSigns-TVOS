@@ -18,9 +18,12 @@ struct ParkMapView: View {
     @State private var heatNote: String?
     /// Minutes ahead for the crowd heat: 0 is now, else the ride model's prediction.
     @State private var heatAhead = 0
+    /// Show your own map picture for the park in place of Apple Maps.
+    @AppStorage("map.usePicture") private var usePicture = false
+    @State private var path: [String] = []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
                 if let b = model.currentBoard {
                     let pins = pins(for: b)
@@ -28,6 +31,8 @@ struct ParkMapView: View {
                         ContentUnavailableView("No places yet",
                                                systemImage: "map",
                                                description: Text("ParkWait is still reading where everything is in \(b.name)."))
+                    } else if usePicture {
+                        picture(b, pins)
                     } else {
                         map(b, pins)
                     }
@@ -63,7 +68,10 @@ struct ParkMapView: View {
                             }
                         }
                         Divider()
-                        Toggle(isOn: $hybrid) { Label("Satellite", systemImage: "globe.americas") }
+                        Toggle(isOn: $usePicture) { Label("Your map picture", systemImage: "photo") }
+                        if !usePicture {
+                            Toggle(isOn: $hybrid) { Label("Satellite", systemImage: "globe.americas") }
+                        }
                     } label: {
                         Label("Layers", systemImage: "square.3.layers.3d")
                     }
@@ -76,6 +84,19 @@ struct ParkMapView: View {
         #if os(iOS)
         .onAppear { if model.location.status != .notDetermined { model.location.begin() } }
         #endif
+    }
+
+    // MARK: - Your map picture
+
+    private func picture(_ b: ParkBoard, _ pins: [MapPin]) -> some View {
+        ParkPictureView(board: b, pins: pins.filter { layers.contains($0.layer) }, heat: heat ? heatSpots : [],
+                        closures: model.soon[b.id]?.closures ?? []) { id in path.append(id) }
+            .id(b.id)
+            .safeAreaInset(edge: .top) {
+                if heat, let heatNote { Text(heatNote).font(.caption2).foregroundStyle(Theme.dim).padding(.horizontal) }
+            }
+            .task(id: HeatKey(on: heat, park: b.id, updated: b.liveUpdated, ahead: heatAhead)) { if heat { await loadHeat(b) } }
+            .task(id: b.id) { model.refreshSoon(force: true) }
     }
 
     // MARK: - Map
