@@ -143,7 +143,27 @@ def test_api(db):
     assert c.get("/v1/parks/p1/heatmap", headers=h).status_code == 200
     assert c.get("/v1/parks/nope/heatmap", headers=h).status_code == 404
     assert c.post("/v1/parks/p1/plan", headers=h, json={}).status_code == 200
+    pr = c.get("/v1/parks/p1/predictions?days=2", headers=h).json()
+    assert pr["park_id"] == "p1" and len(pr["days"]) == 2 and pr["days"][0]["rides"]
+    assert c.get("/v1/parks/nope/predictions", headers=h).status_code == 404
     assert "Queue-Times" in c.get("/", headers=h).text
+
+
+def test_predictions_for_the_app(db):
+    import json
+    db.execute("INSERT INTO model_runs VALUES(?,?,?,?,?,?,?)", (1000, "lightgbm cpu", 500, 10, 6.25, 50, "trees"))
+    db.execute("INSERT OR REPLACE INTO model_info VALUES('same_day', ?)", (json.dumps({"15": 0.9, "60": 0.6}),))
+    p = analysis.predictions(db, "p1", 3)
+    assert p["model"]["miss"] == 6.25 and p["model"]["same_day"]["60"] == 0.6
+    assert len(p["days"]) == 3 and p["days"][0]["date"] == datetime.now(TZ).date().isoformat()
+    today = p["days"][0]
+    assert {r["id"] for r in today["rides"]} == {"r0", "r1", "r2"} and today["ride_count"] == 3
+    assert "rides" not in p["days"][1]
+    # The park curve is the average of its rides at each quarter-hour.
+    first = today["park"][0]
+    vals = [pt["minutes"] for r in today["rides"] for pt in r["points"] if pt["ts"] == first["ts"]]
+    assert abs(first["minutes"] - sum(vals) / len(vals)) < 0.06
+    assert analysis.predictions(db, "nope", 3)["days"] == []
 
 
 def test_model_trains(db):
@@ -173,6 +193,67 @@ def test_trees_train(db):
         db.execute("INSERT OR REPLACE INTO hours VALUES(?,?,?,?,?)", ("p1", d.isoformat(), int(o.timestamp()), int(o.timestamp()) + 12 * 3600, "OPERATING"))
     trained["ctx"] = __import__("parkwait_server.model", fromlist=["Context"]).Context(db)
     assert model_gbm.forecast(db, trained, days=3) > 0
+    import json
+    info = analysis.model_info(db)
+    assert info["miss"] is not None and set(info["miss_by_days"]) == {"1", "2", "7", "14"}
+    assert info["same_day_miss"]["60"]["miss"] >= 0
+    assert db.one("SELECT value FROM model_info WHERE key='features'")["value"] == "lags-2"
+    assert trained["now_booster"] is not None
+
+    # Same day: a reading 10 minutes ago moves the rest of today's curve for that ride, up to 6 hours out.
+    t = int(datetime(today.year, today.month, today.day, 13, 7, tzinfo=TZ).timestamp())
+    for back in (0, 15, 30, 60):
+        db.execute("INSERT INTO readings VALUES(?,?,?,?,?,?,?,?,?,?)",
+                   (t - 600 - back * 60, "r0", "p1", "themeparks", "OPERATING", 90, None, None, None, None))
+    before = {r["ts"]: r["minutes"] for r in db.query("SELECT ts, minutes FROM forecasts WHERE entity_id='r0'")}
+    n = model_gbm.same_day(db, trained, t=t)
+    assert n == 24  # every quarter-hour from 15 minutes to 6 hours after the newest reading
+    after = {r["ts"]: r["minutes"] for r in db.query("SELECT ts, minutes FROM forecasts WHERE entity_id='r0'")}
+    moved = [ts for ts in after if after[ts] != before.get(ts)]
+    s0 = (t - 600) // 900 * 900
+    assert min(moved) == s0 + 900 and max(moved) == s0 + 360 * 60
+    assert all(v >= 0 for v in after.values())
+    # Only that ride had a reading in the last half hour.
+    assert model_gbm.same_day(db, trained, t=t + 3 * 3600) == 0
+    assert json.loads(db.one("SELECT value FROM model_info WHERE key='same_day'")["value"]) == {}
+
+
+def test_lag_features_only_see_the_nights_before():
+    import numpy as np
+    from parkwait_server import lagfeatures as lag
+    # One ride, one park, waits equal to the day number, at 10 AM, on days 100..139.
+    day = np.arange(100, 140)
+    w = day.astype(float)
+    z = np.zeros(len(day), np.int64)
+    t = lag.LagTables(z, z, day, np.full(len(day), 10), w)
+    F = t.features(np.array([0, 0]), np.array([0, 0]), np.array([130, 130]), np.array([10, 10]), np.array([1, 14]))
+    col = {n: i for i, n in enumerate(lag.FEATURES)}
+    assert F[0, col["o_ride1"]] == 129 and F[1, col["o_ride1"]] == 116
+    assert F[0, col["o_ride7"]] == np.mean(np.arange(123, 130))
+    assert F[0, col["o_rh28"]] == np.mean(np.arange(102, 130))
+    assert F[0, col["dow"]] == np.mean([123, 116, 109, 102])  # same weekday, 1 to 4 weeks back
+    assert F[1, col["dow"]] == np.mean([116, 109, 102])  # 2 to 5 weeks back (day 95 has no reading)
+    assert np.isnan(F[0, col["ly_ride"]])
+    # Nothing from the day itself or later.
+    G = t.features(np.array([0]), np.array([0]), np.array([150]), np.array([10]), np.array([1]))
+    assert np.isnan(G[0, col["o_ride1"]]) and G[0, col["o_ride28"]] == np.mean(np.arange(122, 140))
+
+
+def test_history_park_hours(db, monkeypatch):
+    from parkwait_server.sources import touringplans
+    db.execute("INSERT INTO parks VALUES('mk','Magic Kingdom Park','WDW','America/New_York',28.4,-81.6,6)")
+    csv_text = ("DATE,MKOPEN,MKCLOSE,EPOPEN,EPCLOSE\n"
+                "11/05/2017,9:00,23:00,9:00,21:00\n"
+                "12/31/2017,8:00,1:00,9:00,24:00\n"
+                "bad,9:00,22:00,,\n")
+    monkeypatch.setattr(touringplans, "_download", lambda url: csv_text)
+    assert touringplans.import_park_hours(db, "https://example.invalid/") == "2 park days"
+    h = {r["date"]: r for r in db.query("SELECT * FROM hours WHERE park_id='mk'")}
+    nov = h["2017-11-05"]
+    assert nov["close_ts"] - nov["open_ts"] == 14 * 3600
+    assert datetime.fromtimestamp(nov["open_ts"], TZ).hour == 9
+    assert h["2017-12-31"]["close_ts"] - h["2017-12-31"]["open_ts"] == 17 * 3600  # closes 1 AM next day
+    assert touringplans.import_park_hours(db, "https://example.invalid/") == "already imported"
 
 
 def test_wrong_keys_are_slowed():

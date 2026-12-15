@@ -166,3 +166,68 @@ def _float(v):
         return float(v)
     except (TypeError, ValueError):
         return None
+
+
+HOURS_PARKS = {"MK": "Magic Kingdom", "EP": "EPCOT", "HS": "Hollywood Studios", "AK": "Animal Kingdom"}
+
+
+def _clock(d, text):
+    """'9:00', '23:00', '24:00' or '1:00' (after midnight) on park day d -> datetime in Orlando."""
+    from datetime import timedelta
+    text = (text or "").strip()
+    if not text:
+        return None
+    for fmt in ("%H:%M", "%H:%M:%S", "%I:%M %p", "%I:%M:%S %p"):
+        try:
+            t = datetime.strptime(text, fmt)
+            return datetime(d.year, d.month, d.day, t.hour, t.minute, tzinfo=ORLANDO)
+        except ValueError:
+            pass
+    if text.startswith("24:"):
+        nxt = d + timedelta(days=1)
+        return datetime(nxt.year, nxt.month, nxt.day, 0, int(text[3:5] or 0), tzinfo=ORLANDO)
+    return None
+
+
+def import_park_hours(db, base, force=False):
+    """Each Walt Disney World park's opening and closing time on every day of the history, from
+    TouringPlans' metadata.csv, so the model knows how long each historical day was. Published hours
+    from ThemeParks are never overwritten."""
+    from datetime import timedelta
+    name = "metadata.csv park hours"
+    done = db.one("SELECT status FROM imports WHERE name=?", (name,))
+    if done and done["status"] == "ok" and not force:
+        return "already imported"
+    try:
+        parks = {code: _park(db, pname) for code, pname in HOURS_PARKS.items()}
+        if not any(parks.values()):
+            return "no matching parks yet"
+        reader = csv.DictReader(io.StringIO(_download(base + "metadata.csv")))
+        rows = []
+        for row in reader:
+            raw = (row.get("DATE") or row.get("date") or "").strip()
+            d = None
+            for fmt in ("%m/%d/%Y", "%Y-%m-%d"):
+                try:
+                    d = datetime.strptime(raw, fmt).date()
+                    break
+                except ValueError:
+                    pass
+            if not d:
+                continue
+            for code, park_id in parks.items():
+                if not park_id:
+                    continue
+                o, c = _clock(d, row.get(f"{code}OPEN")), _clock(d, row.get(f"{code}CLOSE"))
+                if not o or not c:
+                    continue
+                if c <= o:
+                    c += timedelta(days=1)
+                rows.append((park_id, d.isoformat(), int(o.timestamp()), int(c.timestamp()), "OPERATING"))
+        db.executemany("INSERT OR IGNORE INTO hours VALUES(?,?,?,?,?)", rows)
+        db.execute("INSERT OR REPLACE INTO imports VALUES(?,?,?,?)", (name, now(), len(rows), "ok"))
+        return f"{len(rows)} park days"
+    except Exception as e:  # noqa: BLE001
+        db.execute("INSERT OR REPLACE INTO imports VALUES(?,?,?,?)", (name, now(), 0, f"failed: {e}"))
+        db.note("import", f"{name}: {e}")
+        return f"failed: {e}"

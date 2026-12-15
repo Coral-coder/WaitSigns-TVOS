@@ -4,13 +4,20 @@ import CoreMotion
 import Foundation
 import Observation
 
-/// Where the phone is, while ParkWait is open, for walking distances.
+/// Where the phone is: GPS while ParkWait is open (walking distances, which park you're in), and a fence
+/// around each park that iOS watches with ParkWait closed (needs Always location), for in-park alerts.
 @MainActor
 @Observable
 final class LocationService: NSObject, CLLocationManagerDelegate {
     private(set) var point: GeoPoint?
+    private(set) var pointAt: Date?
     private(set) var status: CLAuthorizationStatus = .notDetermined
+    /// Parks whose fence iOS last said the phone is inside, kept across launches.
+    private(set) var fenced: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "location.fenced") ?? [])
     var onUpdate: ((GeoPoint) -> Void)?
+    var onFence: (() -> Void)?
+    /// Ask for Always once When In Use is granted, so the fences work with ParkWait closed.
+    var wantsAlways = false
     private let manager = CLLocationManager()
 
     override init() {
@@ -21,10 +28,64 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         status = manager.authorizationStatus
     }
 
+    var fencesWork: Bool {
+        status == .authorizedAlways && CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self)
+    }
+
     func begin() {
         if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() }
         manager.startUpdatingLocation()
+        askAlwaysIfWanted()
     }
+
+    func requestAlways() {
+        UserDefaults.standard.set(true, forKey: "location.askedAlways")
+        manager.requestAlwaysAuthorization()
+    }
+
+    private func askAlwaysIfWanted() {
+        if wantsAlways, manager.authorizationStatus == .authorizedWhenInUse,
+           !UserDefaults.standard.bool(forKey: "location.askedAlways") {
+            requestAlways()
+        }
+    }
+
+    /// Watches a circle around each park (iOS allows 20). Parks no longer listed stop being watched.
+    func fence(_ parks: [String: (center: GeoPoint, radius: Double)]) {
+        guard CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self) else { return }
+        let want = Dictionary(uniqueKeysWithValues: parks.sorted { $0.key < $1.key }.prefix(20).map { ("park:\($0.key)", $0.value) })
+        for r in manager.monitoredRegions where r.identifier.hasPrefix("park:") && want[r.identifier] == nil {
+            manager.stopMonitoring(for: r)
+            fenced.remove(String(r.identifier.dropFirst(5)))
+        }
+        for (key, f) in want {
+            let radius = min(f.radius, manager.maximumRegionMonitoringDistance)
+            let center = CLLocationCoordinate2D(latitude: f.center.latitude, longitude: f.center.longitude)
+            let old = manager.monitoredRegions.first { $0.identifier == key } as? CLCircularRegion
+            if let old, abs(old.radius - radius) < 1, abs(old.center.latitude - center.latitude) < 1e-5,
+               abs(old.center.longitude - center.longitude) < 1e-5 {
+                continue
+            }
+            let region = CLCircularRegion(center: center, radius: radius, identifier: key)
+            region.notifyOnEntry = true
+            region.notifyOnExit = true
+            manager.startMonitoring(for: region)
+            manager.requestState(for: region)
+        }
+        UserDefaults.standard.set(Array(fenced), forKey: "location.fenced")
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didDetermineState state: CLRegionState, for region: CLRegion) {
+        guard region.identifier.hasPrefix("park:"), state != .unknown else { return }
+        let id = String(region.identifier.dropFirst(5))
+        Task { @MainActor in
+            if state == .inside { self.fenced.insert(id) } else { self.fenced.remove(id) }
+            UserDefaults.standard.set(Array(self.fenced), forKey: "location.fenced")
+            self.onFence?()
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, monitoringDidFailFor region: CLRegion?, withError error: Error) {}
 
     func end() { manager.stopUpdatingLocation() }
 
@@ -33,6 +94,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         let p = GeoPoint(latitude: l.coordinate.latitude, longitude: l.coordinate.longitude)
         Task { @MainActor in
             self.point = p
+            self.pointAt = Date()
             self.onUpdate?(p)
         }
     }
@@ -42,6 +104,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         Task { @MainActor in
             self.status = s
             if s == .authorizedWhenInUse || s == .authorizedAlways { self.manager.startUpdatingLocation() }
+            self.askAlwaysIfWanted()
         }
     }
 }

@@ -75,7 +75,7 @@ struct NowView: View {
                             }
                             #endif
                         }
-                        if model.models.isEmpty { LearningNote() }
+                        if !model.hasPredictions(b) { LearningNote() }
                     }
                     let rows = rows(for: b)
                     Section(rows.isEmpty ? emptyTitle : "Best next") {
@@ -353,6 +353,8 @@ struct HeroCard: View {
         let running = b.rides.filter { $0.status == .operating }.count
         let down = b.rides.filter { $0.status == .down }.count
         let avg = model.averageNow(b)
+        let known = model.predictedRides(b)
+        let same = model.averageNow(b, among: known)
         let usual = usualAverage(b)
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center) {
@@ -383,13 +385,14 @@ struct HeroCard: View {
                 stat("\(running)", "running", Theme.teal)
                 stat("\(down)", "down", down > 0 ? Theme.rose : Theme.dim)
                 Spacer()
-                if let a = avg, let u = usual {
+                if let a = same, let u = usual {
                     let diff = a - u
                     VStack(alignment: .trailing, spacing: 2) {
                         Text(abs(diff) < 4 ? "About usual" : diff > 0 ? "Busier than usual" : "Quieter than usual")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(abs(diff) < 4 ? Color.primary : diff > 0 ? Theme.rose : Theme.teal)
-                        Text("Usual now \(Fmt.minutes(u)) min").font(.caption).foregroundStyle(.secondary)
+                        Text("Usual now \(Fmt.minutes(u)) min on \(known.count) ride\(known.count == 1 ? "" : "s")")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -430,7 +433,6 @@ struct HeroCard: View {
     }
 
     private func usualAverage(_ b: ParkBoard) -> Double? {
-        let n = model.now(in: b)
-        return model.parkModel(b.id)?.usual(weekday: n.weekday, slot: n.slot)
+        model.usualNow(HistoryStore.parkKey(b.id), board: b)
     }
 }

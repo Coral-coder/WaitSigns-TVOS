@@ -3,21 +3,41 @@ import SwiftUI
 struct PlannerRoot: View {
     @Environment(PlannerModel.self) private var model
 
+    @State private var tab = 0
+
     var body: some View {
-        TabView {
+        @Bindable var m = model
+        TabView(selection: $tab) {
             NowView()
                 .tabItem { Label("Now", systemImage: "clock") }
+                .tag(0)
             ParkMapView()
                 .tabItem { Label("Map", systemImage: "map") }
+                .tag(1)
             PlanView()
                 .tabItem { Label("Plan", systemImage: "calendar") }
+                .tag(2)
             #if os(iOS)
             DayView()
                 .tabItem { Label("Day", systemImage: "figure.walk") }
+                .tag(3)
             #endif
             SignTab()
                 .tabItem { Label("Sign", systemImage: "sparkles.tv") }
+                .tag(4)
         }
+        .onChange(of: model.hopRequested) { tab = 2 }
+        .onAppear { if model.hopRequested > 0 { tab = 2 } }
+        .alert(model.hopSuggestion?.title ?? "", isPresented: Binding(
+            get: { model.hopSuggestion != nil },
+            set: { if !$0 { m.hopSuggestion = nil } }), presenting: model.hopSuggestion) { _ in
+            Button("Show Park hop") { model.openParkHop() }
+            Button("Not now", role: .cancel) {}
+        } message: { s in
+            Text(s.body)
+        }
+        // A new pairing, or a server reached again, fetches predictions straight away.
+        .task(id: "\(model.homeServer.isSetUp)\(model.homeServer.status?.model?.ts ?? 0)") { model.refreshPredictions(force: true) }
     }
 }
 
@@ -28,6 +48,7 @@ struct PlanView: View {
         var id: String { rawValue }
     }
 
+    @Environment(PlannerModel.self) private var model
     @State private var part: Part = .hop
 
     var body: some View {
@@ -46,6 +67,7 @@ struct PlanView: View {
             case .together: TogetherView()
             }
         }
+        .onChange(of: model.hopRequested) { part = .hop }
     }
 }
 
@@ -71,23 +93,35 @@ enum Fmt {
     }
 }
 
-/// Says plainly when there isn't enough recorded yet to predict.
+/// Says plainly why there's no prediction to show. Predictions come only from the model on the home server.
 struct LearningNote: View {
     @Environment(PlannerModel.self) private var model
 
     var body: some View {
-        let days = model.daysLearned
+        let (title, text) = words
         VStack(alignment: .leading, spacing: 4) {
-            Label("Still learning", systemImage: "brain")
+            Label(title, systemImage: "server.rack")
                 .font(.headline)
                 .foregroundStyle(Theme.gold)
-            Text(days == 0
-                 ? "No waits recorded yet. ParkWait records every reading it gets, and copies what the Apple TV has recorded when it's on the same network."
-                 : "\(days) day\(days == 1 ? "" : "s") of waits recorded. Predictions start once a ride has \(WaitModel.minDays) days.")
+            Text(text)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
         .padding(.vertical, 4)
+    }
+
+    private var words: (String, String) {
+        if !model.homeServer.isSetUp {
+            return ("Pair your home server", "Predictions come from the model on your home server. Pair it in Settings.")
+        }
+        if let e = model.predictionError {
+            return ("Can't reach your home server", e)
+        }
+        if !model.predictionsTried {
+            return ("Getting predictions", "Asking your home server for its predictions.")
+        }
+        return ("No prediction here yet",
+                "Your home server has no history for this yet. It adds a ride at its nightly retrain once it has recorded about 200 quarter-hours of its waits.")
     }
 }
 
@@ -133,10 +167,12 @@ extension PlannerModel {
         parks.boards.first { $0.id == selectedParkId } ?? parks.boards.first
     }
 
-    /// Average standby of the operating rides right now.
-    func averageNow(_ b: ParkBoard) -> Double? {
-        let w = b.rides.filter { $0.status == .operating }.compactMap(\.wait)
-        return w.count >= 3 ? Double(w.reduce(0, +)) / Double(w.count) : nil
+    /// Average standby of the operating rides right now; with `among`, only over those rides
+    /// (the ones the server's park average covers, so the two compare like for like).
+    func averageNow(_ b: ParkBoard, among ids: Set<String>? = nil) -> Double? {
+        let w = b.rides.filter { $0.status == .operating && (ids?.contains($0.id) ?? true) }.compactMap(\.wait)
+        let need = ids.map { min(3, max(1, $0.count)) } ?? 3
+        return w.count >= need ? Double(w.reduce(0, +)) / Double(w.count) : nil
     }
 
     func isOpenNow(_ b: ParkBoard) -> Bool {

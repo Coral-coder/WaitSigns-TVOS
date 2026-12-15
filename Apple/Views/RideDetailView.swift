@@ -116,7 +116,7 @@ struct RideDetailView: View {
                     LabeledContent("Park forecast lowest later", value: "\(low.minutes) min at \(Fmt.time(low.at, tz: b.timeZone))")
                 }
             }
-            if let m = model.model(for: r.id), !curve.isEmpty {
+            if !curve.isEmpty {
                 if parkCurve.isEmpty {
                     Chart(curve) { p in
                         AreaMark(x: .value("Time", p.at), y: .value("Minutes", p.minutes))
@@ -132,11 +132,11 @@ struct RideDetailView: View {
                 if let best = model.bestLater(r.id, board: b, current: current) {
                     LabeledContent("Shortest later", value: "~\(Fmt.minutes(best.minutes)) min at \(Fmt.time(best.at, tz: b.timeZone))")
                 }
-                Text(accuracy(m))
+                Text(accuracy)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-            } else if model.model(for: r.id) != nil {
-                Text("No ParkWait prediction for the rest of today: it hasn't been seen running later than this.")
+            } else if model.hasPrediction(r.id, board: b) {
+                Text("No ParkWait prediction for the rest of today: your home server's forecast for today has ended.")
                     .foregroundStyle(.secondary)
             } else if parkCurve.isEmpty {
                 LearningNote()
@@ -161,9 +161,11 @@ struct RideDetailView: View {
         }
     }
 
-    private func accuracy(_ m: WaitModel) -> String {
-        var s = "Learned on this device from \(m.days) day\(m.days == 1 ? "" : "s") of waits."
-        if let miss = m.typicalMiss { s += " On the newest day it was off by \(Int(miss.rounded())) min on average." }
+    private var accuracy: String {
+        var s = "From the model on your home server."
+        if let miss = model.serverModel?.miss {
+            s += " On the newest 14 days of history, which it never trained on, it missed by \(String(format: "%.1f", miss)) min on average."
+        }
         return s
     }
 

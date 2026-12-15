@@ -125,6 +125,11 @@ def make_app(db, cfg, recorder):
                         (entity_id, lo, lo + 3 * 86400))
         return {**e, "points": rows, "estimate": True}
 
+    @app.get("/v1/parks/{park_id}/predictions", dependencies=[Depends(auth)])
+    def predictions(park_id: str, days: int = Query(7, ge=1, le=14)):
+        park_or_404(park_id)
+        return {**analysis.predictions(db, park_id, days), "estimate": True}
+
     @app.post("/v1/parks/{park_id}/plan", dependencies=[Depends(auth)])
     async def plan(park_id: str, request: Request):
         park_or_404(park_id)

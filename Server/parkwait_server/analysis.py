@@ -177,3 +177,51 @@ def plan(db, park_id, d: date, ride_ids=None, step_minutes=15):
         todo.remove(e)
         t = slot + int((wait + step_minutes) * 60)
     return {"park_id": park_id, "date": d.isoformat(), "steps": steps, "step_allowance_minutes": step_minutes}
+
+
+def model_info(db):
+    """The newest trained model: when, how far it missed on days it never saw, and the same-day carry-over."""
+    run = db.one("SELECT ts, device, rows, holdout_mae, holdout_rows, note FROM model_runs ORDER BY ts DESC LIMIT 1")
+    if not run:
+        return None
+    info = {"ts": run["ts"], "device": run["device"], "rows": run["rows"],
+            "miss": round(run["holdout_mae"], 2) if run["holdout_mae"] is not None else None,
+            "miss_rows": run["holdout_rows"], "note": run["note"]}
+    import json
+    for key in ("same_day", "miss_by_days", "same_day_miss"):
+        row = db.one("SELECT value FROM model_info WHERE key=?", (key,))
+        if row:
+            try:
+                info[key] = json.loads(row["value"])
+            except ValueError:
+                pass
+    return info
+
+
+def predictions(db, park_id, days=7):
+    """What the app shows as ParkWait's prediction: today's curve for every ride the model knows at this park,
+    and the park's average curve (over those rides) for each day ahead."""
+    tz = _tz(db, park_id)
+    today = datetime.now(tz).date()
+    names = {e["id"]: e["name"] for e in db.query("SELECT id, name FROM entities WHERE park_id=?", (park_id,))}
+    out = []
+    for k in range(days):
+        d = today + timedelta(days=k)
+        lo, hi = _day_bounds(tz, d)
+        rows = db.query("SELECT entity_id, ts, minutes FROM forecasts WHERE park_id=? AND ts>=? AND ts<? ORDER BY ts",
+                        (park_id, lo, hi))
+        if not rows:
+            continue
+        slots = defaultdict(list)
+        rides = defaultdict(list)
+        for r in rows:
+            slots[r["ts"]].append(r["minutes"])
+            if k == 0:
+                rides[r["entity_id"]].append({"ts": r["ts"], "minutes": round(r["minutes"], 1)})
+        entry = {"date": d.isoformat(),
+                 "park": [{"ts": t, "minutes": round(sum(v) / len(v), 1)} for t, v in sorted(slots.items())],
+                 "ride_count": len({r["entity_id"] for r in rows})}
+        if k == 0:
+            entry["rides"] = [{"id": e, "name": names.get(e, e), "points": p} for e, p in rides.items()]
+        out.append(entry)
+    return {"park_id": park_id, "model": model_info(db), "days": out}

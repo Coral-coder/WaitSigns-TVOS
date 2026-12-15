@@ -1,5 +1,8 @@
 import Foundation
 import Observation
+#if os(iOS)
+import UIKit
+#endif
 
 /// A ride the guest rode today (tapped "Rode it").
 struct RideLogEntry: Codable, Identifiable, Hashable {
@@ -30,7 +33,7 @@ struct DayForecast: Identifiable {
     let hours: ParkHoursEntry?
 }
 
-/// iPhone, iPad and Mac: live waits, the learned model and everything the planner screens show.
+/// iPhone, iPad and Mac: live waits, the home server's predictions and everything the planner screens show.
 @MainActor
 @Observable
 final class PlannerModel {
@@ -49,9 +52,6 @@ final class PlannerModel {
     let steps = StepCounter()
     #endif
 
-    private(set) var models: [String: WaitModel] = [:]
-    private(set) var modelsBuiltFrom = -1
-    private(set) var training = false
     private(set) var parkVisits: [String: ClosedRange<Date>] = [:]
 
     var walkWeight: Double {
@@ -60,6 +60,31 @@ final class PlannerModel {
     var selectedParkId: String? {
         didSet { UserDefaults.standard.set(selectedParkId, forKey: "planner.park") }
     }
+    /// Switch to the park the phone is in.
+    var followLocation: Bool = UserDefaults.standard.object(forKey: "planner.followLocation") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(followLocation, forKey: "planner.followLocation")
+            #if os(iOS)
+            location.wantsAlways = followLocation
+            if followLocation { location.begin(); updateInside() }
+            #endif
+        }
+    }
+    /// Pop up when another park's lines look clearly shorter than the one you're in.
+    var hopAlerts: Bool = UserDefaults.standard.object(forKey: "planner.hopAlerts") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(hopAlerts, forKey: "planner.hopAlerts")
+            if hopAlerts { alerts.askIfUndecided() }
+        }
+    }
+    /// The park the phone is in, from GPS while ParkWait is open and the park fences otherwise.
+    private(set) var insideParkId: String? = UserDefaults.standard.string(forKey: "planner.insidePark")
+    private var insideConfirmed: Date? = UserDefaults.standard.object(forKey: "planner.insideAt") as? Date
+    /// A park hop suggestion to show on screen.
+    var hopSuggestion: HopSuggestion?
+    /// Bumped to open Park hop.
+    private(set) var hopRequested = 0
+    private var fenceSignature = ""
     private(set) var rideLog: [RideLogEntry] = []
     /// Rides, shows and restaurants starred by the guest.
     private(set) var favorites: Set<String> = []
@@ -73,6 +98,16 @@ final class PlannerModel {
            let list = try? JSONDecoder().decode([RideLogEntry].self, from: data) {
             rideLog = list.filter { Date().timeIntervalSince($0.at) < 30 * 86_400 }
         }
+        #if os(iOS)
+        // Set here, not in start(): iOS can launch ParkWait in the background for a park fence, with no screen.
+        location.onUpdate = { [weak self] p in
+            self?.noteVisit(p)
+            self?.updateInside()
+        }
+        location.onFence = { [weak self] in self?.fenceChanged() }
+        location.wantsAlways = followLocation
+        #endif
+        alerts.onOpenHop = { [weak self] in self?.openParkHop() }
     }
 
     var settings: AppSettings {
@@ -92,16 +127,22 @@ final class PlannerModel {
         tvSync.start(history: history)
         group.listen()
         #if os(iOS)
-        location.onUpdate = { [weak self] p in self?.noteVisit(p) }
+        if followLocation, location.status != .denied, location.status != .restricted { location.begin() }
         #endif
+        if hopAlerts || alerts.rainAlerts {
+            Task { await alerts.readPermission(); alerts.askIfUndecided() }
+        }
     }
 
     private func afterRefresh(_ boards: [ParkBoard]) {
         history.record(boards)
-        retrainIfNeeded()
+        refreshPredictions()
+        updateFences()
+        updateInside()
         Task {
             await weather.refresh(parks: parks.parkCenters)
-            alerts.check(boards: boards, weather: weather.outlook, parkNames: parkNames)
+            alerts.check(boards: boards, weather: weather.outlook, parkNames: parkNames, inPark: inParkForAlerts)
+            checkHop(foreground: true)
         }
     }
 
@@ -111,7 +152,9 @@ final class PlannerModel {
         await parks.refreshOnce(chosen: settings.parkIds)
         parks.onRefreshed = { [weak self] boards in self?.afterRefresh(boards) }
         await weather.refresh(parks: parks.parkCenters)
-        alerts.check(boards: parks.boards, weather: weather.outlook, parkNames: parkNames)
+        updateInside()
+        alerts.check(boards: parks.boards, weather: weather.outlook, parkNames: parkNames, inPark: inParkForAlerts)
+        checkHop(foreground: false)
         history.flush()
     }
 
@@ -119,106 +162,138 @@ final class PlannerModel {
         Dictionary(parks.boards.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
     }
 
-    // MARK: - Model
+    // MARK: - Predictions (from the model on the home server)
 
-    func retrainIfNeeded() {
-        guard history.loaded, !training, history.version != modelsBuiltFrom else { return }
-        training = true
-        let version = history.version
-        var ids = Set<String>()
-        for d in history.days.values { ids.formUnion(d.series.keys) }
-        var snapshot: [String: [(date: String, weekday: Int, day: SeriesDay)]] = [:]
-        for id in ids { snapshot[id] = history.samples(for: id) }
+    /// The home server's predictions per park, refreshed every few minutes while ParkWait is open.
+    private(set) var serverPredictions: [String: ServerPredictions] = [:]
+    /// Why the last fetch failed, if it did.
+    private(set) var predictionError: String?
+    /// True once a fetch has been tried since the server was paired.
+    private(set) var predictionsTried = false
+    private var predictionsFetched: [String: Date] = [:]
+    private var fetchingPredictions = false
+
+    func refreshPredictions(force: Bool = false) {
+        guard homeServer.isSetUp else {
+            serverPredictions = [:]
+            predictionsFetched = [:]
+            predictionError = nil
+            predictionsTried = false
+            return
+        }
+        guard !fetchingPredictions else { return }
+        let ids = parks.boards.map(\.id)
+        let due = ids.filter { force || Date().timeIntervalSince(predictionsFetched[$0] ?? .distantPast) > 10 * 60 }
+        guard !due.isEmpty else { return }
+        fetchingPredictions = true
         Task {
-            let built = await Task.detached(priority: .utility) { () -> [String: WaitModel] in
-                var out: [String: WaitModel] = [:]
-                for (id, s) in snapshot { if let m = WaitModel.train(s) { out[id] = m } }
-                return out
-            }.value
-            models = built
-            modelsBuiltFrom = version
-            training = false
-            if history.version != version { retrainIfNeeded() }
+            var failure: String?
+            for id in due {
+                do {
+                    serverPredictions[id] = try await homeServer.predictions(park: id, days: 7)
+                    predictionsFetched[id] = Date()
+                } catch {
+                    failure = ServerError.describe(error)
+                    break
+                }
+            }
+            predictionError = failure
+            predictionsTried = true
+            fetchingPredictions = false
         }
     }
 
-    func model(for id: String) -> WaitModel? { models[id] }
+    /// The model the server trained, as reported with the last predictions.
+    var serverModel: ServerPredictions.Model? {
+        serverPredictions.values.compactMap(\.model).max { $0.ts < $1.ts }
+    }
 
-    func parkModel(_ parkId: String) -> WaitModel? { models[HistoryStore.parkKey(parkId)] }
+    private func serverDay(_ parkId: String, date: String) -> ServerPredictions.Day? {
+        serverPredictions[parkId]?.days.first { $0.date == date }
+    }
 
-    /// How many days of waits this device has (its own plus the Apple TV's).
-    var daysLearned: Int { history.dayCount }
+    private func todayPoints(_ id: String, board: ParkBoard) -> [CurvePoint] {
+        guard let day = serverDay(board.id, date: HistoryStore.dayString(Date(), tz: board.timeZone)) else { return [] }
+        let pts: [ServerPredictions.Point]
+        if id == HistoryStore.parkKey(board.id) {
+            pts = day.park
+        } else {
+            pts = day.rides?.first { $0.id == id }?.points ?? []
+        }
+        return pts.map { CurvePoint(at: Date(timeIntervalSince1970: $0.ts), minutes: $0.minutes) }
+    }
+
+    /// True when the server has a prediction for this ride (or park key) today.
+    func hasPrediction(_ id: String, board: ParkBoard) -> Bool { !todayPoints(id, board: board).isEmpty }
+
+    /// True when the server predicts anything for this park in the days ahead.
+    func hasPredictions(_ board: ParkBoard) -> Bool { !(serverPredictions[board.id]?.days.isEmpty ?? true) }
+
+    /// Rides at this park the server predicts today; the park average is over these.
+    func predictedRides(_ board: ParkBoard) -> Set<String> {
+        guard let day = serverDay(board.id, date: HistoryStore.dayString(Date(), tz: board.timeZone)) else { return [] }
+        return Set((day.rides ?? []).map(\.id))
+    }
 
     func now(in board: ParkBoard) -> (slot: Int, weekday: Int) {
         HistoryStore.slotAndWeekday(Date(), tz: board.timeZone)
     }
 
-    /// The usual wait for this ride at this time on this weekday.
+    /// The expected wait for this ride (or park key) in the current 15 minutes, from the server's model.
     func usualNow(_ id: String, board: ParkBoard) -> Double? {
-        let n = now(in: board)
-        return models[id]?.usual(weekday: n.weekday, slot: n.slot)
+        let t = Date()
+        return todayPoints(id, board: board).last { $0.at <= t && t < $0.at.addingTimeInterval(900) }?.minutes
     }
 
-    func slotDate(_ slot: Int, dayOf date: Date, tz: TimeZone) -> Date {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = tz
-        return cal.startOfDay(for: date).addingTimeInterval(Double(slot) * 15 * 60)
+    /// How much of the gap between the wait now and the forecast now still holds `minutes` later,
+    /// measured by the server on days its model never saw.
+    func carry(minutesAhead m: Double) -> Double {
+        guard let table = serverModel?.sameDay, !table.isEmpty else { return 0 }
+        let pts = table.compactMap { k, v in Double(k).map { ($0, v) } }.sorted { $0.0 < $1.0 }
+        guard let first = pts.first, let last = pts.last else { return 0 }
+        if m <= first.0 { return first.1 }
+        if m >= last.0 { return last.1 }
+        for (a, b) in zip(pts, pts.dropFirst()) where m <= b.0 {
+            return a.1 + (b.1 - a.1) * (m - a.0) / (b.0 - a.0)
+        }
+        return last.1
     }
 
-    /// Predicted waits from now to the end of today's hours (or the last time it has ever been seen).
+    /// Predicted waits from now to the end of the server's forecast for today, moved by how far the wait
+    /// now runs from the forecast (fading out as the server measured).
     func curveToday(_ id: String, board: ParkBoard, current: Double?) -> [CurvePoint] {
-        guard let m = models[id] else { return [] }
-        let n = now(in: board)
-        var lastSlot = m.seenSlots.max() ?? 95
-        if let close = board.mainHours?.closing {
-            lastSlot = min(lastSlot, HistoryStore.slotAndWeekday(close.addingTimeInterval(-60), tz: board.timeZone).slot)
+        let pts = todayPoints(id, board: board)
+        let t = Date()
+        guard let nowIdx = pts.lastIndex(where: { $0.at <= t }) else {
+            return pts.filter { $0.at > t }
         }
-        guard n.slot <= lastSlot else { return [] }
-        var out: [CurvePoint] = []
-        for slot in n.slot...lastSlot {
-            if let v = m.predict(weekday: n.weekday, slot: slot, nowSlot: n.slot, now: current) {
-                out.append(CurvePoint(at: slotDate(slot, dayOf: Date(), tz: board.timeZone), minutes: v))
-            }
+        let base = pts[nowIdx].minutes
+        let gap = current.map { $0 - base }
+        return pts[nowIdx...].map { p in
+            guard let gap else { return p }
+            let ahead = max(0, p.at.timeIntervalSince(t) / 60)
+            return CurvePoint(at: p.at, minutes: max(0, p.minutes + carry(minutesAhead: ahead) * gap))
         }
-        return out
     }
 
-    /// The lowest predicted wait from 30 minutes out to closing.
+    /// The lowest predicted wait from 30 minutes out to the end of today's forecast.
     func bestLater(_ id: String, board: ParkBoard, current: Double?) -> CurvePoint? {
         let soon = Date().addingTimeInterval(30 * 60)
         return curveToday(id, board: board, current: current).filter { $0.at >= soon }.min { $0.minutes < $1.minutes }
     }
 
-    /// Expected park average for a date ahead, from the park model and that day's listed hours.
+    /// Expected park average for a date ahead, from the server's forecast for that day.
     func forecast(parkId: String, name: String, date: String, tz: TimeZone) -> DayForecast? {
-        guard let m = parkModel(parkId) else { return nil }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = tz
-        f.dateFormat = "yyyy-MM-dd"
-        guard let day = f.date(from: date) else { return nil }
+        guard let day = serverDay(parkId, date: date), !day.park.isEmpty else { return nil }
+        let curve = day.park.map { CurvePoint(at: Date(timeIntervalSince1970: $0.ts), minutes: $0.minutes) }
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = tz
-        let weekday = cal.component(.weekday, from: day)
-        let hours = parks.hoursByDate[parkId]?[date]
-        var slots = m.seenSlots.sorted()
-        if let o = hours?.opening, let c = hours?.closing {
-            let a = HistoryStore.slotAndWeekday(o, tz: tz).slot
-            let b = HistoryStore.slotAndWeekday(c.addingTimeInterval(-60), tz: tz).slot
-            slots = slots.filter { $0 >= a && $0 <= b }
-        }
-        var curve: [CurvePoint] = []
-        for s in slots {
-            if let v = m.usual(weekday: weekday, slot: s) {
-                curve.append(CurvePoint(at: day.addingTimeInterval(Double(s) * 900), minutes: v))
-            }
-        }
-        guard !curve.isEmpty else { return nil }
+        let weekday = cal.component(.weekday, from: curve[0].at)
         let avg = curve.map(\.minutes).reduce(0, +) / Double(curve.count)
         return DayForecast(parkId: parkId, parkName: name, date: date, weekday: weekday, average: avg,
                            quietest: curve.min { $0.minutes < $1.minutes },
                            busiest: curve.max { $0.minutes < $1.minutes },
-                           curve: curve, hours: hours)
+                           curve: curve, hours: parks.hoursByDate[parkId]?[date])
     }
 
     // MARK: - Walking
@@ -262,6 +337,180 @@ final class PlannerModel {
     private func saveLog() {
         if let data = try? JSONEncoder().encode(rideLog) { UserDefaults.standard.set(data, forKey: "planner.rideLog") }
     }
+
+    // MARK: - Which park you're in
+
+    /// The park you're in, when that's known now: the park fence says so (Always location), or GPS said so in
+    /// the last 45 minutes. Rain and park hop alerts go out only then.
+    var inParkForAlerts: String? {
+        #if os(iOS)
+        guard let id = insideParkId else { return nil }
+        if location.fencesWork, location.fenced.contains(id) { return id }
+        if let t = insideConfirmed, Date().timeIntervalSince(t) < 45 * 60 { return id }
+        #endif
+        return nil
+    }
+
+    func updateInside() {
+        #if os(iOS)
+        if let p = location.point, let at = location.pointAt, Date().timeIntervalSince(at) < 10 * 60,
+           !parks.placeInfo.isEmpty {
+            // Inside: within 250 m of one of the park's rides, shows or restaurants; out again past 600 m.
+            var best: (id: String, d: Double)?
+            for place in parks.placeInfo.values {
+                let d = place.point.distance(to: p)
+                if best == nil || d < best!.d { best = (place.parkId, d) }
+            }
+            if let best, best.d < 250 || (best.id == insideParkId && best.d < 600) {
+                setInside(best.id)
+            } else {
+                setInside(nil)
+            }
+            return
+        }
+        if location.fencesWork {
+            let f = location.fenced
+            if f.isEmpty {
+                setInside(nil)
+            } else if let cur = insideParkId, f.contains(cur) {
+                setInside(cur)
+            } else if let last = location.point {
+                setInside(f.min { (parks.parkCenters[$0]?.distance(to: last) ?? .infinity) < (parks.parkCenters[$1]?.distance(to: last) ?? .infinity) })
+            } else {
+                setInside(f.sorted().first)
+            }
+        }
+        #endif
+    }
+
+    private func setInside(_ id: String?) {
+        if id != nil {
+            insideConfirmed = Date()
+            UserDefaults.standard.set(insideConfirmed, forKey: "planner.insideAt")
+        }
+        guard id != insideParkId else { return }
+        insideParkId = id
+        UserDefaults.standard.set(id, forKey: "planner.insidePark")
+        if let id, followLocation, parks.boards.contains(where: { $0.id == id }), selectedParkId != id {
+            selectedParkId = id
+        }
+    }
+
+    /// A circle around each of your parks, sized to its rides, for iOS to watch with ParkWait closed.
+    private func updateFences() {
+        #if os(iOS)
+        guard followLocation || alerts.rainAlerts || hopAlerts else { return }
+        var f: [String: (center: GeoPoint, radius: Double)] = [:]
+        for b in parks.boards {
+            guard let c = parks.parkCenters[b.id] else { continue }
+            let far = parks.placeInfo.values.filter { $0.parkId == b.id && $0.kind == "ATTRACTION" }
+                .map { $0.point.distance(to: c) }.max() ?? 600
+            f[b.id] = (c, min(max(far + 150, 400), 2000))
+        }
+        let sig = f.keys.sorted().map { "\($0):\(Int(f[$0]!.radius))" }.joined(separator: ",")
+        guard !f.isEmpty, sig != fenceSignature else { return }
+        fenceSignature = sig
+        location.fence(f)
+        #endif
+    }
+
+    private func fenceChanged() {
+        let before = inParkForAlerts
+        updateInside()
+        #if os(iOS)
+        // Arrived at a park with ParkWait closed: read the waits and weather now, for the rain and hop checks.
+        if UIApplication.shared.applicationState != .active, let arrived = inParkForAlerts, arrived != before {
+            guard arrivalTask == .invalid else { return }
+            arrivalTask = UIApplication.shared.beginBackgroundTask(withName: "park-arrival") { [weak self] in
+                self?.endArrivalTask()
+            }
+            Task {
+                await backgroundRefresh()
+                endArrivalTask()
+            }
+        }
+        #endif
+    }
+
+    #if os(iOS)
+    private var arrivalTask = UIBackgroundTaskIdentifier.invalid
+
+    private func endArrivalTask() {
+        guard arrivalTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(arrivalTask)
+        arrivalTask = .invalid
+    }
+    #endif
+
+    // MARK: - Park hop
+
+    struct HopSuggestion: Identifiable, Equatable {
+        var id: String { fromId + ">" + toId }
+        let fromId: String
+        let toId: String
+        let fromName: String
+        let toName: String
+        let fromWait: Int
+        let toWait: Int
+        /// True when both come from the forecast for the next 3 hours, false when from the waits right now.
+        let ahead: Bool
+
+        var title: String { "Park hop? \(toName) looks shorter" }
+        var body: String {
+            ahead ? "Next 3 hours: about \(toWait) min average at \(toName), \(fromWait) min here at \(fromName)."
+                  : "Right now: \(toWait) min average at \(toName), \(fromWait) min here at \(fromName)."
+        }
+    }
+
+    /// How busy a park is: the average now, the same over the predicted rides, the usual for now, and the
+    /// predicted average over the next 3 hours.
+    func parkLoad(_ b: ParkBoard) -> (now: Double?, same: Double?, usual: Double?, next: Double?) {
+        let now = averageNow(b)
+        let same = averageNow(b, among: predictedRides(b))
+        let pk = HistoryStore.parkKey(b.id)
+        let usual = usualNow(pk, board: b)
+        let soon = curveToday(pk, board: b, current: same).filter { $0.at < Date().addingTimeInterval(3 * 3600) }
+        let next = soon.isEmpty ? nil : soon.map(\.minutes).reduce(0, +) / Double(soon.count)
+        return (now, same, usual, next)
+    }
+
+    /// While you're in a park: when another open park nearby (same resort, open 2 more hours or longer)
+    /// looks at least 15 minutes and a quarter shorter, says so once every 2 hours for that pair.
+    func checkHop(foreground: Bool) {
+        guard hopAlerts, let here = inParkForAlerts, let hb = parks.boards.first(where: { $0.id == here }),
+              isOpenNow(hb) else { return }
+        let hl = parkLoad(hb)
+        var best: (board: ParkBoard, mine: Double, theirs: Double, ahead: Bool)?
+        for b in parks.boards where b.id != here && isOpenNow(b) {
+            if let c = b.mainHours?.closing, c.timeIntervalSinceNow < 2 * 3600 { continue }
+            if let a = parks.parkCenters[here], let o = parks.parkCenters[b.id], a.distance(to: o) > 15_000 { continue }
+            let l = parkLoad(b)
+            let ahead = hl.next != nil && l.next != nil
+            guard let mine = ahead ? hl.next : hl.now, let theirs = ahead ? l.next : l.now else { continue }
+            guard mine - theirs >= 15, theirs <= mine * 0.75 else { continue }
+            if best == nil || theirs < best!.theirs { best = (b, mine, theirs, ahead) }
+        }
+        guard let best else { return }
+        var shown = UserDefaults.standard.dictionary(forKey: "planner.hopShown") as? [String: Double] ?? [:]
+        let key = "\(here)>\(best.board.id)"
+        if let t = shown[key], Date().timeIntervalSince1970 - t < 2 * 3600 { return }
+        shown[key] = Date().timeIntervalSince1970
+        UserDefaults.standard.set(shown, forKey: "planner.hopShown")
+        let s = HopSuggestion(fromId: here, toId: best.board.id, fromName: hb.name, toName: best.board.name,
+                              fromWait: Int(best.mine.rounded()), toWait: Int(best.theirs.rounded()), ahead: best.ahead)
+        #if os(iOS)
+        let onScreen = UIApplication.shared.applicationState == .active
+        #else
+        let onScreen = true
+        #endif
+        if foreground && onScreen {
+            hopSuggestion = s
+        } else {
+            alerts.sendHop(key: key, title: s.title, body: s.body)
+        }
+    }
+
+    func openParkHop() { hopRequested += 1 }
 
     /// First and last time today the app saw the phone inside each park.
     private func noteVisit(_ p: GeoPoint) {

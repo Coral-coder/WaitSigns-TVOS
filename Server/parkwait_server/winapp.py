@@ -644,15 +644,17 @@ class Window:
             jobs_ = st.get("jobs") or {}
             if (jobs_.get("history") or {}).get("result") == "running":
                 done = sum(1 for i in st.get("imports") or [] if i.get("status") == "ok")
-                hist.append(f"Downloading history now: {done} of 15 TouringPlans files stored so far, then weather. "
+                hist.append(f"Downloading history now: {done} of 16 TouringPlans files stored so far, then weather. "
                             "It's kept here, so later starts and updates skip what's stored.")
             elif not hist and not st.get("counted"):
                 hist.append("Counting what's stored…")
             self.rows["history"].configure(text="\n".join(hist) or "None yet")
             m = st.get("model") or {}
             mae = m.get("holdout_mae")
+            hour = ((st.get("model_info") or {}).get("same_day_miss") or {}).get("60") or {}
             self.rows["model"].configure(
-                text=(f"{m.get('device', '')}" + (f", misses by {mae:.1f} min on average" if mae else ""))
+                text=(f"{m.get('device', '')}" + (f", today's forecast misses by {mae:.1f} min on average" if mae else "")
+                      + (f", an hour ahead from the live wait {hour['miss']:.1f} min" if hour.get("miss") else ""))
                 if m else "Not trained yet")
             jobs = st.get("jobs") or {}
             last = max((j.get("ts") or 0 for j in jobs.values()), default=0)
