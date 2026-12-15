@@ -117,7 +117,7 @@ struct NowView: View {
             .task(id: model.currentBoard?.id) { model.refreshSoon(force: true) }
             .onChange(of: model.showReturnTimes) { _, on in if !on, filter == .returnTime { filter = .all } }
             .searchable(text: $search, prompt: "Rides, shows, dining")
-            .navigationTitle(model.currentBoard?.name ?? "ParkWait")
+            .navigationTitle(model.currentBoard?.name ?? "Park Pulse")
             .navigationDestination(for: String.self) { id in
                 if let b = model.parks.boards.first(where: { $0.rides.contains { $0.id == id } || $0.greetings.contains { $0.id == id } }) {
                     RideDetailView(rideId: id, parkId: b.id)

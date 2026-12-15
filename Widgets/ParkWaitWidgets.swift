@@ -89,7 +89,7 @@ struct WaitsEntry: TimelineEntry {
         rides.count >= 3 ? rides.map(\.wait).reduce(0, +) / rides.count : nil
     }
 
-    static let empty = WaitsEntry(date: .now, park: "ParkWait", rides: [], open: 0, error: nil)
+    static let empty = WaitsEntry(date: .now, park: "Park Pulse", rides: [], open: 0, error: nil)
 }
 
 struct WaitsProvider: AppIntentTimelineProvider {
@@ -108,7 +108,7 @@ struct WaitsProvider: AppIntentTimelineProvider {
         var choice = c.park
         if choice == nil { choice = await ParkChoiceQuery().defaultResult() }
         guard let park = choice else {
-            return WaitsEntry(date: .now, park: "ParkWait", rides: [], open: 0, error: "Can't reach live waits")
+            return WaitsEntry(date: .now, park: "Park Pulse", rides: [], open: 0, error: "Can't reach live waits")
         }
         do {
             let live: API.Live = try await API.get("entity/\(park.id)/live")

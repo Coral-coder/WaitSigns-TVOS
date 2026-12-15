@@ -30,7 +30,7 @@ struct ParkMapView: View {
                     if pins.isEmpty {
                         ContentUnavailableView("No places yet",
                                                systemImage: "map",
-                                               description: Text("ParkWait is still reading where everything is in \(b.name)."))
+                                               description: Text("Park Pulse is still reading where everything is in \(b.name)."))
                     } else if usePicture {
                         picture(b, pins)
                     } else {

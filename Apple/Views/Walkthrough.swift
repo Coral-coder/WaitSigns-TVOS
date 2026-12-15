@@ -16,7 +16,7 @@ struct WalkthroughView: View {
     }
 
     static let pages: [Page] = [
-        Page(symbol: "sparkles", title: "Welcome to ParkWait",
+        Page(symbol: "sparkles", title: "Welcome to Park Pulse",
              text: "Live waits, where each line is heading in the next hour, and the best time to get in it."),
         Page(symbol: "clock.fill", title: "Now",
              text: "Next hour picks sit at the top: shorter than usual by the time you walk there, come back in a few minutes, or far longer than usual. Below is every ride, sorted by line and walk."),
@@ -94,7 +94,9 @@ struct WhatsNewView: View {
     @Environment(\.dismiss) private var dismiss
 
     static let items: [(String, String, String)] = [
-        ("map", "Your own map picture", "Turn on Your map picture in the map's Layers, pick a picture, and tap two or three rides on it to line it up. Waits, heat, closures and you show on it."),
+        ("sparkles", "Now called Park Pulse", "Same app, new name."),
+        ("antenna.radiowaves.left.and.right", "Park beacons", "With a good GPS fix, the park beacons Park Pulse hears go to your home server, which works out where each one sits. With that map, beacons place you when GPS is loose. Turn sending off in Settings."),
+        ("doc", "PDF park maps", "Your map picture can now be a PDF map from Files, drawn sharp."),
     ]
 
     var body: some View {

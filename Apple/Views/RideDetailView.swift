@@ -56,7 +56,7 @@ struct RideDetailView: View {
                     } header: {
                         Text("Return times")
                     } footer: {
-                        Text("Return time is the window you'd get if you joined the ride's free virtual queue now (like Universal Virtual Line). Paid return time is Lightning Lane or Express Pass. You book these in the park's own app; ParkWait shows them and can't book them.")
+                        Text("Return time is the window you'd get if you joined the ride's free virtual queue now (like Universal Virtual Line). Paid return time is Lightning Lane or Express Pass. You book these in the park's own app; Park Pulse shows them and can't book them.")
                     }
                 }
                 curveSection(r, b)
@@ -119,7 +119,7 @@ struct RideDetailView: View {
                     }
                     ForEach(curve) { p in
                         LineMark(x: .value("Time", p.at), y: .value("Minutes", p.minutes),
-                                 series: .value("Line", "ParkWait"))
+                                 series: .value("Line", "Park Pulse"))
                             .foregroundStyle(Theme.teal)
                             .interpolationMethod(.monotone)
                     }
@@ -129,7 +129,7 @@ struct RideDetailView: View {
                 .frame(height: 180)
                 HStack(spacing: 14) {
                     Label("Park's own forecast", systemImage: "line.diagonal").foregroundStyle(Theme.gold)
-                    if !curve.isEmpty { Label("ParkWait's model", systemImage: "line.diagonal").foregroundStyle(Theme.teal) }
+                    if !curve.isEmpty { Label("Park Pulse's model", systemImage: "line.diagonal").foregroundStyle(Theme.teal) }
                 }
                 .font(.caption)
                 if let low = parkCurve.filter({ $0.at > Date().addingTimeInterval(30 * 60) }).min(by: { $0.minutes < $1.minutes }) {
@@ -156,7 +156,7 @@ struct RideDetailView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else if model.hasPrediction(r.id, board: b) {
-                Text("No ParkWait prediction for the rest of today: your home server's forecast for today has ended.")
+                Text("No Park Pulse prediction for the rest of today: your home server's forecast for today has ended.")
                     .foregroundStyle(.secondary)
             } else if parkCurve.isEmpty {
                 LearningNote()
@@ -207,9 +207,9 @@ struct RideDetailView: View {
             }
         } footer: {
             #if os(iOS)
-            Text("Alerts come while ParkWait is open, and when iOS lets it check in the background.")
+            Text("Alerts come while Park Pulse is open, and when iOS lets it check in the background.")
             #else
-            Text("Alerts come while ParkWait is open.")
+            Text("Alerts come while Park Pulse is open.")
             #endif
         }
     }

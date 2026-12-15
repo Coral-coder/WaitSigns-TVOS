@@ -591,9 +591,9 @@ enum ServerError: Error {
         case ServerError.unreachable(let tried):
             if tried.contains(where: { $0.home && localNetworkDenied($0.error) }) {
                 #if os(macOS)
-                return "ParkWait isn't allowed on your local network, so it can't reach the home server. Turn on ParkWait in System Settings > Privacy & Security > Local Network."
+                return "Park Pulse isn't allowed on your local network, so it can't reach the home server. Turn on Park Pulse in System Settings > Privacy & Security > Local Network."
                 #else
-                return "ParkWait isn't allowed on your local network, so it can't reach the home server. Turn on Local Network for ParkWait in Settings > Privacy & Security > Local Network."
+                return "Park Pulse isn't allowed on your local network, so it can't reach the home server. Turn on Local Network for Park Pulse in Settings > Privacy & Security > Local Network."
                 #endif
             }
             let list = tried.map { "\($0.host) (\($0.home ? "home" : "internet"): \(short($0.error)))" }

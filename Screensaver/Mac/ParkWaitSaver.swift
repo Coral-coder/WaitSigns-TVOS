@@ -75,7 +75,7 @@ final class ParkWaitSaverView: ScreenSaverView {
                               styleMask: [.titled],
                               backing: .buffered,
                               defer: false)
-        window.title = "ParkWait"
+        window.title = "Park Pulse"
         guard let content = window.contentView else { return nil }
 
         let intro = NSTextField(wrappingLabelWithString:

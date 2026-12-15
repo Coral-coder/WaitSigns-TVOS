@@ -90,7 +90,7 @@ struct PlannerSettingsView: View {
                 Section("Alerts") {
                     Toggle("Rain on the way, while you're in a park", isOn: $alerts.rainAlerts)
                     if model.alerts.permission == .denied {
-                        Text("Notifications are off for ParkWait in Settings.").foregroundStyle(Theme.rose)
+                        Text("Notifications are off for Park Pulse in Settings.").foregroundStyle(Theme.rose)
                     }
                     ForEach(model.alerts.watches) { w in
                         LabeledContent(w.name, value: "\(w.maxWait) min or less")
@@ -132,7 +132,7 @@ struct PlannerSettingsView: View {
                         Button(model.tvSync.syncing ? "Copying…" : "Copy waits from the TV now") { model.tvSync.syncNow() }
                             .disabled(model.tvSync.syncing)
                     } else {
-                        Text("No ParkWait Apple TV found on this network.").foregroundStyle(.secondary)
+                        Text("No Park Pulse Apple TV found on this network.").foregroundStyle(.secondary)
                     }
                     if let r = model.tvSync.lastResult { Text(r).font(.footnote).foregroundStyle(.secondary) }
                 }
@@ -146,7 +146,7 @@ struct PlannerSettingsView: View {
                     if model.countBands {
                         switch model.bands.authorization {
                         case .denied, .restricted:
-                            Text("Bluetooth is off for ParkWait in Settings.").foregroundStyle(Theme.rose)
+                            Text("Bluetooth is off for Park Pulse in Settings.").foregroundStyle(Theme.rose)
                         default:
                             if model.bands.state == .poweredOff {
                                 Text("Bluetooth is off.").foregroundStyle(Theme.rose)
@@ -173,7 +173,7 @@ struct PlannerSettingsView: View {
                             }
                         }
                     case .denied, .restricted:
-                        Text("Location is off for ParkWait in Settings.").foregroundStyle(Theme.rose)
+                        Text("Location is off for Park Pulse in Settings.").foregroundStyle(Theme.rose)
                     default:
                         Button("Use my location") { model.location.begin() }
                     }
@@ -181,8 +181,8 @@ struct PlannerSettingsView: View {
                     Text("Where you are")
                 } footer: {
                     Text(model.location.status == .authorizedAlways
-                         ? "Rain and park hop alerts reach you in a park even with ParkWait closed. MagicBands and park beacons are heard only while ParkWait is open. Band counts, and beacons tied to your GPS spot, go to your home server for the park you're in."
-                         : "With location While Using, ParkWait knows your park only while it's open, so rain and park hop alerts can miss you with it closed. MagicBands and park beacons are heard only while ParkWait is open. Band counts, and beacons tied to your GPS spot, go to your home server for the park you're in.")
+                         ? "Rain and park hop alerts reach you in a park even with Park Pulse closed. MagicBands and park beacons are heard only while Park Pulse is open. Band counts, and beacons tied to your GPS spot, go to your home server for the park you're in."
+                         : "With location While Using, Park Pulse knows your park only while it's open, so rain and park hop alerts can miss you with it closed. MagicBands and park beacons are heard only while Park Pulse is open. Band counts, and beacons tied to your GPS spot, go to your home server for the park you're in.")
                 }
                 #endif
                 if let e = model.parks.lastError {

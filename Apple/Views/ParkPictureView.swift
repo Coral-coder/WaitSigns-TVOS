@@ -1,5 +1,6 @@
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 #if canImport(UIKit)
 import UIKit
 #else
@@ -22,6 +23,7 @@ struct ParkPictureView: View {
     @State private var pixelSize: CGSize = .zero
     @State private var item: PhotosPickerItem?
     @State private var note: String?
+    @State private var importing = false
     @State private var lining = false
     @State private var placing: MapPin?
     @State private var zoom: CGFloat = 1
@@ -52,6 +54,9 @@ struct ParkPictureView: View {
         }
         .task(id: board.id) { reload() }
         .onChange(of: item) { _, new in if let new { Task { await take(new) } } }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf, .image]) { result in
+            if case .success(let url) = result { takeFile(url) } else { note = "Couldn't open that file." }
+        }
     }
 
     // MARK: Empty
@@ -64,6 +69,7 @@ struct ParkPictureView: View {
         } actions: {
             PhotosPicker(selection: $item, matching: .images) { Text("Pick a picture") }
                 .buttonStyle(.borderedProminent)
+            Button("Open a PDF map or picture file") { importing = true }
             if let note { Text(note).font(.footnote).foregroundStyle(Theme.rose) }
         }
     }
@@ -221,6 +227,7 @@ struct ParkPictureView: View {
                         PhotosPicker(selection: $item, matching: .images) {
                             Label("Change picture", systemImage: "photo")
                         }
+                        Button { importing = true } label: { Label("Open a PDF map or file", systemImage: "doc") }
                         Button(role: .destructive) {
                             ParkPicture.remove(board.id)
                             reload()
@@ -230,6 +237,7 @@ struct ParkPictureView: View {
                     }
                 }
             }
+            if let c = picture.credit { Text(c).font(.caption2).foregroundStyle(Theme.dim) }
             if let note { Text(note).font(.footnote).foregroundStyle(Theme.rose) }
         }
         .padding(12)
@@ -295,6 +303,30 @@ struct ParkPictureView: View {
             pixelSize = ns.size
         } else { image = nil }
         #endif
+    }
+
+    /// A PDF park map (its first page, drawn sharp) or a picture file from Files.
+    private func takeFile(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let isPDF = (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType?.conforms(to: .pdf)) == true
+            || url.pathExtension.lowercased() == "pdf"
+        let data = isPDF ? ParkPicture.renderPDF(url) : try? Data(contentsOf: url)
+        guard let data else {
+            note = isPDF ? "Couldn't draw that PDF." : "Couldn't read that file."
+            return
+        }
+        do {
+            try data.write(to: ParkPicture.fileURL(board.id), options: .atomic)
+            var p = ParkPicture(parkId: board.id)
+            p.credit = isPDF ? "Map © Disney" : nil
+            p.save()
+            note = nil
+            reload()
+            lining = true
+        } catch {
+            note = "Couldn't keep that map: \(error.localizedDescription)"
+        }
     }
 
     private func take(_ item: PhotosPickerItem) async {

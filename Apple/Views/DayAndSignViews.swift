@@ -29,7 +29,7 @@ struct DayView: View {
                     } header: {
                         Text("In the park")
                     } footer: {
-                        Text("From when ParkWait was open and saw you there.")
+                        Text("From when Park Pulse was open and saw you there.")
                     }
                 }
                 Section("Rides today") {

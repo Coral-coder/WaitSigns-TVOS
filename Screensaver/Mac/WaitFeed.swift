@@ -78,12 +78,12 @@ struct ServerConfig {
         // Key: pw1.<token>.<sha256hex>
         let parts = key.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
         guard parts.count >= 3, parts[0] == "pw1" else {
-            throw FeedError("The key in Options isn't a ParkWait key")
+            throw FeedError("The key in Options isn't a Park Pulse key")
         }
         let pin = parts[parts.count - 1].lowercased()
         let token = parts[1..<(parts.count - 1)].joined(separator: ".")
         guard pin.count == 64, pin.allSatisfy({ $0.isHexDigit }), !token.isEmpty else {
-            throw FeedError("The key in Options isn't a ParkWait key")
+            throw FeedError("The key in Options isn't a Park Pulse key")
         }
 
         // Address: host, IP, host:port, [v6]:port. Always https.
@@ -328,7 +328,7 @@ final class WaitFeed: @unchecked Sendable {
         }
         let (data, response) = result
         guard let http = response as? HTTPURLResponse else {
-            throw FeedError("\(source) sent an answer ParkWait couldn't read")
+            throw FeedError("\(source) sent an answer Park Pulse couldn't read")
         }
         guard (200..<300).contains(http.statusCode) else {
             var detail = "HTTP \(http.statusCode)"
@@ -341,7 +341,7 @@ final class WaitFeed: @unchecked Sendable {
         do {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
-            throw FeedError("\(source) sent data ParkWait couldn't read")
+            throw FeedError("\(source) sent data Park Pulse couldn't read")
         }
     }
 

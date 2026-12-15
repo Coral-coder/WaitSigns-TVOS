@@ -112,13 +112,13 @@ struct WatchRoot: View {
                 } else {
                     VStack(alignment: .leading, spacing: 6) {
                         Image(systemName: "iphone.and.arrow.forward").foregroundStyle(WatchColors.gold)
-                        Text("Open ParkWait on your iPhone once and the picks come here.")
+                        Text("Open Park Pulse on your iPhone once and the picks come here.")
                             .font(.footnote)
                     }
                     .listRowBackground(Color.clear)
                 }
             }
-            .navigationTitle(store.payload?.park.isEmpty == false ? store.payload!.park : "ParkWait")
+            .navigationTitle(store.payload?.park.isEmpty == false ? store.payload!.park : "Park Pulse")
             .containerBackground(WatchColors.night.gradient, for: .navigation)
         }
         .onChange(of: phase) { _, new in if new == .active { store.ask() } }
