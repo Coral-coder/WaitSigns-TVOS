@@ -365,7 +365,7 @@ WX_NOW = ["temp0", "rain0", "rain_prev", "code0", "thunder0"]
 WX_AHEAD = ["temp1h", "rain1h", "rain2h", "temp_change1h", "rain_start1h", "code1h", "thunder1h", "code2h"]
 SHOW = ["show_next", "show_since_end"]
 ECON = ["UMCSENT", "UNRATE", "GASREGW", "PSAVERT"]
-GROUPS = {"weather now": WX_NOW, "weather ahead": WX_AHEAD, "nearby closures": NEAR, "shows": SHOW,
+GROUPS = {"ride identity": ["ride_c", "park_c", "style_c"], "weather now": WX_NOW, "weather ahead": WX_AHEAD, "nearby closures": NEAR, "shows": SHOW,
           "economy": ECON, "breakdown history": BREAK}
 
 
