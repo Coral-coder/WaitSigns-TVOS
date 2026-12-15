@@ -35,6 +35,11 @@ final class QRCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @u
         queue.async { self.session.startRunning() }
     }
 
+    /// Looks for a code again after one was read.
+    func rearm() {
+        queue.async { self.found = false }
+    }
+
     func stop() {
         queue.async { self.session.stopRunning() }
     }
@@ -51,13 +56,15 @@ final class QRCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @u
     }
 }
 
+/// Stays open after a code is read and shows the result, so nothing closes until the person taps Done.
 struct PairScannerView: View {
     @Environment(\.dismiss) private var dismiss
-    let onLink: (URL) -> Void
+    @Environment(PlannerModel.self) private var model
     @State private var camera = QRCamera()
     @State private var problem: String?
     @State private var needsSettings = false
     @State private var ready = false
+    @State private var read = false
 
     var body: some View {
         NavigationStack {
@@ -74,6 +81,23 @@ struct PairScannerView: View {
                         Text("The iPhone Camera app can also scan the code and open ParkWait.")
                             .font(.footnote).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center)
                         #endif
+                    }
+                    .padding()
+                } else if read {
+                    VStack(spacing: 16) {
+                        Image(systemName: "qrcode").font(.system(size: 44)).foregroundStyle(Theme.gold)
+                        if let r = model.homeServer.pairResult {
+                            Text(r).foregroundStyle(.white).multilineTextAlignment(.center)
+                            Button("Done") { dismiss() }.buttonStyle(.borderedProminent)
+                            Button("Scan again") {
+                                read = false
+                                camera.rearm()
+                            }
+                            .foregroundStyle(.white)
+                        } else {
+                            Text("Code read. Connecting to the home server…").foregroundStyle(.white)
+                            ProgressView().tint(.white)
+                        }
                     }
                     .padding()
                 } else if ready {
@@ -120,8 +144,11 @@ struct PairScannerView: View {
             return
         }
         camera.onLink = { url in
-            onLink(url)
-            dismiss()
+            if model.homeServer.apply(link: url, announce: false) {
+                read = true
+            } else {
+                camera.rearm()
+            }
         }
         do {
             try camera.start()

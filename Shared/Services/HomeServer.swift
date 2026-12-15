@@ -96,6 +96,8 @@ final class HomeServer {
     private(set) var checking = false
     /// Shown once after a pairing link is opened.
     var pairNotice: String?
+    /// The result of the last pairing, for the scanner to show in place.
+    private(set) var pairResult: String?
     /// True when the last call that worked went over the home network.
     private(set) var viaHome = false
     /// False until a call has worked since pairing; until then the home address is tried first.
@@ -159,7 +161,7 @@ final class HomeServer {
 
     /// Opens a parkwait://pair link from the Windows app's code. Returns false if it isn't one.
     @discardableResult
-    func apply(link: URL) -> Bool {
+    func apply(link: URL, announce: Bool = true) -> Bool {
         guard link.scheme?.lowercased() == "parkwait", link.host?.lowercased() == "pair",
               let items = URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems else { return false }
         func v(_ n: String) -> String? { items.first { $0.name == n }?.value?.trimmingCharacters(in: .whitespaces) }
@@ -179,13 +181,18 @@ final class HomeServer {
         status = nil
         session = nil
         Pairing(address: address, lan: lanAddress, key: k, name: pairedAs).save()
+        pairResult = nil
         Task {
             await check()
+            let msg: String
             if let e = lastError {
-                pairNotice = "Paired, but the home server didn't answer yet. \(e)"
+                msg = "Paired, but the home server didn't answer yet. \(e)"
             } else {
-                pairNotice = "Connected to the home server" + (pairedAs.map { " as \($0)" } ?? "") + "."
+                msg = "Connected to the home server" + (pairedAs.map { " as \($0)" } ?? "") + "."
             }
+            pairResult = msg
+            // The scanner shows its own result; a root alert over the Settings sheet would close it.
+            if announce { pairNotice = msg }
         }
         return true
     }

@@ -3,6 +3,7 @@ import SwiftUI
 struct PlannerSettingsView: View {
     @Environment(PlannerModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @State private var scanning = false
 
     var body: some View {
         @Bindable var alerts = model.alerts
@@ -39,7 +40,7 @@ struct PlannerSettingsView: View {
                 } footer: {
                     Text("Everything is learned and kept on this device.")
                 }
-                HomeServerSection()
+                HomeServerSection(scanning: $scanning)
                 Section("Apple TV") {
                     if let name = model.tvSync.tvName {
                         LabeledContent("Found", value: name)
@@ -71,6 +72,8 @@ struct PlannerSettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            // On the form itself, not inside a section: a sheet on a row closes when the row changes.
+            .sheet(isPresented: $scanning) { PairScannerView() }
             #if os(iOS)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             #endif
@@ -122,7 +125,7 @@ struct ParkChooser: View {
 /// The ParkWait server on the home PC: scan the code its Windows app shows, or type the address and key.
 struct HomeServerSection: View {
     @Environment(PlannerModel.self) private var model
-    @State private var scanning = false
+    @Binding var scanning: Bool
     @State private var byHand = false
 
     var body: some View {
@@ -177,9 +180,6 @@ struct HomeServerSection: View {
             Text("Home server")
         } footer: {
             Text("Your PC, over HTTPS on its own port. It records all day and does the forecasting.")
-        }
-        .sheet(isPresented: $scanning) {
-            PairScannerView { url in server.apply(link: url) }
         }
         .task { if server.isSetUp && server.status == nil { await server.check() } }
     }
