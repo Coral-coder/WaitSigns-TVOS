@@ -50,7 +50,14 @@ final class PlannerModel {
     #if os(iOS)
     let location = LocationService()
     let steps = StepCounter()
+    let bands = BandCounter()
+    let watchLink = WatchLink()
     #endif
+    /// MagicBands heard by the paired phones, per park, from the home server.
+    private(set) var bandDensity: [String: ServerBands] = [:]
+    /// Why the newest band count didn't reach the home server, if it didn't.
+    private(set) var bandSendProblem: String?
+    private var appActive = false
 
     private(set) var parkVisits: [String: ClosedRange<Date>] = [:]
 
@@ -77,6 +84,31 @@ final class PlannerModel {
             if hopAlerts { alerts.askIfUndecided() }
         }
     }
+    /// Count the MagicBands near the phone by Bluetooth while ParkWait is open, and send the count to the
+    /// home server for the park you're in.
+    var countBands: Bool = UserDefaults.standard.object(forKey: "planner.countBands") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(countBands, forKey: "planner.countBands")
+            updateBandScan()
+        }
+    }
+    /// Lightning Lane return times on the ride list, ride pages and map. Off unless turned on.
+    var showReturnTimes: Bool = UserDefaults.standard.bool(forKey: "planner.showReturnTimes") {
+        didSet { UserDefaults.standard.set(showReturnTimes, forKey: "planner.showReturnTimes") }
+    }
+    /// The home server's next-hour picks at the top of Now.
+    var showPicks: Bool = UserDefaults.standard.object(forKey: "planner.showPicks") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showPicks, forKey: "planner.showPicks"); refreshSoon() }
+    }
+    /// Look of the app (Theme.swift palettes).
+    var themeId: String = Palette.current.id {
+        didSet { Palette.select(themeId) }
+    }
+    /// Bumped when the theme's photo changes, so the screens redraw with it.
+    var themeStamp = 0
+    var showSettings = false
+    var showWalkthrough = false
+    var showWhatsNew = false
     /// The park the phone is in, from GPS while ParkWait is open and the park fences otherwise.
     private(set) var insideParkId: String? = UserDefaults.standard.string(forKey: "planner.insidePark")
     private var insideConfirmed: Date? = UserDefaults.standard.object(forKey: "planner.insideAt") as? Date
@@ -106,6 +138,7 @@ final class PlannerModel {
         }
         location.onFence = { [weak self] in self?.fenceChanged() }
         location.wantsAlways = followLocation
+        bands.onCount = { [weak self] n in self?.bandsCounted(n) }
         #endif
         alerts.onOpenHop = { [weak self] in self?.openParkHop() }
     }
@@ -129,6 +162,7 @@ final class PlannerModel {
         #if os(iOS)
         if followLocation, location.status != .denied, location.status != .restricted { location.begin() }
         #endif
+        setActive(true)
         if hopAlerts || alerts.rainAlerts {
             Task { await alerts.readPermission(); alerts.askIfUndecided() }
         }
@@ -136,6 +170,8 @@ final class PlannerModel {
 
     private func afterRefresh(_ boards: [ParkBoard]) {
         history.record(boards)
+        if appActive { refreshBandDensity(); refreshSoon() }
+        sendToWatch()
         refreshPredictions()
         updateFences()
         updateInside()
@@ -441,6 +477,131 @@ final class PlannerModel {
         arrivalTask = .invalid
     }
     #endif
+
+    // MARK: - MagicBands nearby
+
+    /// ParkWait came on screen or left it: the band count runs only on screen (iOS gives no
+    /// manufacturer-data broadcasts to a background scan).
+    func setActive(_ active: Bool) {
+        appActive = active
+        updateBandScan()
+        if active { refreshBandDensity(); refreshSoon() }
+    }
+
+    // MARK: - Next hour (the home server's ride model)
+
+    /// Per park: the ride model's answer, newest first read.
+    private(set) var soon: [String: ServerSoon] = [:]
+    private(set) var soonError: String?
+    private var soonFetched: [String: Date] = [:]
+
+    func refreshSoon(force: Bool = false) {
+        guard showPicks, homeServer.isSetUp, let id = currentBoard?.id else { return }
+        if !force, let t = soonFetched[id], Date().timeIntervalSince(t) < 60 { return }
+        soonFetched[id] = Date()
+        Task { await loadSoon(id) }
+    }
+
+    private func loadSoon(_ park: String) async {
+        do {
+            let s = try await homeServer.soon(park: park)
+            soon[park] = s
+            soonError = nil
+            sendToWatch()
+        } catch {
+            soonError = ServerError.describe(error)
+        }
+    }
+
+    /// Minutes to walk there, or 0 without a location.
+    func walkOrZero(_ rideId: String) -> Double { walkMinutes(to: rideId) ?? 0 }
+
+    /// What the next hour holds for the rides in a park, ready for the screen and the Watch: rides far
+    /// shorter than usual when you'd get there, rides about to drop (come back in N), rides far longer than
+    /// usual, rides that often stop around now.
+    func picks(_ park: String) -> [RidePick] {
+        guard let s = soon[park] else { return [] }
+        var out: [RidePick] = []
+        for r in s.rides {
+            let name = r.name ?? r.id
+            let walk = walkMinutes(to: r.id)
+            let at = walk ?? 0
+            let arrive = r.wait(inMinutes: at)
+            let usualThen = r.usual(inMinutes: at)
+            var kind: RidePick.Kind?
+            var comeBack: Int?
+            var then = arrive
+            if r.drop, Double(r.bestIn) > at + 5 {
+                kind = .dropsSoon
+                comeBack = max(0, Int((Double(r.bestIn) - at).rounded()))
+                then = r.bestMinutes
+            } else if let u = usualThen, u - arrive >= max(10, 0.3 * u) {
+                kind = .shortNow
+            } else if r.abnormal == true, let u = r.usual, r.minutes > u {
+                kind = .longNow
+            }
+            if kind == nil, r.stopLikely == true { kind = .mayStop }
+            guard let kind else { continue }
+            out.append(RidePick(id: r.id, name: name, kind: kind, now: r.minutes, arrive: arrive, then: then,
+                                usual: usualThen ?? r.usual, walk: walk, comeBackIn: comeBack,
+                                stopLikely: r.stopLikely == true))
+        }
+        // Instead of a long one: the best short pick.
+        let best = out.filter { $0.kind == .shortNow }.min { $0.arrive - ($0.usual ?? $0.arrive) < $1.arrive - ($1.usual ?? $1.arrive) }
+        for i in out.indices where out[i].kind == .longNow || out[i].kind == .dropsSoon {
+            if let best, best.id != out[i].id { out[i].instead = best.name }
+        }
+        return out.sorted { $0.kind.order != $1.kind.order ? $0.kind.order < $1.kind.order : $0.saving > $1.saving }
+    }
+
+    private func watchPicks(_ park: String) -> WatchPayload {
+        let b = parks.boards.first { $0.id == park }
+        return WatchPayload(park: b?.name ?? "", at: Date().timeIntervalSince1970,
+                            picks: Array(picks(park).prefix(12)).map(\.watch),
+                            waits: (b?.rides ?? []).filter { $0.status == .operating && $0.wait != nil }
+                                .sorted { ($0.wait ?? 0) < ($1.wait ?? 0) }.prefix(25)
+                                .map { WatchPayload.Wait(name: $0.name, minutes: $0.wait ?? 0, favorite: isFavorite($0.id)) })
+    }
+
+    /// Sends the newest picks and waits to the Watch (also after live waits change).
+    func sendToWatch() {
+        #if os(iOS)
+        guard let id = currentBoard?.id else { return }
+        watchLink.send(picks: watchPicks(id))
+        #endif
+    }
+
+    private func updateBandScan() {
+        #if os(iOS)
+        if countBands && appActive { bands.start() } else { bands.stop() }
+        #endif
+    }
+
+    private func bandsCounted(_ n: Int) {
+        guard let park = inParkForAlerts else { return }
+        guard homeServer.isSetUp else {
+            bandSendProblem = "Pair the home server to keep these counts."
+            return
+        }
+        Task {
+            do {
+                try await homeServer.sendBands(park: park, bands: n, windowSeconds: 60)
+                bandSendProblem = nil
+                await loadBandDensity(park)
+            } catch {
+                bandSendProblem = ServerError.describe(error)
+            }
+        }
+    }
+
+    func refreshBandDensity() {
+        guard homeServer.isSetUp, let id = currentBoard?.id else { return }
+        Task { await loadBandDensity(id) }
+    }
+
+    private func loadBandDensity(_ park: String) async {
+        if let d = try? await homeServer.bands(park: park) { bandDensity[park] = d }
+    }
 
     // MARK: - Park hop
 

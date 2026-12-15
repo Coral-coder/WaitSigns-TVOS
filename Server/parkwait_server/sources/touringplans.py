@@ -4,7 +4,8 @@ Each file is downloaded once; a file that can't be read is logged by name and sk
 """
 import csv
 import io
-from datetime import datetime
+import re
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from ..util import SESSION, name_match, now
@@ -231,3 +232,116 @@ def import_park_hours(db, base, force=False):
         db.execute("INSERT OR REPLACE INTO imports VALUES(?,?,?,?)", (name, now(), 0, f"failed: {e}"))
         db.note("import", f"{name}: {e}")
         return f"failed: {e}"
+
+
+# metadata.csv show columns: <park><kind><n>, e.g. MKPRDDT1 (day parade), MKFIRET1 (fireworks), HSSHWNT1
+# (nighttime show). Lengths are typical run times, used to place when the crowd lets out.
+SHOW_COLS = re.compile(r"^(MK|EP|HS|AK)(PRDD|PRDN|FIRE|SHWN|SHWD)\w*?(\d)$", re.I)
+SHOW_KIND = {"PRDD": ("parade", 15), "PRDN": ("parade", 20), "FIRE": ("fireworks", 18),
+             "SHWN": ("night show", 30), "SHWD": ("show", 25)}
+PARK_CODES = {"MK": "Magic Kingdom", "EP": "EPCOT", "HS": "Hollywood Studios", "AK": "Animal Kingdom"}
+
+
+def import_show_times(db, base, force=False):
+    """Past parade, fireworks and nighttime show times from metadata.csv, into shows (source touringplans)."""
+    name = "metadata.csv:shows"
+    done = db.one("SELECT status FROM imports WHERE name=?", (name,))
+    if done and done["status"] == "ok" and not force:
+        return "already imported"
+    try:
+        reader = csv.DictReader(io.StringIO(_download(base + "metadata.csv")))
+        cols = [(c, m.group(1).upper(), m.group(2).upper()) for c in (reader.fieldnames or [])
+                if (m := SHOW_COLS.match(c))]
+        parks = {code: _park(db, pname) for code, pname in PARK_CODES.items()}
+        rows = []
+        for row in reader:
+            raw = (row.get("date") or row.get("DATE") or "").strip()
+            d = None
+            for fmt in ("%m/%d/%Y", "%Y-%m-%d"):
+                try:
+                    d = datetime.strptime(raw, fmt).date()
+                    break
+                except ValueError:
+                    pass
+            if not d:
+                continue
+            for col, code, kind in cols:
+                pid = parks.get(code)
+                v = (row.get(col) or "").strip()
+                if not pid or not v or v in ("0", "NA"):
+                    continue
+                t = None
+                for fmt in ("%H:%M:%S", "%H:%M", "%I:%M %p", "%I:%M:%S %p"):
+                    try:
+                        t = datetime.strptime(v, fmt).time()
+                        break
+                    except ValueError:
+                        pass
+                if t is None:
+                    continue
+                start = datetime.combine(d, t, ORLANDO)
+                if t.hour < 5:
+                    start = start + timedelta(days=1)
+                k, length = SHOW_KIND[kind]
+                st = int(start.timestamp())
+                rows.append((f"tp:{col}", pid, st, st + length * 60, k, col, "touringplans"))
+        db.executemany("INSERT OR REPLACE INTO shows VALUES(?,?,?,?,?,?,?)", rows)
+        db.execute("INSERT OR REPLACE INTO imports VALUES(?,?,?,?)", (name, now(), len(rows), "ok"))
+        return f"{len(rows)} show times from {len(cols)} columns"
+    except Exception as e:  # noqa: BLE001 - logged and reported
+        db.execute("INSERT OR REPLACE INTO imports VALUES(?,?,?,?)", (name, now(), 0, f"failed: {e}"))
+        db.note("import", f"{name}: {e}")
+        return f"failed: {e}"
+
+
+def import_closures(db, base, files, force=False):
+    """When each ride was down (posted -999) inside its readings, into ride_closures (source touringplans)."""
+    results = {}
+    for fname in files:
+        if fname not in RIDES:
+            continue
+        name = fname + ":closures"
+        done = db.one("SELECT status FROM imports WHERE name=?", (name,))
+        if done and done["status"] == "ok" and not force:
+            continue
+        ride, park_name = RIDES[fname]
+        park_id = _park(db, park_name)
+        if not park_id:
+            results[fname] = "no matching park yet"
+            continue
+        try:
+            reader = csv.DictReader(io.StringIO(_download(base + fname)))
+            header = reader.fieldnames or []
+            tcol, pcol = _pick(header, TIME_COLS), _pick(header, POSTED_COLS)
+            if not tcol or not pcol:
+                raise ValueError("no posted-wait column")
+            eid = _entity(db, park_id, ride, fname)
+            pts = []
+            for row in reader:
+                v = row.get(pcol)
+                if v in (None, ""):
+                    continue
+                try:
+                    x = float(v)
+                    dt = datetime.strptime(row[tcol][:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=ORLANDO)
+                except (ValueError, KeyError, TypeError):
+                    continue
+                pts.append((int(dt.timestamp()), x <= -900))
+            pts.sort()
+            rows, start = [], None
+            for i, (ts, down) in enumerate(pts):
+                if down and start is None:
+                    start = ts
+                elif not down and start is not None:
+                    # Same park day only: a gap over 6 hours means the ride closed for the night.
+                    if ts - start < 6 * 3600:
+                        rows.append((eid, park_id, start, ts, "touringplans"))
+                    start = None
+            db.executemany("INSERT OR REPLACE INTO ride_closures VALUES(?,?,?,?,?)", rows)
+            db.execute("INSERT OR REPLACE INTO imports VALUES(?,?,?,?)", (name, now(), len(rows), "ok"))
+            results[fname] = f"{len(rows)} closures"
+        except Exception as e:  # noqa: BLE001 - logged and reported
+            db.execute("INSERT OR REPLACE INTO imports VALUES(?,?,?,?)", (name, now(), 0, f"failed: {e}"))
+            db.note("import", f"{name}: {e}")
+            results[fname] = f"failed: {e}"
+    return results

@@ -6,7 +6,7 @@ import traceback
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from . import analysis, model, model_gbm
+from . import analysis, model, model_gbm, soon
 from .upnp import PortMapper
 from .sources import themeparks, queuetimes, weather, touringplans
 from .util import now
@@ -18,6 +18,7 @@ class Recorder:
         self.stop = threading.Event()
         self.last = {}
         self.trained = None
+        self.soon = None  # the next-hour ride model (soon.py)
         self.training = threading.Lock()
         self.status = {}
         self.mapper = PortMapper(cfg.port) if cfg.upnp else None
@@ -30,6 +31,8 @@ class Recorder:
             if isinstance(out, dict) and "kind" in out:  # a trained model: show only its summary
                 shown = {"kind": out["kind"], "missed_by_minutes": out.get("mae"),
                          "device": out.get("device_name") or out.get("device")}
+                if out.get("report"):
+                    shown["report"] = out["report"]
                 if not isinstance(shown["device"], str):
                     shown["device"] = str(shown["device"])
             self.status[name] = {"ok": True, "ts": now(), "result": shown}
@@ -61,6 +64,9 @@ class Recorder:
         self._run("touringplans_rides", touringplans.import_rides, self.db, self.cfg.touringplans_base,
                   self.cfg.touringplans_files)
         self._run("touringplans_hours", touringplans.import_park_hours, self.db, self.cfg.touringplans_base)
+        self._run("touringplans_shows", touringplans.import_show_times, self.db, self.cfg.touringplans_base)
+        self._run("touringplans_closures", touringplans.import_closures, self.db, self.cfg.touringplans_base,
+                  self.cfg.touringplans_files)
         first = self.db.one("SELECT MIN(ts) AS t FROM readings")
         start = date.fromtimestamp(first["t"]) if first and first["t"] else date.today()
         self._run("weather_backfill", weather.backfill, self.db, start, date.today())
@@ -146,6 +152,9 @@ class Recorder:
             self._run("forecast", fc, self.db, self.trained, self.cfg.forecast_days)
             if (self.trained or {}).get("kind") == "lightgbm":
                 self._run("same_day", model_gbm.same_day, self.db, self.trained)
+            got = self._run("train_soon", soon.train, self.db)
+            if got and got.get("ok"):
+                self.soon = got
         finally:
             self.training.release()
         self.summarize()

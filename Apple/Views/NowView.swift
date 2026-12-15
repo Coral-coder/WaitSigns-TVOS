@@ -6,7 +6,6 @@ struct NowView: View {
     @State private var showClosed = false
     @State private var search = ""
     @State private var filter: RideFilter = .all
-    @State private var showSettings = false
 
     enum RideFilter: String, CaseIterable, Identifiable {
         case all, favorites, short, returnTime, singleRider
@@ -51,6 +50,7 @@ struct NowView: View {
                             .listRowInsets(EdgeInsets())
                             .listRowBackground(Color.clear)
                     }
+                    picksSection(b)
                     Section {
                         chips
                             .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
@@ -113,6 +113,9 @@ struct NowView: View {
                     ProgressView("Getting live waits")
                 }
             }
+            .themedList()
+            .task(id: model.currentBoard?.id) { model.refreshSoon(force: true) }
+            .onChange(of: model.showReturnTimes) { _, on in if !on, filter == .returnTime { filter = .all } }
             .searchable(text: $search, prompt: "Rides, shows, dining")
             .navigationTitle(model.currentBoard?.name ?? "ParkWait")
             .navigationDestination(for: String.self) { id in
@@ -126,14 +129,11 @@ struct NowView: View {
                     #if os(macOS)
                     SettingsLink { Label("Settings", systemImage: "gearshape") }
                     #else
-                    Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
+                    Button { model.showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
                     #endif
                 }
             }
             .refreshable { model.parks.refreshNow() }
-            #if os(iOS)
-            .sheet(isPresented: $showSettings) { PlannerSettingsView() }
-            #endif
         }
         #if os(iOS)
         .onAppear { if model.location.status != .notDetermined { model.location.begin() } }
@@ -161,7 +161,7 @@ struct NowView: View {
     private var chips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(RideFilter.allCases) { f in
+                ForEach(RideFilter.allCases.filter { $0 != .returnTime || model.showReturnTimes }) { f in
                     Button {
                         withAnimation(.snappy) { filter = f }
                     } label: {
@@ -244,7 +244,7 @@ struct NowView: View {
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                if r.ride.returnLane != nil || r.ride.paidLane != nil {
+                if model.showReturnTimes, r.ride.returnLane != nil || r.ride.paidLane != nil {
                     HStack(spacing: 10) {
                         if let lane = r.ride.returnLane { ReturnChip(title: "Return", window: lane, tz: b.timeZone) }
                         if let lane = r.ride.paidLane { ReturnChip(title: "Paid", window: lane, tz: b.timeZone) }
@@ -253,6 +253,75 @@ struct NowView: View {
             }
             Spacer()
             WaitBadge(ride: r.ride)
+        }
+    }
+
+    // MARK: - Next hour
+
+    @ViewBuilder
+    private func picksSection(_ b: ParkBoard) -> some View {
+        if model.showPicks, model.homeServer.isSetUp, filter == .all, search.isEmpty {
+            let picks = model.picks(b.id)
+            Section {
+                if let s = model.soon[b.id] {
+                    if !s.ready {
+                        Text("Your home server is still training the ride model on the history. Picks show here once it's done.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    } else if picks.isEmpty {
+                        Text("No ride is far off its usual in the next hour.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    ForEach(Array(picks.prefix(8))) { p in
+                        NavigationLink(value: p.id) { pickRow(p) }
+                    }
+                    if !s.closures.isEmpty {
+                        ForEach(s.closures, id: \.key) { c in
+                            Label {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("\(c.show ?? "Show"): \(c.what)").font(.subheadline)
+                                    Text("Until \(Fmt.time(Date(timeIntervalSince1970: c.to), tz: b.timeZone)). Approximate area, from \(c.source).")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            } icon: {
+                                Image(systemName: "nosign").foregroundStyle(Theme.rose)
+                            }
+                        }
+                    }
+                } else if let e = model.soonError {
+                    Text(e).font(.subheadline).foregroundStyle(.secondary)
+                } else {
+                    ProgressView("Asking your home server")
+                }
+            } header: {
+                Label("Next hour", systemImage: "sparkles")
+            } footer: {
+                if let m = model.soon[b.id]?.measured, let a = m.miss30, let same = m.miss30StaysSame {
+                    Text("Predicted. Tested on days it never trained on, 30 minutes ahead it was off by about \(Int(a.rounded())) min, against \(Int(same.rounded())) min for assuming the wait stays the same.\(model.walkMinutes(to: picks.first?.id ?? "") == nil ? " Turn on location to count your walk." : "")")
+                }
+            }
+        }
+    }
+
+    private func pickRow(_ p: RidePick) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: p.kind.symbol)
+                .font(.title3)
+                .foregroundStyle(p.kind == .shortNow ? Theme.teal : p.kind == .dropsSoon ? Theme.gold : Theme.rose)
+                .frame(width: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(p.name).font(.body.weight(.semibold))
+                Text(p.title).font(.caption.weight(.semibold))
+                    .foregroundStyle(p.kind == .shortNow ? Theme.teal : p.kind == .dropsSoon ? Theme.gold : Theme.rose)
+                Text(p.detail).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            let m = Int(((p.kind == .dropsSoon ? p.then : p.arrive) / 5).rounded()) * 5
+            VStack(spacing: 0) {
+                Text("\(m)").font(.title2.weight(.heavy).monospacedDigit())
+                Text("min").font(.caption2.weight(.semibold))
+            }
+            .foregroundStyle(Theme.waitColor(m))
+            .frame(minWidth: 56)
         }
     }
 
@@ -396,6 +465,7 @@ struct HeroCard: View {
                     }
                 }
             }
+            bandsRow(b)
             HStack {
                 if let o = model.weather.outlook[b.id], let start = o.rainStarts {
                     Label(start.timeIntervalSinceNow < 300 ? "Rain now" : "Rain from \(Fmt.time(start, tz: b.timeZone))",
@@ -429,6 +499,35 @@ struct HeroCard: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(value).font(.system(size: 30, weight: .heavy, design: .rounded).monospacedDigit()).foregroundStyle(color)
             Text(label).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    /// MagicBands: what this phone hears now, and the last 15 minutes from every paired phone in this park.
+    @ViewBuilder
+    private func bandsRow(_ b: ParkBoard) -> some View {
+        let d = model.bandDensity[b.id]
+        #if os(iOS)
+        let here = model.countBands && model.inParkForAlerts == b.id ? model.bands.count : nil
+        #else
+        let here: Int? = nil
+        #endif
+        if here != nil || d?.now != nil {
+            HStack(spacing: 6) {
+                Image(systemName: "wave.3.right").foregroundStyle(Theme.gold)
+                if let here {
+                    Text("\(here) MagicBand\(here == 1 ? "" : "s") near you")
+                        .font(.footnote.weight(.semibold))
+                }
+                if let n = d?.now {
+                    Text(here == nil ? "\(Int(n.bands.rounded())) MagicBands heard, last 15 min" : "· \(Int(n.bands.rounded())) avg last 15 min")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                if let n = d?.now, let u = d?.usual {
+                    Text(n.bands > u.bands * 1.2 ? "· more than usual" : n.bands < u.bands * 0.8 ? "· fewer than usual" : "· about usual")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
         }
     }
 

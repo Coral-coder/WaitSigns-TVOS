@@ -50,6 +50,109 @@ struct ServerHeatmap: Decodable {
     }
     let source: String
     let points: [Point]
+    /// Areas a show closes while it runs (only where a source says so), from the server.
+    let closures: [ServerSoon.Closure]?
+    let context: Context?
+
+    struct Context: Decodable {
+        let down: [ServerSoon.Down]
+        let shows: [ServerSoon.Show]
+    }
+}
+
+/// The next hour, ride by ride, from the home server's ride model (server/soon.py).
+struct ServerSoon: Decodable {
+    struct Ahead: Decodable {
+        let inMinutes: Int
+        let minutes: Double
+        let usual: Double?
+        enum CodingKeys: String, CodingKey { case inMinutes = "in", minutes, usual }
+    }
+    struct Ride: Decodable, Identifiable {
+        let id: String
+        let name: String?
+        let lat: Double?
+        let lon: Double?
+        let land: String?
+        let minutes: Double
+        let usual: Double?
+        let offUsual: Double?
+        /// Far off its usual right now (either way).
+        let abnormal: Bool?
+        let ahead: [Ahead]
+        /// Minutes from now when the line is predicted shortest in the next hour (0 when no drop is expected).
+        let bestIn: Int
+        let bestMinutes: Double
+        let drop: Bool
+        let stopRisk: Double?
+        let stopLikely: Bool?
+        let asOf: Double
+
+        /// Predicted wait `m` minutes from now, read between the model's steps.
+        func wait(inMinutes m: Double) -> Double {
+            var pts: [(Double, Double)] = [(0, minutes)]
+            pts += ahead.map { (Double($0.inMinutes), $0.minutes) }
+            guard m > 0 else { return minutes }
+            for (a, b) in zip(pts, pts.dropFirst()) where m <= b.0 {
+                let f = (m - a.0) / max(1, b.0 - a.0)
+                return a.1 + (b.1 - a.1) * f
+            }
+            return pts.last?.1 ?? minutes
+        }
+
+        /// Usual wait `m` minutes from now, from the nearest step.
+        func usual(inMinutes m: Double) -> Double? {
+            guard m > 5 else { return usual }
+            return ahead.min { abs(Double($0.inMinutes) - m) < abs(Double($1.inMinutes) - m) }?.usual ?? usual
+        }
+    }
+    struct Measured: Decodable {
+        let miss10: Double?
+        let miss10StaysSame: Double?
+        let miss30: Double?
+        let miss30StaysSame: Double?
+        let miss60: Double?
+        let miss60StaysSame: Double?
+        let stopAuc: Double?
+        let stopFlagRight: Double?
+        let stopFlagCaught: Double?
+        let testFrom: String?
+    }
+    struct Down: Decodable {
+        let id: String
+        let name: String?
+        let lat: Double?
+        let lon: Double?
+    }
+    struct Show: Decodable {
+        let id: String
+        let name: String?
+        let kind: String?
+        let startTs: Double
+        let endTs: Double
+        let lat: Double?
+        let lon: Double?
+        var key: String { "\(id)@\(Int(startTs))" }
+    }
+    struct Closure: Decodable {
+        let show: String?
+        let lat: Double
+        let lon: Double
+        let radiusM: Double
+        let from: Double
+        let to: Double
+        let what: String
+        let source: String
+        var key: String { "\(show ?? "")@\(Int(from))" }
+    }
+    let parkId: String
+    let rides: [Ride]
+    /// False until the server has trained the ride model.
+    let ready: Bool
+    let measured: Measured?
+    let down: [Down]
+    let shows: [Show]
+    let closures: [Closure]
 }
 
 struct ServerFlow: Decodable {
@@ -370,18 +473,51 @@ final class HomeServer {
         try await get(ServerPredictions.self, "v1/parks/\(park)/predictions", query: [.init(name: "days", value: String(days))])
     }
     func days() async throws -> [ServerDay] { try await get(ServerDays.self, "v1/days", query: [.init(name: "n", value: "14")]).days }
-    func heatmap(park: String) async throws -> ServerHeatmap { try await get(ServerHeatmap.self, "v1/parks/\(park)/heatmap") }
+    /// Crowd heat now, or predicted `ahead` minutes from now by the ride model.
+    func heatmap(park: String, ahead: Int? = nil) async throws -> ServerHeatmap {
+        try await get(ServerHeatmap.self, "v1/parks/\(park)/heatmap",
+                      query: ahead.map { [URLQueryItem(name: "ahead", value: String($0))] } ?? [])
+    }
+    /// The next hour, ride by ride: drops, far off usual, best time to be in line, stop risk.
+    func soon(park: String) async throws -> ServerSoon { try await get(ServerSoon.self, "v1/parks/\(park)/soon") }
     func flow(park: String, date: String) async throws -> ServerFlow {
         try await get(ServerFlow.self, "v1/parks/\(park)/flow", query: [.init(name: "date", value: date)])
     }
     func best(park: String, date: String) async throws -> ServerBest {
         try await get(ServerBest.self, "v1/parks/\(park)/best", query: [.init(name: "date", value: date)])
     }
+    /// One count of the MagicBands this phone heard near it, for the park it's in.
+    func sendBands(park: String, bands: Int, windowSeconds: Int) async throws {
+        let body: [String: Any] = ["bands": bands, "window_s": windowSeconds, "ts": Int(Date().timeIntervalSince1970)]
+        _ = try await request("v1/parks/\(park)/bands", body: body)
+    }
+    /// Today's MagicBand counts for a park from every paired phone, in 15-minute slots.
+    func bands(park: String) async throws -> ServerBands { try await get(ServerBands.self, "v1/parks/\(park)/bands") }
     func plan(park: String, date: String, rides: [String]?) async throws -> ServerPlan {
         var body: [String: Any] = ["date": date]
         if let rides { body["rides"] = rides }
         return try Self.decoder.decode(ServerPlan.self, from: try await request("v1/parks/\(park)/plan", body: body))
     }
+}
+
+/// MagicBands heard by the paired phones in one park (crowd density).
+struct ServerBands: Decodable {
+    struct Count: Decodable {
+        let bands: Double
+        let counts: Int
+    }
+    struct Point: Decodable {
+        let ts: Double
+        let bands: Double
+        let counts: Int
+    }
+    let parkId: String
+    /// The average count over the last 15 minutes, nil without counts then.
+    let now: Count?
+    /// The usual for this quarter-hour on earlier days, nil until there are some.
+    let usual: Count?
+    let today: [Point]
+    let stored: Int
 }
 
 enum ServerError: Error {

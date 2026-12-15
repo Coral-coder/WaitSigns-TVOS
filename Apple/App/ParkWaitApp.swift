@@ -50,9 +50,11 @@ struct ParkWaitApp: App {
                 .onChange(of: phase) { _, new in
                     switch new {
                     case .active:
+                        model.setActive(true)
                         model.parks.refreshNow()
                         Task { await model.alerts.readPermission() }
                     case .background:
+                        model.setActive(false)
                         model.history.flush()
                         Self.scheduleRefresh()
                     default: break

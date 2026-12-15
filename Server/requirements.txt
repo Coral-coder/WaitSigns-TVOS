@@ -8,3 +8,4 @@ cryptography>=42
 lightgbm>=4.3
 segno>=1.6
 sv-ttk>=2.6
+pandas>=2.1
