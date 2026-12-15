@@ -1,0 +1,74 @@
+# Runs the iPhone/iPad app in the iPad mini Simulator on the Sign tab with live data and saves
+# screenshots to the ci-shots branch, so a screen can be seen without a device.
+name: Screen check
+
+on:
+  push:
+    branches: ['**/sign-fix']
+    paths-ignore: ['Server/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  shots:
+    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select the newest Xcode
+        run: |
+          best=$(ls -d /Applications/Xcode*.app | grep -iv beta | sort -V | tail -1)
+          sudo xcode-select -s "$best/Contents/Developer"
+          xcodebuild -version
+      - name: Generate the project
+        run: |
+          brew install --quiet xcodegen
+          xcodegen generate
+      - name: Pick an iPad mini simulator
+        id: sim
+        run: |
+          xcrun simctl list devices available
+          udid=$(xcrun simctl list devices available | grep -E "iPad mini" | head -1 | grep -oE '[0-9A-F-]{36}')
+          if [ -z "$udid" ]; then
+            udid=$(xcrun simctl list devices available | grep -E "iPad" | head -1 | grep -oE '[0-9A-F-]{36}')
+          fi
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          xcrun simctl list devices available | grep "$udid"
+      - name: Build for the simulator
+        run: |
+          xcodebuild -project ParkWait.xcodeproj -scheme ParkWait-iOS -configuration Debug \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath dd \
+            CODE_SIGNING_ALLOWED=NO ENABLE_PREVIEWS=NO build > build.log 2>&1 || { tail -60 build.log; exit 1; }
+      - name: Run and take screenshots
+        run: |
+          udid=${{ steps.sim.outputs.udid }}
+          app=$(find dd/Build/Products -maxdepth 2 -name "ParkWait.app" -path "*iphonesimulator*" | head -1)
+          build=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$app/Info.plist")
+          xcrun simctl boot "$udid" || true
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl install "$udid" "$app"
+          xcrun simctl privacy "$udid" grant location com.lightwave.wait || true
+          xcrun simctl privacy "$udid" grant location-always com.lightwave.wait || true
+          mkdir -p shots
+          xcrun simctl launch --console-pty "$udid" com.lightwave.wait -startTab 4 \
+            -planner.walkthroughDone YES -planner.lastSeenBuild "$build" > shots/console.txt 2>&1 &
+          sleep 20
+          for i in $(seq -w 1 20); do
+            xcrun simctl io "$udid" screenshot "shots/sign-$i.png" || true
+            sleep 5
+          done
+          xcrun simctl spawn "$udid" log show --last 3m --predicate 'process == "ParkWait"' --style compact > shots/log.txt 2>&1 || true
+          ls ~/Library/Logs/DiagnosticReports/ 2>/dev/null | grep -i parkwait > shots/crashes.txt || true
+          for f in ~/Library/Logs/DiagnosticReports/ParkWait*; do [ -f "$f" ] && cp "$f" shots/; done
+          ls -la shots
+      - name: Save to the ci-shots branch
+        run: |
+          cd shots
+          git init -q -b ci-shots
+          git config user.name "ci"
+          git config user.email "ci@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Screens from ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-shots
