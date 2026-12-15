@@ -3,6 +3,8 @@ import SwiftUI
 /// Rides in the chosen park, ordered by a mix of line length and walk, with the park's day around them.
 struct NowView: View {
     @Environment(PlannerModel.self) private var model
+    @Environment(\.openURL) private var openURL
+    @State private var booking: DiningWait?
     @State private var showClosed = false
     @State private var search = ""
     @State private var filter: RideFilter = .all
@@ -400,12 +402,20 @@ struct NowView: View {
                                 .foregroundStyle(Theme.waitColor(w))
                         }
                     }
+                    .contentShape(Rectangle())
+                    .onTapGesture { booking = d }
                     .swipeActions(edge: .leading) { favoriteButton(d.id) }
                 }
             } header: {
                 Text("Dining walk-up waits")
             } footer: {
-                Text("As the park lists it, for the smallest party size it posts.")
+                Text("As the park lists it, for the smallest party size it posts. Tap a place to join its walk-up list or book.")
+            }
+            .confirmationDialog(booking?.name ?? "", isPresented: Binding(get: { booking != nil }, set: { if !$0 { booking = nil } }), titleVisibility: .visible) {
+                Button("Join the walk-up list") { openURL(DisneyBooking.walkUp) }
+                Button("Make a reservation") { openURL(DisneyBooking.reserve) }
+            } message: {
+                Text("Opens Disney World's page. Walk-up lists are joined in the My Disney Experience app.")
             }
         }
     }

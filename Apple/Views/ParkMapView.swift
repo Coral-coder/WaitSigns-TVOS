@@ -4,6 +4,7 @@ import SwiftUI
 /// The chosen park on Apple Maps, with every ride's live wait on its pin.
 struct ParkMapView: View {
     @Environment(PlannerModel.self) private var model
+    @Environment(\.openURL) private var openURL
     @State private var position: MapCameraPosition = .automatic
     @State private var selection: String?
     @State private var layers: Set<MapLayer> = Set(MapLayer.allCases)
@@ -306,6 +307,13 @@ struct ParkMapView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 Spacer()
+                if p.layer == .dining {
+                    Menu {
+                        Button("Join the walk-up list") { openURL(DisneyBooking.walkUp) }
+                        Button("Make a reservation") { openURL(DisneyBooking.reserve) }
+                    } label: { Label("Book", systemImage: "fork.knife") }
+                        .buttonStyle(.bordered)
+                }
                 if p.ride != nil {
                     NavigationLink(value: p.id) { Label("Details", systemImage: "chart.xyaxis.line") }
                         .buttonStyle(.bordered)
