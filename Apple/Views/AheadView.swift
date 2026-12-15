@@ -1,7 +1,7 @@
 import Charts
 import SwiftUI
 
-/// Expected crowd levels for the next week, from what the model learned about each weekday.
+/// Expected crowd levels for the next week, from the home server's forecast.
 struct AheadView: View {
     @Environment(PlannerModel.self) private var model
     @State private var picked: String?
@@ -51,7 +51,7 @@ struct AheadView: View {
                 }
                 if any {
                     Section {
-                        Text("Based on the average wait across each park's rides on the same weekday, learned on this device. Holidays and events it hasn't seen yet won't show.")
+                        Text("From your home server's model: the average expected wait across the rides it knows at each park. Estimates.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }

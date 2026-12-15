@@ -63,6 +63,36 @@ struct ServerBest: Decodable {
     let rides: [Ride]
 }
 
+/// ParkWait's predictions for one park, from the model trained on the server.
+struct ServerPredictions: Decodable {
+    struct Point: Decodable { let ts: Double; let minutes: Double }
+    struct Ride: Decodable { let id: String; let name: String; let points: [Point] }
+    struct Day: Decodable {
+        let date: String
+        let park: [Point]
+        let rideCount: Int
+        let rides: [Ride]?
+    }
+    struct Model: Decodable {
+        let ts: Double
+        let device: String?
+        let rows: Int?
+        /// Average miss in minutes on the newest 14 days of history, which training never saw.
+        let miss: Double?
+        /// How much of today's gap from the forecast carries over, by minutes ahead ("15", "60", ...).
+        /// Empty from servers that move today's forecast from the live waits themselves.
+        let sameDay: [String: Double]?
+        /// Average miss by how many days ahead the forecast was made ("1" = today's, made the night before).
+        let missByDays: [String: Double]?
+        /// Today's forecast moved from the ride's newest wait: average miss by minutes ahead ("15", "60", ...).
+        let sameDayMiss: [String: SameDayMiss]?
+    }
+    struct SameDayMiss: Decodable { let miss: Double; let unchanged: Double?; let pairs: Int? }
+    let parkId: String
+    let model: Model?
+    let days: [Day]
+}
+
 struct ServerPlan: Decodable {
     struct Step: Decodable, Identifiable { let id: String; let name: String; let at: Double; let expectedWait: Double }
     let steps: [Step]
@@ -336,6 +366,9 @@ final class HomeServer {
         }
     }
 
+    func predictions(park: String, days: Int) async throws -> ServerPredictions {
+        try await get(ServerPredictions.self, "v1/parks/\(park)/predictions", query: [.init(name: "days", value: String(days))])
+    }
     func days() async throws -> [ServerDay] { try await get(ServerDays.self, "v1/days", query: [.init(name: "n", value: "14")]).days }
     func heatmap(park: String) async throws -> ServerHeatmap { try await get(ServerHeatmap.self, "v1/parks/\(park)/heatmap") }
     func flow(park: String, date: String) async throws -> ServerFlow {

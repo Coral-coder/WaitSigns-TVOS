@@ -26,6 +26,8 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
         }
     }
     private(set) var permission: UNAuthorizationStatus = .notDetermined
+    /// Called when a park hop notification is tapped.
+    var onOpenHop: (() -> Void)?
 
     private var lastStatus: [String: RideStatus] = [:]
     private var lastWait: [String: Int] = [:]
@@ -62,7 +64,9 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
         if let data = try? JSONEncoder().encode(watches) { UserDefaults.standard.set(data, forKey: "alerts.watches") }
     }
 
-    func check(boards: [ParkBoard], weather: [String: WeatherService.RainOutlook], parkNames: [String: String]) {
+    /// inPark: the park the phone is in now, if known. Rain alerts go out only for that park.
+    func check(boards: [ParkBoard], weather: [String: WeatherService.RainOutlook], parkNames: [String: String],
+               inPark: String?) {
         let rides = Dictionary(boards.flatMap { $0.rides + $0.greetings }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for w in watches {
             guard let r = rides[w.rideId] else { continue }
@@ -84,8 +88,8 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
                 }
             }
         }
-        guard rainAlerts else { return }
-        for (parkId, o) in weather {
+        guard rainAlerts, let inPark else { return }
+        for (parkId, o) in weather where parkId == inPark {
             guard let start = o.rainStarts, start.timeIntervalSinceNow < 3600 else { continue }
             guard !recentlyFired("rain-\(parkId)", within: 3 * 3600) else { continue }
             let mins = max(0, Int(start.timeIntervalSinceNow / 60))
@@ -93,6 +97,11 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
             send(key: "rain-\(parkId)", title: "Rain near \(name)",
                  body: mins < 5 ? "Rain is starting now." : "Rain expected in about \(mins) minutes (\(o.chance)% chance).")
         }
+    }
+
+    /// A park hop suggestion, when ParkWait isn't on screen.
+    func sendHop(key: String, title: String, body: String) {
+        send(key: "hop-\(key)", title: title, body: body)
     }
 
     private func recentlyFired(_ key: String, within: TimeInterval) -> Bool {
@@ -108,6 +117,21 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
         c.sound = .default
         let req = UNNotificationRequest(identifier: "\(key)-\(Int(Date().timeIntervalSince1970))", content: c, trigger: nil)
         UNUserNotificationCenter.current().add(req)
+    }
+
+    /// Asks once for notifications, for alerts the guest turned on before any ride watch.
+    func askIfUndecided() {
+        guard permission == .notDetermined else { return }
+        requestPermission()
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        let isHop = response.notification.request.identifier.hasPrefix("hop-")
+        Task { @MainActor in
+            if isHop { self.onOpenHop?() }
+            completionHandler()
+        }
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,

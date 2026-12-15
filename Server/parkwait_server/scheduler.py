@@ -6,7 +6,7 @@ import traceback
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from . import model, model_gbm
+from . import analysis, model, model_gbm
 from .upnp import PortMapper
 from .sources import themeparks, queuetimes, weather, touringplans
 from .util import now
@@ -60,12 +60,15 @@ class Recorder:
         self._run("touringplans_metadata", touringplans.import_metadata, self.db, self.cfg.touringplans_base)
         self._run("touringplans_rides", touringplans.import_rides, self.db, self.cfg.touringplans_base,
                   self.cfg.touringplans_files)
+        self._run("touringplans_hours", touringplans.import_park_hours, self.db, self.cfg.touringplans_base)
         first = self.db.one("SELECT MIN(ts) AS t FROM readings")
         start = date.fromtimestamp(first["t"]) if first and first["t"] else date.today()
         self._run("weather_backfill", weather.backfill, self.db, start, date.today())
         self.status["history"] = {"ok": True, "ts": now(), "result": "done"}
         self.summarize()
-        if not self.db.one("SELECT 1 AS x FROM forecasts LIMIT 1"):
+        if not self.trained:
+            # At every start (the trained model lives in memory, and today's forecast is moved from the live
+            # waits with it), so an update that changes what the model learns from applies at once.
             self.retrain()
 
     def network(self):
@@ -93,6 +96,7 @@ class Recorder:
                 "readings": self.db.one("SELECT COUNT(*) AS n, MIN(ts) AS first, MAX(ts) AS last FROM readings"),
                 "by_source": self.db.query("SELECT source, COUNT(*) AS n FROM readings GROUP BY source"),
                 "model": self.db.one("SELECT * FROM model_runs ORDER BY ts DESC LIMIT 1"),
+                "model_info": analysis.model_info(self.db),
                 "history": self.history_report(),
                 "imports": self.db.query("SELECT * FROM imports"),
                 "counted": now(),
@@ -140,6 +144,8 @@ class Recorder:
             self.trained = self._choose() or self.trained
             fc = model_gbm.forecast if (self.trained or {}).get("kind") == "lightgbm" else model.forecast
             self._run("forecast", fc, self.db, self.trained, self.cfg.forecast_days)
+            if (self.trained or {}).get("kind") == "lightgbm":
+                self._run("same_day", model_gbm.same_day, self.db, self.trained)
         finally:
             self.training.release()
         self.summarize()
@@ -165,6 +171,9 @@ class Recorder:
             if self._due("live", self.cfg.poll_minutes * 60):
                 self._run("live", themeparks.poll_live, self.db)
                 self._run("queuetimes", queuetimes.poll, self.db)
+                trained = self.trained
+                if (trained or {}).get("kind") == "lightgbm" and not self.training.locked():
+                    self._run("same_day", model_gbm.same_day, self.db, trained)
             if self._due("weather", 3600):
                 self._run("weather", weather.refresh_forecast, self.db)
             if self._due("daily", 6 * 3600) and self.last.get("daily_first"):

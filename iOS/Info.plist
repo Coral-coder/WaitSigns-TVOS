@@ -52,8 +52,10 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>ParkWait copies the wait times your Apple TV has recorded so it can learn from them.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>ParkWait notices when you arrive at or leave a park, even when it's closed, so it switches to that park and sends rain and park hop alerts only while you're there.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>ParkWait uses where you are in the park to work out walking times to rides.</string>
+	<string>ParkWait uses where you are to switch to the park you're in and work out walking times to rides.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>ParkWait shows today's steps and walking distance.</string>
 	<key>NSSupportsGroupActivities</key>

@@ -1,8 +1,12 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 struct PlannerSettingsView: View {
     @Environment(PlannerModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @State private var scanning = false
 
     var body: some View {
@@ -15,7 +19,7 @@ struct PlannerSettingsView: View {
                     }
                 }
                 Section("Alerts") {
-                    Toggle("Rain on the way", isOn: $alerts.rainAlerts)
+                    Toggle("Rain on the way, while you're in a park", isOn: $alerts.rainAlerts)
                     if model.alerts.permission == .denied {
                         Text("Notifications are off for ParkWait in Settings.").foregroundStyle(Theme.rose)
                     }
@@ -31,14 +35,26 @@ struct PlannerSettingsView: View {
                     }
                 }
                 Section {
-                    LabeledContent("Days recorded", value: "\(model.daysLearned)")
-                    if let first = model.history.firstDay { LabeledContent("Since", value: first) }
-                    LabeledContent("Rides and parks learned", value: "\(model.models.count)")
-                    if model.training { Text("Learning from new waits…").foregroundStyle(.secondary) }
+                    if let m = model.serverModel {
+                        LabeledContent("Trained", value: Date(timeIntervalSince1970: m.ts).formatted(date: .abbreviated, time: .shortened))
+                        if let miss = m.miss { LabeledContent("Today's forecast misses by", value: String(format: "%.1f min", miss)) }
+                        if let far = m.missByDays?["14"] { LabeledContent("Two weeks out", value: String(format: "%.1f min", far)) }
+                        ForEach(["15", "60", "180"], id: \.self) { h in
+                            if let s = m.sameDayMiss?[h] {
+                                LabeledContent(h == "15" ? "15 min ahead, from the live wait" : "\(Int(h)! / 60) hr ahead, from the live wait",
+                                               value: String(format: "%.1f min", s.miss))
+                            }
+                        }
+                        if let rows = m.rows { LabeledContent("Trained on", value: "\(rows.formatted()) quarter-hours") }
+                        let parks = model.parks.boards.filter { model.hasPredictions($0) }.count
+                        LabeledContent("Parks predicted", value: "\(parks) of \(model.parks.boards.count)")
+                    } else {
+                        LearningNote()
+                    }
                 } header: {
-                    Text("Learning")
+                    Text("Predictions")
                 } footer: {
-                    Text("Everything is learned and kept on this device.")
+                    Text("The model trains on your home server, on the stored history and every reading since, and moves the rest of today from each ride's newest wait. Every miss is the average on the newest 14 days of history, which it never trained on.")
                 }
                 HomeServerSection(scanning: $scanning)
                 Section("Apple TV") {
@@ -52,15 +68,35 @@ struct PlannerSettingsView: View {
                     if let r = model.tvSync.lastResult { Text(r).font(.footnote).foregroundStyle(.secondary) }
                 }
                 #if os(iOS)
-                Section("Walking times") {
+                Section {
+                    @Bindable var m = model
+                    Toggle("Switch to the park I'm in", isOn: $m.followLocation)
+                    Toggle("Suggest a park hop", isOn: $m.hopAlerts)
                     switch model.location.status {
-                    case .authorizedWhenInUse, .authorizedAlways:
-                        Text("On while ParkWait is open.").foregroundStyle(.secondary)
+                    case .authorizedAlways, .authorizedWhenInUse:
+                        LabeledContent("Now", value: model.inParkForAlerts.map { id in model.parkNames[id] ?? "In a park" } ?? "Not in a park")
+                        if model.location.status == .authorizedWhenInUse {
+                            Button("Allow location Always") {
+                                // iOS asks only once; after that the choice is in Settings.
+                                if UserDefaults.standard.bool(forKey: "location.askedAlways"),
+                                   let url = URL(string: UIApplication.openSettingsURLString) {
+                                    openURL(url)
+                                } else {
+                                    model.location.requestAlways()
+                                }
+                            }
+                        }
                     case .denied, .restricted:
                         Text("Location is off for ParkWait in Settings.").foregroundStyle(Theme.rose)
                     default:
                         Button("Use my location") { model.location.begin() }
                     }
+                } header: {
+                    Text("Where you are")
+                } footer: {
+                    Text(model.location.status == .authorizedAlways
+                         ? "Rain and park hop alerts reach you in a park even with ParkWait closed."
+                         : "With location While Using, ParkWait knows your park only while it's open, so rain and park hop alerts can miss you with it closed.")
                 }
                 #endif
                 if let e = model.parks.lastError {
