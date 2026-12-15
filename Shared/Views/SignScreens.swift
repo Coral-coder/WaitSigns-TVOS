@@ -59,8 +59,18 @@ struct WaitsSlide: View {
             if rides.isEmpty {
                 EmptyNote(text: board.error ?? "No ride times reported right now")
             } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 26), count: 3), spacing: 26) {
-                    ForEach(rides) { RideTile(ride: $0) }
+                if SignTest.variant == 4 {
+                    Grid(horizontalSpacing: 26, verticalSpacing: 26) {
+                        ForEach(Array(stride(from: 0, to: rides.count, by: 3)), id: \.self) { i in
+                            GridRow {
+                                ForEach(rides[i..<min(i + 3, rides.count)]) { RideTile(ride: $0).frame(maxWidth: .infinity) }
+                            }
+                        }
+                    }
+                } else {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 26), count: 3), spacing: 26) {
+                        ForEach(rides) { RideTile(ride: $0) }
+                    }
                 }
             }
             Spacer(minLength: 0)

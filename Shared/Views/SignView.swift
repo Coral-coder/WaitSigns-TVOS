@@ -53,10 +53,17 @@ struct ScaledSignView: View {
     var body: some View {
         GeometryReader { geo in
             let scale = min(geo.size.width / 1920, geo.size.height / 1080)
-            SignView(host: host)
-                .frame(width: 1920, height: 1080)
-                .scaleEffect(scale)
-                .frame(width: geo.size.width, height: geo.size.height)
+            let v = SignTest.variant
+            Group {
+                if v == 2 {
+                    SignView(host: host).frame(width: 1920, height: 1080).drawingGroup().scaleEffect(scale)
+                } else if v == 3 {
+                    SignView(host: host).frame(width: 1920, height: 1080).compositingGroup().scaleEffect(scale)
+                } else {
+                    SignView(host: host).frame(width: 1920, height: 1080).scaleEffect(scale)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
         }
         .background(Theme.background)
     }
@@ -67,7 +74,7 @@ struct ScaledSignView: View {
 /// Menu opens the menu. On iPhone and iPad a tap steps and a long press holds.
 struct SignView: View {
     let host: any SignHost
-    @State private var index = 0
+    @State private var index = SignTest.firstIndex
     @State private var paused = false
     @State private var photoCursor = 0
     @FocusState private var focused: Bool
@@ -86,7 +93,7 @@ struct SignView: View {
                     .padding(.top, host.signSettings.streamers ? 56 : 0)
                     .padding(.bottom, host.signSettings.ticker ? 48 : 0)
                     .id(slide.id)
-                    .transition(.opacity)
+                    .transition(SignTest.variant == 1 ? .identity : .opacity)
             }
             if host.signSettings.streamers {
                 VStack { Streamers().frame(height: 150); Spacer() }
@@ -138,7 +145,7 @@ struct SignView: View {
                   let i = buildSlides().firstIndex(where: { $0.screen == screen }) else { return }
             withAnimation(.easeInOut(duration: 0.6)) { index = i }
         }
-        .animation(.easeInOut(duration: 0.8), value: index)
+        .animation(SignTest.variant == 1 ? nil : .easeInOut(duration: 0.8), value: index)
     }
 
     private struct TimerKey: Equatable {
@@ -250,4 +257,10 @@ struct SignView: View {
         }
         return out
     }
+}
+
+/// Test hooks for the simulator screen check (launch arguments); both are 0 on a real install.
+enum SignTest {
+    static var variant: Int { UserDefaults.standard.integer(forKey: "signVariant") }
+    static var firstIndex: Int { UserDefaults.standard.integer(forKey: "signFirst") }
 }
