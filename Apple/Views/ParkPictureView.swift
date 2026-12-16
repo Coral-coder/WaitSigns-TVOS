@@ -14,7 +14,7 @@ struct ParkPictureView: View {
     @Environment(PlannerModel.self) private var model
     let board: ParkBoard
     let pins: [MapPin]
-    let heat: [HeatSpot]
+    let heat: HeatField?
     let closures: [ServerSoon.Closure]
     /// The clean drawn map for this park, used when you haven't added a picture of your own.
     var builtIn: ParkMaps.Drawn? = nil
@@ -34,7 +34,7 @@ struct ParkPictureView: View {
     @State private var panBase: CGSize = .zero
     @State private var usingBuiltIn = false
 
-    init(board: ParkBoard, pins: [MapPin], heat: [HeatSpot], closures: [ServerSoon.Closure],
+    init(board: ParkBoard, pins: [MapPin], heat: HeatField?, closures: [ServerSoon.Closure],
          builtIn: ParkMaps.Drawn? = nil, onSelect: @escaping (String) -> Void = { _ in }) {
         self.board = board
         self.pins = pins
@@ -117,16 +117,12 @@ struct ParkPictureView: View {
     @ViewBuilder
     private func overlays(_ fit: ParkPicture.Fit, _ rect: CGRect, _ size: CGSize) -> some View {
         let perPoint = fit.perMeter * Double(rect.width) * Double(zoom)
-        ForEach(heat) { h in
-            let s = fit.spot(lat: h.coordinate.latitude, lon: h.coordinate.longitude)
-            let r = max(10, h.radius * perPoint)
-            Circle()
-                .fill(RadialGradient(colors: [HeatSpot.thermal(h.minutes).opacity(0.55),
-                                              HeatSpot.thermal(h.minutes).opacity(0)],
-                                     center: .center, startRadius: 0, endRadius: r))
-                .frame(width: r * 2, height: r * 2)
-                .position(screen(s.x, s.y, rect, size))
-                .allowsHitTesting(false)
+        if let f = heat {
+            // One smooth thermal field, lined up by its corners like everything else on the picture.
+            let nw = fit.spot(lat: f.n, lon: f.w), ne = fit.spot(lat: f.n, lon: f.e), sw = fit.spot(lat: f.s, lon: f.w)
+            HeatFieldLayer(field: f, nw: screen(nw.x, nw.y, rect, size), ne: screen(ne.x, ne.y, rect, size),
+                           sw: screen(sw.x, sw.y, rect, size))
+                .frame(width: size.width, height: size.height)
         }
         ForEach(closures, id: \.key) { c in
             let s = fit.spot(lat: c.lat, lon: c.lon)

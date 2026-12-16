@@ -14,7 +14,7 @@ do {
         // Points spread over the middle of the park, as a park's rides would be.
         let pts = (0..<9).map { i in (lat: p.s + (p.n - p.s) * (0.3 + 0.2 * Double(i % 3)),
                                       lon: p.w + (p.e - p.w) * (0.3 + 0.2 * Double(i / 3))) }
-        let found = ParkMaps.park(for: pts)?.name
+        let found = ParkMaps.park(for: pts, in: file.parks)?.name
         guard let img = ParkMaps.render(p, scale: file.scale) else { print("\(p.name): could not draw"); failed = true; continue }
         print("\(p.name): found as \(found ?? "nothing"), drawn \(img.width)x\(img.height)")
         if found != p.name { failed = true }

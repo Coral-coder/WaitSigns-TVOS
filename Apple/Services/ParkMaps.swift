@@ -34,8 +34,8 @@ enum ParkMaps {
     }()
 
     /// The drawn park whose map covers most of these places (a park's rides), if any.
-    static func park(for points: [(lat: Double, lon: Double)]) -> Park? {
-        guard let parks = file?.parks, !points.isEmpty else { return nil }
+    static func park(for points: [(lat: Double, lon: Double)], in list: [Park]? = nil) -> Park? {
+        guard let parks = list ?? file?.parks, !points.isEmpty else { return nil }
         var best: Park?
         var bestCount = 0
         for p in parks {
