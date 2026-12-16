@@ -49,6 +49,10 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func requestPermission() {
+        #if DEBUG
+        // Screen check only (debug builds): no permission prompt over the screenshots.
+        if ProcessInfo.processInfo.arguments.contains("-shotNoPrompt") { return }
+        #endif
         Task {
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
             await readPermission()
