@@ -81,9 +81,9 @@ object ParkData {
         return objects(list).mapNotNull { d ->
             val id = J.optString(d, "id") ?: return@mapNotNull null
             val name = J.optString(d, "name") ?: return@mapNotNull null
-            val parks = objects(J.optArray(d, "parks")).mapNotNull { p ->
-                val pid = J.optString(p, "id") ?: return@mapNotNull null
-                val pname = J.optString(p, "name") ?: return@mapNotNull null
+            val parks = objects(J.optArray(d, "parks")).mapNotNull park@{ p ->
+                val pid = J.optString(p, "id") ?: return@park null
+                val pname = J.optString(p, "name") ?: return@park null
                 ParkRef(pid, pname)
             }
             Destination(id, name, J.optString(d, "slug"), parks)

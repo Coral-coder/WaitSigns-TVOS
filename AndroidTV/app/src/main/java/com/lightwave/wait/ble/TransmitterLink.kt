@@ -274,9 +274,20 @@ class TransmitterLink(private val app: Context, private val prefs: KeyValue) : T
 
     /** Android 6 to 11 report no Bluetooth devices while Location is switched off. */
     private fun locationOff(): Boolean {
-        if (Build.VERSION.SDK_INT !in 28..30) return false
-        val lm = app.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return false
-        return try { !lm.isLocationEnabled } catch (e: Exception) { false }
+        if (Build.VERSION.SDK_INT < 23 || Build.VERSION.SDK_INT > 30) return false
+        return try {
+            if (Build.VERSION.SDK_INT >= 28) {
+                val lm = app.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+                lm != null && !lm.isLocationEnabled
+            } else {
+                @Suppress("DEPRECATION")
+                android.provider.Settings.Secure.getInt(
+                    app.contentResolver,
+                    android.provider.Settings.Secure.LOCATION_MODE,
+                    android.provider.Settings.Secure.LOCATION_MODE_OFF
+                ) == android.provider.Settings.Secure.LOCATION_MODE_OFF
+            }
+        } catch (e: Exception) { false }
     }
 
     private val scanCallback = object : ScanCallback() {

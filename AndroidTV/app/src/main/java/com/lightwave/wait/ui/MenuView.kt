@@ -494,12 +494,14 @@ class MenuView(context: Context, private val app: ParkPulseApp) : FrameLayout(co
     }
 
     override fun onShown() {
+        // Where the remote was when the menu was last left; read before anything moves it.
+        val want = lastTag
         live = true
         viewTreeObserver.addOnGlobalFocusChangeListener(focusWatcher)
         refresh()
         post {
             if (!live) return@post
-            val back = lastTag?.let { findViewWithTag<View>(it) }
+            val back = want?.let { findViewWithTag<View>(it) }
             if (back == null || !back.isShown || !back.requestFocus()) firstFocus()
         }
     }

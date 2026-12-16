@@ -372,7 +372,10 @@ class StreamPlayerView(context: Context, private val model: AppModel, private va
             // An HLS address that doesn't end in .m3u8 isn't recognised by its name: say so and try once more.
             if (!triedAsHls && !address.substringBefore('?').endsWith(".m3u8", ignoreCase = true)) {
                 triedAsHls = true
-                pane.play(MediaItem.Builder().setUri(address).setMimeType(MimeTypes.APPLICATION_M3U8).build(), loop = false, volume = 1f)
+                // Not from inside the failed player's own callback.
+                main.post {
+                    pane.play(MediaItem.Builder().setUri(address).setMimeType(MimeTypes.APPLICATION_M3U8).build(), loop = false, volume = 1f)
+                }
             } else {
                 message.text = "Couldn't play ${stream.name} (${describe(e)})"
             }

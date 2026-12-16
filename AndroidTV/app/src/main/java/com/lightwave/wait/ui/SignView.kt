@@ -195,7 +195,6 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
         if (slides.isEmpty()) return
         var i = index + delta
         if (i >= slides.size) {
-            i = 0
             // Each time round, the photo screen moves on to the next photo.
             photoCursor += 1
             val old = slides.getOrNull(index)
