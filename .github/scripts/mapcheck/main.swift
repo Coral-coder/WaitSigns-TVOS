@@ -29,6 +29,33 @@ do {
             CGImageDestinationFinalize(dest)
         }
     }
+    // Heat check: the app's own heat field drawn over Magic Kingdom from sample waits spread over the park,
+    // so the look can be seen when the park is closed. Only for the picture; nothing here ships.
+    if let outDir, let p = file.parks.first(where: { $0.name == "Magic Kingdom" }),
+       let base = ParkMaps.render(p, scale: file.scale, longSide: 1400) {
+        let waits: [Double] = [5, 10, 20, 35, 45, 60, 75, 90, 15, 30, 50, 70, 25, 40, 55, 85]
+        var spots: [HeatSpot] = []
+        for i in 0..<waits.count {
+            let a = Double(i) / Double(waits.count) * 2 * .pi, r = 0.12 + 0.1 * Double(i % 3)
+            spots.append(HeatSpot(id: "\(i)", coordinate: .init(latitude: (p.s + p.n) / 2 + (p.n - p.s) * r * sin(a),
+                                                                 longitude: (p.w + p.e) / 2 + (p.e - p.w) * r * cos(a)),
+                                  minutes: waits[i]))
+        }
+        if let f = HeatField.make(spots) {
+            let W = Double(base.width), H = Double(base.height)
+            let ctx = CGContext(data: nil, width: base.width, height: base.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            ctx.draw(base, in: CGRect(x: 0, y: 0, width: W, height: H))
+            ctx.interpolationQuality = .high
+            ctx.draw(f.image, in: CGRect(x: (f.w - p.w) / (p.e - p.w) * W, y: (f.s - p.s) / (p.n - p.s) * H,
+                                         width: (f.e - f.w) / (p.e - p.w) * W, height: (f.n - f.s) / (p.n - p.s) * H))
+            let url = URL(fileURLWithPath: "\(outDir)/heat-MagicKingdom.png") as CFURL
+            let dest = CGImageDestinationCreateWithURL(url, UTType.png.identifier as CFString, 1, nil)!
+            CGImageDestinationAddImage(dest, ctx.makeImage()!, nil)
+            CGImageDestinationFinalize(dest)
+            print("Heat check: field \(f.image.width)x\(f.image.height) drawn over Magic Kingdom")
+        } else { print("Heat check: no field made"); failed = true }
+    }
     exit(failed ? 1 : 0)
 } catch {
     print("ParkMaps.json does not read: \(error)")
