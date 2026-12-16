@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.widget.Toast
 import com.lightwave.wait.MainActivity
 import com.lightwave.wait.Prefs
 import com.lightwave.wait.core.UpdateInfo
@@ -112,10 +113,18 @@ class Updater(private val app: Context, private val prefs: Prefs) {
         // Nobody is watching in the small hours: install then, but only when this TV lets the
         // update go in without a question and lets the app come back by itself afterwards.
         val f = found ?: return
-        if (!auto || !mayTry(f) || prefs.get(NEEDS_HAND_KEY) == f.versionCode.toString()) return
+        if (!nightInstallOk(f)) return
+        // The release may have moved on since it was last read: read it again first.
+        if (SystemClock.elapsedRealtime() - lastCheck > RECHECK_ON_OPEN_MS) check(installAfter = true, byHand = false, attended = false)
+        else install(f, attended = false)
+    }
+
+    /** True when [info] may go in with nobody there: at night, not over a video, and with no question. */
+    private fun nightInstallOk(info: UpdateInfo): Boolean {
+        if (!auto || !mayTry(info) || prefs.get(NEEDS_HAND_KEY) == info.versionCode.toString()) return false
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         // Never over a video: a stream left on overnight is not cut off for an update.
-        if (hour in 3..4 && canInterrupt() && canInstallUnattended()) install(f, attended = false)
+        return hour in 3..4 && canInterrupt() && canInstallUnattended()
     }
 
     /** True when this build may be tried without anyone asking for it. */
@@ -152,7 +161,7 @@ class Updater(private val app: Context, private val prefs: Prefs) {
 
     private class Checked(val info: UpdateInfo?, val problem: String?)
 
-    private fun check(installAfter: Boolean, byHand: Boolean) {
+    private fun check(installAfter: Boolean, byHand: Boolean, attended: Boolean = true) {
         if (phase != Phase.IDLE) return
         phase = Phase.CHECKING
         if (byHand) set("Checking…")
@@ -177,7 +186,11 @@ class Updater(private val app: Context, private val prefs: Prefs) {
                     else -> {
                         found = info
                         set("${label(info)} is available")
-                        if (installAfter && (byHand || mayTry(info))) install(info, attended = true)
+                        if (installAfter && !attended) {
+                            if (nightInstallOk(info)) install(info, attended = false)
+                        } else if (installAfter && (byHand || mayTry(info))) {
+                            install(info, attended = true)
+                        }
                     }
                 }
             }
@@ -355,6 +368,15 @@ class Updater(private val app: Context, private val prefs: Prefs) {
             // Remembered on disk first: the app is closed the moment the new build goes in, and
             // the new build reads this to know it should come back to the front.
             prefs.putNow(REOPEN_KEY, System.currentTimeMillis().toString())
+            if (attended && Build.VERSION.SDK_INT >= 31 && !canReopenItself()) {
+                // The update goes in without a question and this TV won't let the app come back by
+                // itself: say so first, so the app closing doesn't look like a crash.
+                main.post {
+                    try {
+                        Toast.makeText(app, "Park Pulse is updating and will close. Open it again in a moment.", Toast.LENGTH_LONG).show()
+                    } catch (e: Exception) { }
+                }
+            }
             session.commit(pending.intentSender)
         } catch (e: Exception) {
             try { session.abandon() } catch (ignored: Exception) { }
@@ -376,6 +398,8 @@ class Updater(private val app: Context, private val prefs: Prefs) {
                     prefs.put(NEEDS_HAND_KEY, code.toString())
                     prefs.putNow(REOPEN_KEY, null)
                     phase = Phase.IDLE
+                    // Android was asked but nothing went in: the next open may try this build again.
+                    triedCode = 0
                     set("An update is ready. It installs the next time Park Pulse is opened")
                     return
                 }

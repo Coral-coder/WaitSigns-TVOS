@@ -48,7 +48,7 @@ class ParkPulseApp : Application() {
 
     val updaterIfStarted: Updater? get() = if (started) updater else null
 
-    /** This TV's address on the home network, read again each time the app comes to the front. */
+    /** This TV's address on the home network, read when the app comes to the front and now and then after. */
     var address: String? = null
         private set
 
@@ -128,18 +128,34 @@ class ParkPulseApp : Application() {
         }
     }
 
+    /** The network can come up, or change, after the app is already in front. */
+    private val watchAddress = object : Runnable {
+        override fun run() {
+            if (!inFront) return
+            val now = Advertiser.localAddress(this@ParkPulseApp)
+            if (now != address) {
+                address = now
+                changed()
+            }
+            main.postDelayed(this, if (now == null) 5_000L else 60_000L)
+        }
+    }
+
     fun cameToFront() {
         inFront = true
         address = Advertiser.localAddress(this)
         model.parks.setActive(true)
         main.removeCallbacks(everyMinute)
         main.postDelayed(everyMinute, 60_000)
+        main.removeCallbacks(watchAddress)
+        main.postDelayed(watchAddress, 5_000)
         changed()
     }
 
     fun leftFront() {
         inFront = false
         main.removeCallbacks(everyMinute)
+        main.removeCallbacks(watchAddress)
         model.parks.setActive(false)
         model.history.flush()
     }

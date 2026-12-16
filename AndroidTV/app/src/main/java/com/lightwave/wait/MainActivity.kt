@@ -87,7 +87,8 @@ class MainActivity : Activity() {
         shown = route
         root.addView(next.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         next.onShown()
-        if (resumed) next.onResume()
+        // Opened from the phone while another app is in front: nothing plays until this one is back.
+        if (resumed) next.onResume() else next.onPause()
         next.view.requestFocus()
     }
 

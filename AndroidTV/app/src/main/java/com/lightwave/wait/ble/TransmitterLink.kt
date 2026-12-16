@@ -389,6 +389,17 @@ class TransmitterLink(private val app: Context, private val prefs: KeyValue) : T
             main.post {
                 if (g !== gatt) return@post
                 main.removeCallbacks(connectTimeout)
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    // The look inside the device failed; that says nothing about what it is. Try again.
+                    closeGatt()
+                    if (wantLink) {
+                        set(State.Failed("Couldn't link: Bluetooth error $status"))
+                        scheduleRetry(RETRY_MS)
+                    } else {
+                        set(State.Idle)
+                    }
+                    return@post
+                }
                 val service = g.getService(UUID.fromString(Adverts.SERVICE_UUID))
                 if (service == null) {
                     // Not a transmitter after all: let go of it and stop, so Link starts a fresh search.

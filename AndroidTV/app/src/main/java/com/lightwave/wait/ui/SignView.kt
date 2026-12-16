@@ -219,7 +219,8 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
             val i = slides.indexOfFirst { it.screen == asked }
             if (i >= 0) show(i, nowUp)
         }
-        if (!paused && slides.size > 1 && nowUp - shownAt >= (model.settings.secondsPerScreen * 1000).toLong()) {
+        // One screen alone still steps: that is what moves a photos-only sign on to its next photo.
+        if (!paused && slides.isNotEmpty() && nowUp - shownAt >= (model.settings.secondsPerScreen * 1000).toLong()) {
             step(1, nowUp)
         }
         if (index >= slides.size) index = maxOf(0, slides.size - 1)

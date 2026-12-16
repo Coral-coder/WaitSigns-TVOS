@@ -18,6 +18,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import com.lightwave.wait.core.AppModel
 import com.lightwave.wait.core.CueBuilder
@@ -27,16 +28,33 @@ import com.lightwave.wait.core.ShowItem
 import java.io.File
 import java.util.Locale
 
-/** One video, shown at its own shape inside whatever box it is given. */
+/**
+ * One video, shown at its own shape inside whatever box it is given. A stream link is kept alive:
+ * when it fails it is opened again after a while, for as long as the pane is on screen.
+ */
 class VideoPane(context: Context) : FrameLayout(context) {
     private val surface = SurfaceView(context)
+    private val main = Handler(Looper.getMainLooper())
     private var videoW = 0
     private var videoH = 0
     private var ratio = 1f
+    private var volume = 1f
+
+    /** The stream address being kept alive; null for a file, which is played once. */
+    private var link: String? = null
+    private var asHls = false
+    /** How the link last played: as HLS or not. Null until it has played at all. */
+    private var goodMode: Boolean? = null
+    /** A failed link is due another try. */
+    private var waiting = false
+    /** The app is not in front: nothing plays and nothing is retried. */
+    private var held = false
+    private var resumeOnReturn = false
 
     var player: ExoPlayer? = null
         private set
-    var onError: ((PlaybackException) -> Unit)? = null
+    /** Why the video isn't playing, in a few words. */
+    var onError: ((String) -> Unit)? = null
     /** Playing, paused, loading or ended: something about playback changed. */
     var onState: (() -> Unit)? = null
 
@@ -45,42 +63,144 @@ class VideoPane(context: Context) : FrameLayout(context) {
         addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
     }
 
+    /** Plays a file once (or round and round). */
     fun play(item: MediaItem, loop: Boolean, volume: Float) {
-        release()
-        val p = ExoPlayer.Builder(context).build()
-        player = p
-        p.addListener(object : Player.Listener {
-            override fun onVideoSizeChanged(videoSize: VideoSize) {
-                videoW = videoSize.width
-                videoH = videoSize.height
-                ratio = if (videoSize.pixelWidthHeightRatio > 0f) videoSize.pixelWidthHeightRatio else 1f
-                fit()
-            }
+        forgetLink()
+        this.volume = volume
+        start(item, loop)
+    }
 
-            override fun onPlayerError(error: PlaybackException) {
-                if (player === p) onError?.invoke(error)
-            }
+    /** Plays a stream address and keeps trying when it fails. */
+    fun playLink(address: String, volume: Float) {
+        forgetLink()
+        this.volume = volume
+        link = address
+        startLink()
+    }
 
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                if (player === p) onState?.invoke()
-            }
+    fun setVolume(value: Float) {
+        volume = value
+        player?.setVolume(value)
+    }
 
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (player === p) onState?.invoke()
-            }
-        })
-        p.setVideoSurfaceView(surface)
-        p.setRepeatMode(if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF)
-        p.setVolume(volume)
-        p.setMediaItem(item)
-        p.prepare()
-        p.setPlayWhenReady(true)
+    /** The app left the front: stop the picture and the sound, and hold any retry. */
+    fun hold() {
+        if (held) return
+        held = true
+        main.removeCallbacks(retry)
+        val p = player
+        resumeOnReturn = p != null && p.playWhenReady
+        p?.setPlayWhenReady(false)
+    }
+
+    /** The app is back in front. */
+    fun unhold() {
+        if (!held) return
+        held = false
+        if (waiting) main.post(retry) else if (resumeOnReturn) player?.setPlayWhenReady(true)
+        resumeOnReturn = false
     }
 
     fun release() {
+        forgetLink()
+        resumeOnReturn = false
+        drop()
+    }
+
+    private fun forgetLink() {
+        main.removeCallbacks(retry)
+        link = null
+        asHls = false
+        goodMode = null
+        waiting = false
+    }
+
+    private fun drop() {
         val p = player ?: return
         player = null
         try { p.release() } catch (e: Exception) { }
+    }
+
+    private fun startLink() {
+        val address = link ?: return
+        val item = if (asHls) MediaItem.Builder().setUri(address).setMimeType(MimeTypes.APPLICATION_M3U8).build()
+        else MediaItem.fromUri(address)
+        start(item, loop = false)
+    }
+
+    private val retry = Runnable {
+        if (waiting && !held && link != null) {
+            waiting = false
+            startLink()
+        }
+    }
+
+    private fun start(item: MediaItem, loop: Boolean) {
+        drop()
+        try {
+            // Decoder fallback: when the TV's first-choice decoder is busy or fails, the next one is used.
+            val p = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true)).build()
+            player = p
+            p.addListener(object : Player.Listener {
+                override fun onVideoSizeChanged(videoSize: VideoSize) {
+                    if (player !== p) return
+                    videoW = videoSize.width
+                    videoH = videoSize.height
+                    ratio = if (videoSize.pixelWidthHeightRatio > 0f) videoSize.pixelWidthHeightRatio else 1f
+                    fit()
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    if (player === p) failed(describe(error))
+                }
+
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (player !== p) return
+                    if (playbackState == Player.STATE_READY && link != null) goodMode = asHls
+                    onState?.invoke()
+                }
+
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (player === p) onState?.invoke()
+                }
+            })
+            p.setVideoSurfaceView(surface)
+            p.setRepeatMode(if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF)
+            p.setVolume(volume)
+            p.setMediaItem(item)
+            p.prepare()
+            p.setPlayWhenReady(true)
+        } catch (e: Exception) {
+            // A kind of video this app has no player for is refused right here.
+            drop()
+            failed("this kind of video can't be played here")
+        }
+    }
+
+    private fun failed(reason: String) {
+        val address = link
+        if (address == null) {
+            onError?.invoke(reason)
+            return
+        }
+        val named = address.substringBefore('?').endsWith(".m3u8", ignoreCase = true)
+        waiting = true
+        main.removeCallbacks(retry)
+        if (goodMode == null && !asHls && !named) {
+            // An HLS address that doesn't end in .m3u8 isn't recognised by its name: open it as HLS.
+            // Not from inside the failed player's own callback.
+            asHls = true
+            if (!held) main.post(retry)
+        } else {
+            onError?.invoke(reason)
+            asHls = goodMode ?: false
+            if (!held) main.postDelayed(retry, RETRY_MS)
+        }
+    }
+
+    private fun describe(error: PlaybackException): String {
+        val name = error.errorCodeName.removePrefix("ERROR_CODE_").replace('_', ' ').lowercase(Locale.US)
+        return if (name.isEmpty()) "error ${error.errorCode}" else name
     }
 
     private fun fit() {
@@ -107,6 +227,11 @@ class VideoPane(context: Context) : FrameLayout(context) {
         super.onSizeChanged(w, h, oldw, oldh)
         post { fit() }
     }
+
+    companion object {
+        /** How long a failed stream waits before it is opened again. */
+        private const val RETRY_MS = 20_000L
+    }
 }
 
 /** What the show and stream players share: the picture, a message, and the remote's play keys. */
@@ -116,7 +241,6 @@ abstract class PlayerScreen(context: Context) : FrameLayout(context), RouteView 
     protected val pane = VideoPane(context)
     protected val message: TextView = Ui.text(context, unit, 36f, Tint.dim, Face.medium)
     private val bar: TextView = Ui.text(context, unit, 26f, Tint.white, Face.medium)
-    private var resumeOnReturn = false
     private var barUntil = 0L
 
     override val view: View get() = this
@@ -223,24 +347,16 @@ abstract class PlayerScreen(context: Context) : FrameLayout(context), RouteView 
     }
 
     override fun onPause() {
-        val p = pane.player ?: return
-        resumeOnReturn = p.playWhenReady
-        p.setPlayWhenReady(false)
+        pane.hold()
     }
 
     override fun onResume() {
-        if (resumeOnReturn) pane.player?.setPlayWhenReady(true)
-        resumeOnReturn = false
+        pane.unhold()
     }
 
     override fun onHidden() {
         main.removeCallbacksAndMessages(null)
         pane.release()
-    }
-
-    protected fun describe(error: PlaybackException): String {
-        val name = error.errorCodeName.removePrefix("ERROR_CODE_").replace('_', ' ').lowercase(Locale.US)
-        return if (name.isEmpty()) "error ${error.errorCode}" else name
     }
 }
 
@@ -261,7 +377,7 @@ class ShowPlayerView(context: Context, private val model: AppModel, private val 
         lp.topMargin = Math.round(50 * unit)
         lp.rightMargin = Math.round(50 * unit)
         addView(badge, lp)
-        pane.onError = { e -> message.text = "Couldn't play this show (${describe(e)})" }
+        pane.onError = { why -> message.text = "Couldn't play this show ($why)" }
     }
 
     override fun onShown() {
@@ -358,29 +474,15 @@ class ShowPlayerView(context: Context, private val model: AppModel, private val 
 
 /** Plays one stream link (HLS and plain video addresses; YouTube links are handed to YouTube). */
 class StreamPlayerView(context: Context, private val model: AppModel, private val streamId: String) : PlayerScreen(context) {
-    private var triedAsHls = false
-
     override fun onShown() {
         val stream = model.settings.streams.firstOrNull { it.id == streamId }
         if (stream == null) {
             message.text = "That stream was removed"
             return
         }
-        val address = stream.url.trim()
         message.text = "Loading ${stream.name}…"
-        pane.onError = { e ->
-            // An HLS address that doesn't end in .m3u8 isn't recognised by its name: say so and try once more.
-            if (!triedAsHls && !address.substringBefore('?').endsWith(".m3u8", ignoreCase = true)) {
-                triedAsHls = true
-                // Not from inside the failed player's own callback.
-                main.post {
-                    pane.play(MediaItem.Builder().setUri(address).setMimeType(MimeTypes.APPLICATION_M3U8).build(), loop = false, volume = 1f)
-                }
-            } else {
-                message.text = "Couldn't play ${stream.name} (${describe(e)})"
-            }
-        }
-        pane.play(MediaItem.fromUri(address), loop = false, volume = 1f)
+        pane.onError = { why -> message.text = "Couldn't play ${stream.name} ($why). Trying again…" }
+        pane.playLink(stream.url.trim(), volume = 1f)
     }
 
     override fun stateChanged() {
@@ -391,13 +493,13 @@ class StreamPlayerView(context: Context, private val model: AppModel, private va
 
 /** Up to four streams or shows side by side; the one the remote is on has the sound. */
 class MultiviewView(context: Context, private val model: AppModel) : ViewGroup(context), RouteView {
-    private class Item(val id: String, val name: String, val media: MediaItem, val loop: Boolean)
+    /** A stream link, or a show's video file, which loops. */
+    private class Item(val id: String, val name: String, val link: String?, val file: File?)
 
     private inner class Cell(val item: Item) : FrameLayout(context) {
         val pane = VideoPane(context)
         val label: TextView = Ui.text(context, unit, 20f, Tint.white, Face.medium)
         val problem: TextView = Ui.text(context, unit, 24f, Tint.dim, Face.medium)
-        var resumeOnReturn = false
 
         init {
             isFocusable = true
@@ -411,10 +513,8 @@ class MultiviewView(context: Context, private val model: AppModel) : ViewGroup(c
             addView(label, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
             setOnFocusChangeListener { _, has -> if (has) giveSound(this) }
             setOnClickListener { requestFocus() }
-            pane.onError = { e ->
-                val name = e.errorCodeName.removePrefix("ERROR_CODE_").replace('_', ' ').lowercase(Locale.US)
-                problem.text = "Couldn't play ${item.name} ($name)"
-            }
+            pane.onError = { why -> problem.text = "Couldn't play ${item.name} ($why)" }
+            pane.onState = { if (pane.player?.playbackState == Player.STATE_READY) problem.text = "" }
         }
     }
 
@@ -440,14 +540,14 @@ class MultiviewView(context: Context, private val model: AppModel) : ViewGroup(c
         for (id in s.multiview) {
             val stream = s.streams.firstOrNull { it.id == id }
             if (stream != null) {
-                if (!stream.isYouTube) out.add(Item(id, stream.name, MediaItem.fromUri(stream.url.trim()), false))
+                if (!stream.isYouTube) out.add(Item(id, stream.name, stream.url.trim(), null))
                 continue
             }
             val show = model.store.show(id) ?: continue
             val name = show.videoFile ?: continue
             if (!MediaStore.isPlainName(name)) continue
             val file = model.media.showFile(name)
-            if (file.isFile) out.add(Item(id, show.name, MediaItem.fromUri(Uri.fromFile(file)), true))
+            if (file.isFile) out.add(Item(id, show.name, null, file))
         }
         return out.take(4)
     }
@@ -465,7 +565,10 @@ class MultiviewView(context: Context, private val model: AppModel) : ViewGroup(c
         cells = list.map { Cell(it) }
         for (c in cells) {
             addView(c)
-            c.pane.play(c.item.media, c.item.loop, 0f)
+            val link = c.item.link
+            val file = c.item.file
+            if (link != null) c.pane.playLink(link, 0f)
+            else if (file != null) c.pane.play(MediaItem.fromUri(Uri.fromFile(file)), loop = true, volume = 0f)
         }
         empty.visibility = if (cells.isEmpty()) View.VISIBLE else View.GONE
         cells.firstOrNull()?.let {
@@ -478,7 +581,7 @@ class MultiviewView(context: Context, private val model: AppModel) : ViewGroup(c
     private fun giveSound(cell: Cell) {
         sounding = cell
         for (c in cells) {
-            c.pane.player?.setVolume(if (c === cell) 1f else 0f)
+            c.pane.setVolume(if (c === cell) 1f else 0f)
             c.label.text = if (c === cell) "${c.item.name}  •  sound" else c.item.name
         }
     }
@@ -549,17 +652,10 @@ class MultiviewView(context: Context, private val model: AppModel) : ViewGroup(c
     }
 
     override fun onPause() {
-        for (c in cells) {
-            val p = c.pane.player ?: continue
-            c.resumeOnReturn = p.playWhenReady
-            p.setPlayWhenReady(false)
-        }
+        for (c in cells) c.pane.hold()
     }
 
     override fun onResume() {
-        for (c in cells) {
-            if (c.resumeOnReturn) c.pane.player?.setPlayWhenReady(true)
-            c.resumeOnReturn = false
-        }
+        for (c in cells) c.pane.unhold()
     }
 }

@@ -33,6 +33,14 @@
         tools:targetApi="s" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
+    <!-- So the app can tell whether this TV has the settings screen for coming back after an update. -->
+    <queries>
+        <intent>
+            <action android:name="android.settings.action.MANAGE_OVERLAY_PERMISSION" />
+            <data android:scheme="package" />
+        </intent>
+    </queries>
+
     <application
         android:name=".ParkPulseApp"
         android:allowBackup="false"

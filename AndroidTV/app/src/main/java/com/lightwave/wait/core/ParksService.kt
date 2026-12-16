@@ -194,18 +194,19 @@ class ParksService(
     }
 
     private fun loadPlaces(ids: List<String>) {
+        if (ids.isEmpty()) return
         val found = HashMap<String, GeoPoint>()
+        var missed = false
         for (id in ids) {
             try {
                 found.putAll(ParkData.places(JSONObject(fetch("entity/$id/children"))))
             } catch (e: Exception) {
-                continue
+                missed = true
             }
         }
-        if (found.isNotEmpty()) {
-            places = places + found
-            lastPlaces = clock()
-        }
+        if (found.isNotEmpty()) places = places + found
+        // Asked again on the next pass only when a park didn't answer; parks that list no places wait a day.
+        if (found.isNotEmpty() || !missed) lastPlaces = clock()
     }
 
     companion object {

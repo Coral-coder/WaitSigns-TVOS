@@ -1,6 +1,7 @@
 package com.lightwave.wait.core
 
 import java.io.File
+import java.util.concurrent.CountDownLatch
 
 /** Small saved values (settings, shows). On the TV this is the app's preferences. */
 interface KeyValue {
@@ -68,8 +69,17 @@ class HistoryStore(private val dir: File) {
     private val history = History()
     private val dirty = HashSet<String>()
     private var lastSave = 0L
+    /** Opens once the days on disk are read; until then nothing is recorded, saved or copied out. */
+    private val ready = CountDownLatch(1)
 
     init {
+        // Read on its own thread: a year of days takes a while, and the first screen must not wait for it.
+        Thread({
+            try { load() } catch (e: Exception) { } finally { ready.countDown() }
+        }, "history").apply { isDaemon = true }.start()
+    }
+
+    private fun load() {
         dir.mkdirs()
         val cutoff = cutoff(System.currentTimeMillis())
         for (name in (dir.list() ?: emptyArray()).filter { it.endsWith(".json") }.sorted()) {
@@ -83,17 +93,32 @@ class HistoryStore(private val dir: File) {
         }
     }
 
-    @Synchronized
-    fun record(boards: List<ParkBoard>, now: Long) {
-        dirty.addAll(history.record(boards, now))
-        if (now - lastSave >= SAVE_EVERY_MS) save(now)
+    private fun waitUntilRead(): Boolean = try {
+        ready.await()
+        true
+    } catch (e: InterruptedException) {
+        false
     }
 
-    @Synchronized
-    fun flush() = save(System.currentTimeMillis())
+    /** Called from the park data's own thread. */
+    fun record(boards: List<ParkBoard>, now: Long) {
+        if (!waitUntilRead()) return
+        synchronized(this) {
+            dirty.addAll(history.record(boards, now))
+            if (now - lastSave >= SAVE_EVERY_MS) save(now)
+        }
+    }
 
-    @Synchronized
-    fun export(since: String): String = history.export(since)
+    fun flush() {
+        // Nothing can have been recorded before the days on disk were read.
+        if (ready.count > 0L) return
+        synchronized(this) { save(System.currentTimeMillis()) }
+    }
+
+    fun export(since: String): String {
+        if (!waitUntilRead()) return "[]"
+        return synchronized(this) { history.export(since) }
+    }
 
     private fun save(now: Long) {
         lastSave = now
