@@ -1,0 +1,153 @@
+# Builds Park Pulse for Android TV (the AndroidTV folder). Every push that touches it is tested
+# and compiled. On main, with the Android signing key in the repo's secrets, the signed APK goes
+# to the "androidtv" release, which the app on the TV updates itself from.
+#
+# The key comes from Dev_deploy_setup's Set up app repo workflow (ANDROID_KEYSTORE_BASE64,
+# ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD); the names Magic Maker
+# uses (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD) work too. Android only
+# installs an update signed like the installed app, so without the key nothing is published.
+name: Android TV
+
+on:
+  push:
+    paths: ['AndroidTV/**', '.github/workflows/androidtv.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: androidtv-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' || secrets.KEYSTORE_BASE64 != '' }}
+      VERSION_NAME: '1.0'
+      TAG: androidtv
+      APK_NAME: ParkPulse-AndroidTV.apk
+      INFO_NAME: ParkPulse-AndroidTV.json
+    defaults:
+      run:
+        working-directory: AndroidTV
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up the Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          # The runner already has what compileSdk 34 needs; the action's default list asks for a
+          # package Google removed.
+          packages: ''
+
+      - name: Tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
+      - name: Live pass against the real park data
+        env:
+          PP_LIVE: '1'
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --rerun --tests 'com.lightwave.wait.LiveTest'
+
+      - name: Who signs the hosts the app talks to
+        continue-on-error: true
+        run: |
+          for host in api.themeparks.wiki github.com tile.openstreetmap.org; do
+            echo "== $host"
+            echo | openssl s_client -connect "$host:443" -servername "$host" -showcerts 2>/dev/null \
+              | grep -E '^ *(s|i):|Verification|Protocol *:' || echo "no answer"
+          done
+
+      - name: Calls the oldest supported Android lacks
+        run: ./gradlew :app:lintDebug --no-daemon
+
+      - name: Build
+        env:
+          A_STORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          A_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          A_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          A_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          B_STORE: ${{ secrets.KEYSTORE_BASE64 }}
+          B_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          B_ALIAS: ${{ secrets.KEY_ALIAS }}
+          B_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          if [ "$HAS_KEY" != "true" ]; then
+            echo "::warning::No Android signing key in this repo's secrets. Compiling only; nothing is published."
+            ./gradlew :app:assembleDebug --no-daemon -PppVersionCode="$GITHUB_RUN_NUMBER" -PppVersionName="$VERSION_NAME"
+            exit 0
+          fi
+          if [ -n "$A_STORE" ]; then
+            store="$A_STORE"; export PP_KEYSTORE_PASSWORD="$A_STORE_PASSWORD" PP_KEY_ALIAS="$A_ALIAS" PP_KEY_PASSWORD="$A_KEY_PASSWORD"
+            echo "Signing key: the ANDROID_KEYSTORE_* secrets"
+          else
+            store="$B_STORE"; export PP_KEYSTORE_PASSWORD="$B_STORE_PASSWORD" PP_KEY_ALIAS="$B_ALIAS" PP_KEY_PASSWORD="$B_KEY_PASSWORD"
+            echo "Signing key: the KEYSTORE_* secrets"
+          fi
+          # A key with no password of its own uses the keystore's.
+          if [ -z "$PP_KEY_PASSWORD" ]; then export PP_KEY_PASSWORD="$PP_KEYSTORE_PASSWORD"; fi
+          export PP_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+          printf '%s' "$store" | base64 -d > "$PP_KEYSTORE_FILE"
+          ./gradlew :app:assembleRelease --no-daemon -PppVersionCode="$GITHUB_RUN_NUMBER" -PppVersionName="$VERSION_NAME"
+          rm -f "$PP_KEYSTORE_FILE"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/out/$APK_NAME"
+
+      - name: Check the APK
+        if: env.HAS_KEY == 'true'
+        run: |
+          apk="$RUNNER_TEMP/out/$APK_NAME"
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | grep -E 'Verifies|Verified using|certificate SHA-256'
+          badging=$("$tools/aapt2" dump badging "$apk")
+          echo "$badging" | grep -E "^package:|^sdkVersion|^targetSdkVersion|leanback|launchable-activity|^native-code|uses-permission: name='android.permission.(REQUEST_INSTALL|UPDATE_PACKAGES)"
+          echo "$badging" | grep -q "^package: name='com.lightwave.wait' versionCode='$GITHUB_RUN_NUMBER' versionName='$VERSION_NAME'"
+          # A build signed with Android's throwaway debug key could never be updated.
+          if "$tools/apksigner" verify --print-certs "$apk" | grep -q 'CN=Android Debug'; then
+            echo "::error::The APK is signed with the debug key."; exit 1
+          fi
+          size=$(stat -c %s "$apk")
+          sha=$(sha256sum "$apk" | cut -d' ' -f1)
+          printf '{"versionCode": %s, "versionName": "%s", "sha256": "%s", "size": %s}\n' \
+            "$GITHUB_RUN_NUMBER" "$VERSION_NAME" "$sha" "$size" > "$RUNNER_TEMP/out/$INFO_NAME"
+          cat "$RUNNER_TEMP/out/$INFO_NAME"
+
+      - name: Publish to the androidtv release
+        if: env.HAS_KEY == 'true' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/out"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_NAME" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload "$TAG" "$INFO_NAME" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" "$APK_NAME" "$INFO_NAME" --repo "$GITHUB_REPOSITORY" --latest=false \
+              --title "Park Pulse for Android TV" \
+              --notes "ParkPulse-AndroidTV.apk for Android TV. The app updates itself from this release."
+          fi
+
+      - name: Read the release back the way the app's updater does
+        if: env.HAS_KEY == 'true' && github.ref == 'refs/heads/main'
+        env:
+          PP_EXPECT_CODE: ${{ github.run_number }}
+        run: |
+          for try in 1 2 3 4 5 6; do
+            if ./gradlew :app:testDebugUnitTest --no-daemon --rerun --tests 'com.lightwave.wait.LiveTest'; then exit 0; fi
+            sleep 20
+          done
+          exit 1
+
+      - name: Keep the APK when it wasn't published
+        if: env.HAS_KEY == 'true' && (github.ref != 'refs/heads/main' || failure())
+        uses: actions/upload-artifact@v4
+        with:
+          name: ParkPulse-AndroidTV
+          path: ${{ runner.temp }}/out/
+          retention-days: 7
