@@ -108,3 +108,14 @@ struct HeatFieldLayer: View {
         .allowsHitTesting(false)
     }
 }
+
+extension View {
+    /// Keeps a menu open after this item is tapped (iPhone and iPad), so several layers can be switched in a row.
+    @ViewBuilder func keepMenuOpen() -> some View {
+        #if os(iOS)
+        menuActionDismissBehavior(.disabled)
+        #else
+        self
+        #endif
+    }
+}

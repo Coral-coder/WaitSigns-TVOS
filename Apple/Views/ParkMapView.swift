@@ -70,10 +70,10 @@ struct ParkMapView: View {
                                 set: { on in if on { layers.insert(l) } else { layers.remove(l) } })) {
                                 Label(l.label, systemImage: l.symbol)
                             }
-                            .menuActionDismissBehavior(.disabled)
+                            .keepMenuOpen()
                         }
                         Toggle(isOn: $heat) { Label("Crowd heat", systemImage: "flame") }
-                            .menuActionDismissBehavior(.disabled)
+                            .keepMenuOpen()
                         if heat {
                             Picker(selection: $heatAhead) {
                                 Text("Now").tag(0)
@@ -85,10 +85,10 @@ struct ParkMapView: View {
                         }
                         Divider()
                         Toggle(isOn: $useParkMap) { Label("Park map", systemImage: "map") }
-                            .menuActionDismissBehavior(.disabled)
+                            .keepMenuOpen()
                         if !useParkMap {
                             Toggle(isOn: $hybrid) { Label("Satellite", systemImage: "globe.americas") }
-                                .menuActionDismissBehavior(.disabled)
+                                .keepMenuOpen()
                         }
                     } label: {
                         Label("Layers", systemImage: "square.3.layers.3d")
