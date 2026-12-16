@@ -25,20 +25,24 @@ jobs:
       - name: SDK interfaces
         run: |
           sdk=$(xcrun --sdk iphoneos --show-sdk-path)
-          echo "$sdk"
-          f=$(find "$sdk/System/Library/Frameworks/SwiftUI.framework" -name "arm64e-apple-ios.swiftinterface" | head -1)
-          echo "== $f"
-          for k in ArrangementView arrangementViewStyle onHingeChange HingeContext "struct Hinge" reservedRegions ReservedRegion toolbarVerticalBehavior toolbarVerticalCompressionBehavior axisBehavior toolbarVerticalEdge sceneAccessory CameraCaptureAccessory defaultTabBarPlacement; do
-            echo "------ $k"
-            grep -n "$k" "$f" | grep -E "available|func |struct |enum |var |case |static |init" | head -12
+          for fw in SwiftUI SwiftUICore; do
+            f=$(find "$sdk/System/Library/Frameworks/$fw.framework" -name "arm64e-apple-ios.swiftinterface" | head -1)
+            echo "=========== $fw $f"
+            for k in "ArrangementView" "arrangementViewStyle" "onHingeChange" "Hinge" "reservedRegions" "ReservedRegion" "toolbarVerticalEdge" "AdaptableTabBarPlacement" "ToolbarVerticalBehavior" "ToolbarItemAxisBehavior"; do
+              echo "------ $k"
+              grep -n "$k" "$f" | grep -E "available|func |struct |enum |var |case |static |init|extension" | head -14
+            done
           done
-          echo "====== Hinge context detail"
-          grep -n -B2 -A25 "struct HingeChangeContext\|struct HingeContext\|public struct Hinge " "$f" | head -120
-          echo "====== ArrangementView detail"
-          grep -n -B4 -A20 "public struct ArrangementView" "$f" | head -80
-          grep -n -A8 "struct SplitArrangementViewStyle\|ArrangementViewStyle where Self ==" "$f" | head -60
-          echo "====== reservedRegions detail"
-          grep -n -B3 -A6 "func reservedRegions" "$f" | head -40
-          grep -n -B2 -A30 "public struct ReservedRegion" "$f" | head -80
-          echo "====== onHingeChange"
-          grep -n -B3 -A6 "func onHingeChange" "$f" | head -30
+          f=$(find "$sdk/System/Library/Frameworks/SwiftUICore.framework" -name "arm64e-apple-ios.swiftinterface" | head -1)
+          g=$(find "$sdk/System/Library/Frameworks/SwiftUI.framework" -name "arm64e-apple-ios.swiftinterface" | head -1)
+          for x in "$f" "$g"; do
+            echo "#### detail in $x"
+            grep -n -B3 -A40 "public struct ArrangementView" "$x" | head -90
+            grep -n -B2 -A12 "func arrangementViewStyle" "$x" | head -30
+            grep -n -B2 -A20 "ArrangementViewStyle where Self ==\|struct .*ArrangementViewStyle" "$x" | head -80
+            grep -n -B3 -A8 "func onHingeChange" "$x" | head -40
+            grep -n -B2 -A30 "public struct HingeChangeContext\|public struct Hinge\b\|public struct Hinge " "$x" | head -120
+            grep -n -B3 -A8 "func reservedRegions" "$x" | head -40
+            grep -n -B2 -A40 "public struct ReservedRegion" "$x" | head -100
+            grep -n -B2 -A16 "public struct AdaptableTabBarPlacement" "$x" | head -40
+          done
