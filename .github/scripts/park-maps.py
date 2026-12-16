@@ -162,10 +162,13 @@ def main(out):
                     key = "service" if t.get("highway") == "service" else k
                     layers[key].append(flat(line))
                 continue
+            if k == "rail":
+                continue  # a railway area (a station yard) is not drawn
             outer, inner = rings_of(el)
             if not outer:
                 continue
-            layers[k].append([flat(r) for r in outer] + [flat(r) for r in inner])
+            # A path drawn as an area (a walkway square) is a plaza; the path layer holds only lines.
+            layers["plaza" if k == "path" else k].append([flat(r) for r in outer] + [flat(r) for r in inner])
         counts = {k: len(v) for k, v in layers.items()}
         print(f'{p["name"]}: {counts}', file=sys.stderr)
         result.append({"name": p["name"], "s": p["s"], "w": p["w"], "n": p["n"], "e": p["e"],

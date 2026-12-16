@@ -23,7 +23,10 @@ jobs:
           sudo xcode-select -s "$best/Contents/Developer"
           xcodebuild -version
       - name: Fetch the park maps
-        run: bash .github/scripts/pre-build.sh
+        run: |
+          mkdir -p shots
+          MAPCHECK_OUT=shots bash .github/scripts/pre-build.sh | tee shots/mapcheck.txt
+          cp Apple/Maps/ParkMaps.json shots/ || true
       - name: Generate the project
         run: |
           brew install --quiet xcodegen

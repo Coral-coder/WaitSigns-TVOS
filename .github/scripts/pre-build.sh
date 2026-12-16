@@ -8,3 +8,9 @@ if ! python3 .github/scripts/park-maps.py Apple/Maps/ParkMaps.json; then
   echo "::warning::Park maps could not be fetched; this build shows Apple Maps."
 fi
 ls -la Apple/Maps
+# Read the maps back with the app's own decoder and drawing code, so a file the app can't read is caught here.
+if [ -s Apple/Maps/ParkMaps.json ] && command -v swiftc >/dev/null; then
+  swiftc -O -o /tmp/mapcheck Apple/Services/ParkMaps.swift .github/scripts/mapcheck/*.swift \
+    && /tmp/mapcheck Apple/Maps/ParkMaps.json ${MAPCHECK_OUT:-} \
+    || echo "::warning::The park maps did not pass the map check; see above."
+fi
