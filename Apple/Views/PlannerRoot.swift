@@ -29,8 +29,9 @@ struct PlannerRoot: View {
         .tint(Theme.gold)
         #if os(iOS)
         .signWhenHalfOpen(model.signWhenHalfOpen, tab: $tab)
-        // No status bar on iPhone (the iPhone Duo included): the app doesn't need it.
-        .statusBarHidden(UIDevice.current.userInterfaceIdiom == .phone)
+        // No status bar on the iPhone Duo; every other device keeps it.
+        .statusBarHidden(model.isDuo)
+        .findDuo(model)
         #endif
         // A new theme redraws every screen with its colours.
         .id("\(model.themeId)-\(model.themeStamp)")

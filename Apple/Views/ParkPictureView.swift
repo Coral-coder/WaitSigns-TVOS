@@ -146,7 +146,8 @@ struct ParkPictureView: View {
                     .position(screen(s.x, s.y, rect, size))
             }
         }
-        ForEach(pins.filter { $0.layer != .rides }) { p in
+        // Shows, meets and dining on the drawn park map; your own picture keeps rides only, as before.
+        ForEach(usingBuiltIn ? pins.filter { $0.layer != .rides } : []) { p in
             let s = fit.spot(lat: p.point.latitude, lon: p.point.longitude)
             if (-0.05...1.05).contains(s.x), (-0.05...1.05).contains(s.y) {
                 Image(systemName: p.layer.symbol)

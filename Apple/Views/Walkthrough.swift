@@ -102,7 +102,7 @@ struct WhatsNewView: View {
     var body: some View {
         NavigationStack {
             List {
-                ForEach(Self.items, id: \.1) { s, t, d in
+                ForEach(Self.items.filter { DuoDevice.seen || !$0.1.hasPrefix("iPhone Duo") }, id: \.1) { s, t, d in
                     HStack(alignment: .top, spacing: 14) {
                         Image(systemName: s).font(.title2).foregroundStyle(Theme.gold).frame(width: 34)
                         VStack(alignment: .leading, spacing: 3) {

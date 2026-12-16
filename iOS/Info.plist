@@ -73,10 +73,6 @@
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
-	<key>UIStatusBarHidden~iphone</key>
-	<true/>
-	<key>UIViewControllerBasedStatusBarAppearance~iphone</key>
-	<false/>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

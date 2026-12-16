@@ -108,6 +108,8 @@ final class PlannerModel {
     var showReturnTimes: Bool = UserDefaults.standard.bool(forKey: "planner.showReturnTimes") {
         didSet { UserDefaults.standard.set(showReturnTimes, forKey: "planner.showReturnTimes") }
     }
+    /// True on an iPhone Duo (a screen with a fold), so Duo-only layout never reaches other devices.
+    var isDuo: Bool = DuoDevice.seen
     /// iPhone Duo: opening it part way switches to the Sign tab. On unless turned off.
     var signWhenHalfOpen: Bool = UserDefaults.standard.object(forKey: "planner.signWhenHalfOpen") as? Bool ?? true {
         didSet { UserDefaults.standard.set(signWhenHalfOpen, forKey: "planner.signWhenHalfOpen") }

@@ -6,12 +6,13 @@ import SwiftUI
 /// Now tab. On an iPhone whose screen is wide (the open iPhone Duo), the park map sits beside the waits.
 struct NowTab: View {
     #if os(iOS)
+    @Environment(PlannerModel.self) private var model
     @Environment(\.horizontalSizeClass) private var width
     #endif
 
     var body: some View {
         #if os(iOS)
-        if #available(iOS 27.1, *), width == .regular, UIDevice.current.userInterfaceIdiom == .phone {
+        if #available(iOS 27.1, *), model.isDuo, width == .regular {
             ArrangementView {
                 NowView()
             } secondary: {
@@ -113,8 +114,41 @@ struct ShortWaitsBoard: View {
     }
 }
 
+/// Whether this device is an iPhone Duo. The iOS 27.1 SDK reports a fold as a "division" region,
+/// open or not; no other iPhone, iPad, Mac or Apple TV has one. Once seen it's kept for this device model,
+/// so the closed outer screen counts too.
+enum DuoDevice {
+    static var machine: String {
+        var u = utsname()
+        uname(&u)
+        return withUnsafeBytes(of: &u.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+    }
+    static var key: String { "device.hasFold.\(machine)" }
+    static var seen: Bool { UserDefaults.standard.bool(forKey: key) }
+    static func mark() { UserDefaults.standard.set(true, forKey: key) }
+}
+
 #if os(iOS)
 extension View {
+    /// Looks for a fold in the screen and marks the device as an iPhone Duo when it finds one.
+    func findDuo(_ model: PlannerModel) -> some View {
+        background {
+            GeometryReader { g in
+                Color.clear
+                    .onAppear { check(g, model) }
+                    .onChange(of: g.size) { check(g, model) }
+            }
+        }
+    }
+
+    private func check(_ g: GeometryProxy, _ model: PlannerModel) {
+        guard !model.isDuo, UIDevice.current.userInterfaceIdiom == .phone else { return }
+        if #available(iOS 27.1, *), !g.reservedRegions(kind: .division, options: .includeInactive).isEmpty {
+            DuoDevice.mark()
+            model.isDuo = true
+        }
+    }
+
     /// Opening an iPhone Duo part way switches to the Sign tab, when that's turned on in Settings.
     @ViewBuilder
     func signWhenHalfOpen(_ on: Bool, tab: Binding<Int>) -> some View {
