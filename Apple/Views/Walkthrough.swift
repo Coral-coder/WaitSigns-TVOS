@@ -94,6 +94,7 @@ struct WhatsNewView: View {
     @Environment(\.dismiss) private var dismiss
 
     static let items: [(String, String, String)] = [
+        ("map", "Clean park maps", "The Map tab draws each park itself: paths, water, gardens and buildings, no labels, with live waits on top. Built from OpenStreetMap. Apple Maps is still under Layers."),
         ("rectangle.split.2x1", "iPhone Duo, open", "Now shows the park map beside the waits."),
         ("laptopcomputer", "iPhone Duo, half open", "Opening it part way goes to the Sign: the sign above the fold, the shortest waits below. Turn it off in Settings."),
     ]

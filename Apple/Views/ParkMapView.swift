@@ -19,8 +19,10 @@ struct ParkMapView: View {
     @State private var heatNote: String?
     /// Minutes ahead for the crowd heat: 0 is now, else the ride model's prediction.
     @State private var heatAhead = 0
-    /// Show your own map picture for the park in place of Apple Maps.
-    @AppStorage("map.usePicture") private var usePicture = false
+    /// The clean park map (drawn from OpenStreetMap, or your own picture) in place of Apple Maps. On unless turned off.
+    @AppStorage("map.useParkMap") private var useParkMap = true
+    @State private var drawn: ParkMaps.Drawn?
+    @State private var drawnFor: String?
     @State private var path: [String] = []
 
     var body: some View {
@@ -32,7 +34,14 @@ struct ParkMapView: View {
                         ContentUnavailableView("No places yet",
                                                systemImage: "map",
                                                description: Text("Park Pulse is still reading where everything is in \(b.name)."))
-                    } else if usePicture {
+                    } else if useParkMap, drawnFor != b.id {
+                        ProgressView("Drawing the park map")
+                            .task(id: b.id) {
+                                drawn = await ParkMaps.drawn(for: pins.filter { $0.layer == .rides }
+                                    .map { (lat: $0.point.latitude, lon: $0.point.longitude) })
+                                drawnFor = b.id
+                            }
+                    } else if useParkMap, drawn != nil || ParkPicture.hasImage(b.id) {
                         picture(b, pins)
                     } else {
                         map(b, pins)
@@ -69,8 +78,8 @@ struct ParkMapView: View {
                             }
                         }
                         Divider()
-                        Toggle(isOn: $usePicture) { Label("Your map picture", systemImage: "photo") }
-                        if !usePicture {
+                        Toggle(isOn: $useParkMap) { Label("Park map", systemImage: "map") }
+                        if !useParkMap {
                             Toggle(isOn: $hybrid) { Label("Satellite", systemImage: "globe.americas") }
                         }
                     } label: {
@@ -91,7 +100,7 @@ struct ParkMapView: View {
 
     private func picture(_ b: ParkBoard, _ pins: [MapPin]) -> some View {
         ParkPictureView(board: b, pins: pins.filter { layers.contains($0.layer) }, heat: heat ? heatSpots : [],
-                        closures: model.soon[b.id]?.closures ?? []) { id in path.append(id) }
+                        closures: model.soon[b.id]?.closures ?? [], builtIn: drawn) { id in path.append(id) }
             .id(b.id)
             .safeAreaInset(edge: .top) {
                 if heat, let heatNote { Text(heatNote).font(.caption2).foregroundStyle(Theme.dim).padding(.horizontal) }

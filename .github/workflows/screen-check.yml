@@ -4,7 +4,7 @@ name: Screen check
 
 on:
   push:
-    branches: ['**/sign-fix', '**/duo']
+    branches: ['**/sign-fix', '**/duo', '**/park-map']
     paths-ignore: ['Server/**']
   workflow_dispatch:
 
@@ -22,6 +22,8 @@ jobs:
           best=$(ls -d /Applications/Xcode*.app | grep -iv beta | sort -V | tail -1)
           sudo xcode-select -s "$best/Contents/Developer"
           xcodebuild -version
+      - name: Fetch the park maps
+        run: bash .github/scripts/pre-build.sh
       - name: Generate the project
         run: |
           brew install --quiet xcodegen
@@ -58,8 +60,8 @@ jobs:
             if [ -z "$ds" ]; then xcrun simctl io "$udid" screenshot "shots/$1.png" || true; return; fi
             for d in $ds; do xcrun simctl io "$udid" screenshot $d "shots/$1-d${d#--display=}.png" || true; done
           }
-          # Now (map beside the waits when the screen is wide), then the Sign.
-          for t in 0 4; do
+          # The Map tab (the drawn park map), then Now.
+          for t in 1 0; do
             xcrun simctl terminate "$udid" com.lightwave.wait || true
             sleep 2
             xcrun simctl launch "$udid" com.lightwave.wait -startTab $t -signFirst 1 \
