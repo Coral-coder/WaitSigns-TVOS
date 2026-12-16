@@ -7,7 +7,8 @@ Usage: park-maps.py OUT.json
 """
 import json, math, sys, time, urllib.parse, urllib.request
 
-ENDPOINTS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
+ENDPOINTS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter",
+             "https://overpass.kumi.systems/api/interpreter"]
 # Wide boxes (south, west, north, east) around the resorts; every theme park inside is drawn.
 AREAS = [
     (28.33, -81.62, 28.45, -81.50),   # Walt Disney World
@@ -18,7 +19,7 @@ SCALE = 1e6  # coordinates stored as whole micro-degrees from the map's corner
 
 def overpass(q):
     last = None
-    for attempt in range(3):
+    for attempt in range(4):
         for url in ENDPOINTS:
             try:
                 req = urllib.request.Request(url, data=urllib.parse.urlencode({"data": q}).encode(),
@@ -28,8 +29,8 @@ def overpass(q):
             except Exception as e:  # try the next server, then again after a pause
                 last = e
                 print(f"  {url}: {e}", file=sys.stderr)
-        time.sleep(20 * (attempt + 1))
-    raise SystemExit(f"Overpass unreachable: {last}")
+        time.sleep(15 * (attempt + 1))
+    raise RuntimeError(f"Overpass unreachable: {last}")
 
 
 def rings_of(el):
@@ -92,7 +93,11 @@ def main(out):
     parks = []
     for (s, w, n, e) in AREAS:
         bb = f"{s},{w},{n},{e}"
-        found = overpass(f'[out:json][timeout:120];(way["tourism"="theme_park"]({bb});relation["tourism"="theme_park"]({bb}););out geom;')
+        try:
+            found = overpass(f'[out:json][timeout:120];(way["tourism"="theme_park"]({bb});relation["tourism"="theme_park"]({bb}););out geom;')
+        except RuntimeError as e:
+            print(f"Park outlines in {bb}: skipped, {e}", file=sys.stderr)
+            continue
         for el in found.get("elements", []):
             outer, _ = rings_of(el)
             if not outer:
@@ -121,19 +126,28 @@ def main(out):
     result = []
     for p in parks:
         bb = f'{p["s"]},{p["w"]},{p["n"]},{p["e"]}'
-        q = f'''[out:json][timeout:180];(
-          way["natural"~"^(water|wood|scrub|grassland|wetland)$"]({bb});
+        # Three smaller queries per park; one big one times out on the busy public servers.
+        parts = [
+            f'''way["natural"~"^(water|wood|scrub|grassland|wetland)$"]({bb});
           relation["natural"~"^(water|wood|scrub|wetland)$"]({bb});
           way["waterway"="riverbank"]({bb});
           way["landuse"~"^(grass|forest|meadow|recreation_ground|village_green|flowerbed)$"]({bb});
-          way["leisure"~"^(park|garden)$"]({bb});
-          way["building"]({bb});
-          relation["building"]({bb});
-          way["highway"~"^(footway|pedestrian|path|steps|service|living_street|cycleway|track)$"]({bb});
+          way["leisure"~"^(park|garden)$"]({bb});''',
+            f'''way["building"]({bb});
+          relation["building"]({bb});''',
+            f'''way["highway"~"^(footway|pedestrian|path|steps|service|living_street|cycleway|track)$"]({bb});
           way["area:highway"]({bb});
-          way["railway"~"^(narrow_gauge|monorail|rail|light_rail|miniature)$"]({bb});
-        );out geom;'''
-        data = overpass(q)
+          way["railway"~"^(narrow_gauge|monorail|rail|light_rail|miniature)$"]({bb});''',
+        ]
+        data = {"elements": []}
+        try:
+            for part in parts:
+                data["elements"] += overpass(f"[out:json][timeout:180];({part});out geom;").get("elements", [])
+                time.sleep(2)
+        except RuntimeError as e:
+            # Skip this park; the app shows Apple Maps for a park with no drawn map.
+            print(f'{p["name"]}: skipped, {e}', file=sys.stderr)
+            continue
         def xy(pt):
             return [round((pt[1] - p["w"]) * SCALE), round((p["n"] - pt[0]) * SCALE)]
         def flat(ring):
