@@ -67,7 +67,7 @@ jobs:
           for t in 1 0; do
             xcrun simctl terminate "$udid" com.lightwave.wait || true
             sleep 2
-            xcrun simctl launch "$udid" com.lightwave.wait -startTab $t -signFirst 1 \
+            xcrun simctl launch "$udid" com.lightwave.wait -startTab $t -signFirst 1 -shotNoPrompt 1 \
               -planner.walkthroughDone YES -planner.lastSeenBuild "$build" >> shots/console.txt 2>&1
             sleep 12; shoot "tab$t-a"
             sleep 10; shoot "tab$t-b"
