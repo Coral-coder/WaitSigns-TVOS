@@ -1,0 +1,12 @@
+total 2936
+drwxr-xr-x  3 runner  staff       96 Dec 16 13:33 .
+drwxr-xr-x  6 runner  staff      192 Dec 16 12:47 ..
+-rw-r--r--  1 runner  staff  1500163 Dec 16 13:33 ParkMaps.json
+Magic Kingdom: found as Magic Kingdom, drawn 4096x3570
+Disney's Animal Kingdom: found as Disney's Animal Kingdom, drawn 3300x4096
+EPCOT: found as EPCOT, drawn 3942x4096
+Universal Epic Universe: found as Universal Epic Universe, drawn 3039x4096
+Disney's Hollywood Studios: found as Disney's Hollywood Studios, drawn 2842x4096
+Universal Studios Florida: found as Universal Studios Florida, drawn 3526x4096
+Universal Islands of Adventure: found as Universal Islands of Adventure, drawn 4030x4096
+Heat check: field 290x277 drawn over Magic Kingdom
