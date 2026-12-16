@@ -53,14 +53,15 @@ jobs:
           xcrun simctl privacy "$udid" grant location-always com.lightwave.wait || true
           mkdir -p shots
           # Each sign drawing variant, starting on the first ride-wait page: shots before and after one change of screen.
-          for v in 5 6 7 8; do
+          for v in 0; do
             xcrun simctl terminate "$udid" com.lightwave.wait || true
             sleep 2
-            xcrun simctl launch "$udid" com.lightwave.wait -startTab 4 -signVariant $v -signFirst 1 \
+            xcrun simctl launch "$udid" com.lightwave.wait -startTab 4 -signFirst 1 \
               -planner.walkthroughDone YES -planner.lastSeenBuild "$build" >> shots/console.txt 2>&1
             sleep 10; xcrun simctl io "$udid" screenshot "shots/v$v-a.png" || true
             sleep 4;  xcrun simctl io "$udid" screenshot "shots/v$v-b.png" || true
             sleep 8;  xcrun simctl io "$udid" screenshot "shots/v$v-c.png" || true
+            for k in $(seq -w 1 12); do sleep 8; xcrun simctl io "$udid" screenshot "shots/r$k.png" || true; done
           done
           xcrun simctl spawn "$udid" log show --last 4m --predicate 'process == "ParkWait"' --style compact > shots/log.txt 2>&1 || true
           ls ~/Library/Logs/DiagnosticReports/ 2>/dev/null | grep -i parkwait > shots/crashes.txt || true

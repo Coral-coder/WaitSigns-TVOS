@@ -53,27 +53,10 @@ struct ScaledSignView: View {
     var body: some View {
         GeometryReader { geo in
             let scale = min(geo.size.width / 1920, geo.size.height / 1080)
-            let v = SignTest.variant
-            Group {
-                if v == 2 {
-                    SignView(host: host).frame(width: 1920, height: 1080).drawingGroup().scaleEffect(scale)
-                } else if v == 3 {
-                    SignView(host: host).frame(width: 1920, height: 1080).compositingGroup().scaleEffect(scale)
-                } else if v == 5 {
-                    TimelineView(.periodic(from: .now, by: 1)) { _ in
-                        SignView(host: host).frame(width: 1920, height: 1080).scaleEffect(scale)
-                    }
-                } else if v == 6 {
-                    if scale > 0.05 { SignView(host: host).frame(width: 1920, height: 1080).scaleEffect(scale) }
-                } else if v == 7 {
-                    SignView(host: host).frame(width: geo.size.width, height: geo.size.height)
-                } else if v == 8 {
-                    SignView(host: host).frame(width: 1920, height: 1080).scaleEffect(scale).id(scale)
-                } else {
-                    SignView(host: host).frame(width: 1920, height: 1080).scaleEffect(scale)
-                }
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
+            SignView(host: host)
+                .frame(width: 1920, height: 1080)
+                .scaleEffect(scale)
+                .frame(width: geo.size.width, height: geo.size.height)
         }
         .background(Theme.background)
     }
@@ -103,7 +86,7 @@ struct SignView: View {
                     .padding(.top, host.signSettings.streamers ? 56 : 0)
                     .padding(.bottom, host.signSettings.ticker ? 48 : 0)
                     .id(slide.id)
-                    .transition(SignTest.variant == 1 ? .identity : .opacity)
+                    .transition(.opacity)
             }
             if host.signSettings.streamers {
                 VStack { Streamers().frame(height: 150); Spacer() }
@@ -155,7 +138,7 @@ struct SignView: View {
                   let i = buildSlides().firstIndex(where: { $0.screen == screen }) else { return }
             withAnimation(.easeInOut(duration: 0.6)) { index = i }
         }
-        .animation(SignTest.variant == 1 ? nil : .easeInOut(duration: 0.8), value: index)
+        .animation(.easeInOut(duration: 0.8), value: index)
     }
 
     private struct TimerKey: Equatable {
@@ -269,8 +252,7 @@ struct SignView: View {
     }
 }
 
-/// Test hooks for the simulator screen check (launch arguments); both are 0 on a real install.
+/// Test hook for the simulator screen check (a launch argument); 0 on a real install.
 enum SignTest {
-    static var variant: Int { UserDefaults.standard.integer(forKey: "signVariant") }
     static var firstIndex: Int { UserDefaults.standard.integer(forKey: "signFirst") }
 }

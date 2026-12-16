@@ -85,7 +85,9 @@ struct TickerBar: View {
                     label(text)
                 }
                 .offset(x: x)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                // minWidth 0 keeps the bar as wide as the sign. Without it the bar takes the width of the
+                // whole scrolling line, the sign grows to match, and its screens are drawn off the edges.
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             }
             .onPreferenceChange(TickerWidth.self) { width = max($0, 1) }
             .frame(height: 64)
