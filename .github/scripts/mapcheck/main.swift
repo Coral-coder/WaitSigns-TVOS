@@ -15,7 +15,7 @@ do {
         let pts = (0..<9).map { i in (lat: p.s + (p.n - p.s) * (0.3 + 0.2 * Double(i % 3)),
                                       lon: p.w + (p.e - p.w) * (0.3 + 0.2 * Double(i / 3))) }
         let found = ParkMaps.park(for: pts, in: file.parks)?.name
-        guard let img = ParkMaps.render(p, scale: file.scale) else { print("\(p.name): could not draw"); failed = true; continue }
+        guard let img = ParkMaps.render(p, scale: file.scale)?.image else { print("\(p.name): could not draw"); failed = true; continue }
         print("\(p.name): found as \(found ?? "nothing"), drawn \(img.width)x\(img.height)")
         if found != p.name { failed = true }
         if let outDir {
@@ -32,7 +32,8 @@ do {
     // Heat check: the app's own heat field drawn over Magic Kingdom from sample waits spread over the park,
     // so the look can be seen when the park is closed. Only for the picture; nothing here ships.
     if let outDir, let p = file.parks.first(where: { $0.name == "Magic Kingdom" }),
-       let base = ParkMaps.render(p, scale: file.scale, longSide: 1400) {
+       let drawn = ParkMaps.render(p, scale: file.scale, longSide: 1400) {
+        let base = drawn.image
         let waits: [Double] = [5, 10, 20, 35, 45, 60, 75, 90, 15, 30, 50, 70, 25, 40, 55, 85]
         var spots: [HeatSpot] = []
         for i in 0..<waits.count {
@@ -47,8 +48,8 @@ do {
                                 space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
             ctx.draw(base, in: CGRect(x: 0, y: 0, width: W, height: H))
             ctx.interpolationQuality = .high
-            ctx.draw(f.image, in: CGRect(x: (f.w - p.w) / (p.e - p.w) * W, y: (f.s - p.s) / (p.n - p.s) * H,
-                                         width: (f.e - f.w) / (p.e - p.w) * W, height: (f.n - f.s) / (p.n - p.s) * H))
+            ctx.draw(f.image, in: CGRect(x: (f.w - drawn.w) / (drawn.e - drawn.w) * W, y: (f.s - drawn.s) / (drawn.n - drawn.s) * H,
+                                         width: (f.e - f.w) / (drawn.e - drawn.w) * W, height: (f.n - f.s) / (drawn.n - drawn.s) * H))
             let url = URL(fileURLWithPath: "\(outDir)/heat-MagicKingdom.png") as CFURL
             let dest = CGImageDestinationCreateWithURL(url, UTType.png.identifier as CFString, 1, nil)!
             CGImageDestinationAddImage(dest, ctx.makeImage()!, nil)

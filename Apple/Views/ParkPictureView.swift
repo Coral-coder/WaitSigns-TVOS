@@ -273,12 +273,14 @@ struct ParkPictureView: View {
 
     // MARK: Geometry
 
-    /// Where the picture sits, unzoomed, to fit the space.
+    /// Where the picture sits, unzoomed: the drawn park map fills the space, your own picture fits it.
     private func fitRect(in size: CGSize) -> CGRect {
         guard pixelSize.width > 0, pixelSize.height > 0, size.width > 0, size.height > 0 else {
             return CGRect(origin: .zero, size: size)
         }
-        let s = min(size.width / pixelSize.width, size.height / pixelSize.height)
+        // The drawn park map fills the space (pinch and drag to see the rest); your own picture fits.
+        let s = usingBuiltIn ? max(size.width / pixelSize.width, size.height / pixelSize.height)
+                             : min(size.width / pixelSize.width, size.height / pixelSize.height)
         let w = pixelSize.width * s, h = pixelSize.height * s
         return CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h)
     }
