@@ -52,16 +52,22 @@ jobs:
           xcrun simctl privacy "$udid" grant location com.lightwave.wait || true
           xcrun simctl privacy "$udid" grant location-always com.lightwave.wait || true
           mkdir -p shots
+          # The Duo has two displays (inner and outer); shoot each one that simctl lists.
+          shoot() {
+            ds=$(xcrun simctl io "$udid" screenshot /tmp/probe.png 2>&1 | grep -oE -- '--display=[0-9]+' || true)
+            if [ -z "$ds" ]; then xcrun simctl io "$udid" screenshot "shots/$1.png" || true; return; fi
+            for d in $ds; do xcrun simctl io "$udid" screenshot $d "shots/$1-d${d#--display=}.png" || true; done
+          }
           # Now (map beside the waits when the screen is wide), then the Sign.
           for t in 0 4; do
             xcrun simctl terminate "$udid" com.lightwave.wait || true
             sleep 2
             xcrun simctl launch "$udid" com.lightwave.wait -startTab $t -signFirst 1 \
               -planner.walkthroughDone YES -planner.lastSeenBuild "$build" >> shots/console.txt 2>&1
-            sleep 12; xcrun simctl io "$udid" screenshot "shots/tab$t-a.png" || true
-            sleep 10; xcrun simctl io "$udid" screenshot "shots/tab$t-b.png" || true
+            sleep 12; shoot "tab$t-a"
+            sleep 10; shoot "tab$t-b"
           done
-          for k in $(seq -w 1 6); do sleep 8; xcrun simctl io "$udid" screenshot "shots/r$k.png" || true; done
+          for k in $(seq -w 1 4); do sleep 8; shoot "r$k"; done
           xcrun simctl spawn "$udid" log show --last 4m --predicate 'process == "ParkWait"' --style compact > shots/log.txt 2>&1 || true
           ls ~/Library/Logs/DiagnosticReports/ 2>/dev/null | grep -i parkwait > shots/crashes.txt || true
           for f in ~/Library/Logs/DiagnosticReports/ParkWait*; do [ -f "$f" ] && cp "$f" shots/; done
