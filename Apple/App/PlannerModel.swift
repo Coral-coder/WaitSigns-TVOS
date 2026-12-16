@@ -108,6 +108,10 @@ final class PlannerModel {
     var showReturnTimes: Bool = UserDefaults.standard.bool(forKey: "planner.showReturnTimes") {
         didSet { UserDefaults.standard.set(showReturnTimes, forKey: "planner.showReturnTimes") }
     }
+    /// iPhone Duo: opening it part way switches to the Sign tab. On unless turned off.
+    var signWhenHalfOpen: Bool = UserDefaults.standard.object(forKey: "planner.signWhenHalfOpen") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(signWhenHalfOpen, forKey: "planner.signWhenHalfOpen") }
+    }
     /// The home server's next-hour picks at the top of Now.
     var showPicks: Bool = UserDefaults.standard.object(forKey: "planner.showPicks") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showPicks, forKey: "planner.showPicks"); refreshSoon() }
