@@ -22,27 +22,13 @@ jobs:
         run: |
           xcrun simctl list devicetypes | grep -i -E "iphone" | tail -15
           xcrun simctl list devices available | grep -i -E "duo|fold" || echo "no Duo simulator"
-      - name: SDK interfaces
+      - name: Hinge detail and simulator posture
         run: |
           sdk=$(xcrun --sdk iphoneos --show-sdk-path)
-          for fw in SwiftUI SwiftUICore; do
-            f=$(find "$sdk/System/Library/Frameworks/$fw.framework" -name "arm64e-apple-ios.swiftinterface" | head -1)
-            echo "=========== $fw $f"
-            for k in "ArrangementView" "arrangementViewStyle" "onHingeChange" "Hinge" "reservedRegions" "ReservedRegion" "toolbarVerticalEdge" "AdaptableTabBarPlacement" "ToolbarVerticalBehavior" "ToolbarItemAxisBehavior"; do
-              echo "------ $k"
-              grep -n "$k" "$f" | grep -E "available|func |struct |enum |var |case |static |init|extension" | head -14
-            done
-          done
           f=$(find "$sdk/System/Library/Frameworks/SwiftUICore.framework" -name "arm64e-apple-ios.swiftinterface" | head -1)
+          sed -n '16790,16840p' "$f"
           g=$(find "$sdk/System/Library/Frameworks/SwiftUI.framework" -name "arm64e-apple-ios.swiftinterface" | head -1)
-          for x in "$f" "$g"; do
-            echo "#### detail in $x"
-            grep -n -B3 -A40 "public struct ArrangementView" "$x" | head -90
-            grep -n -B2 -A12 "func arrangementViewStyle" "$x" | head -30
-            grep -n -B2 -A20 "ArrangementViewStyle where Self ==\|struct .*ArrangementViewStyle" "$x" | head -80
-            grep -n -B3 -A8 "func onHingeChange" "$x" | head -40
-            grep -n -B2 -A30 "public struct HingeChangeContext\|public struct Hinge\b\|public struct Hinge " "$x" | head -120
-            grep -n -B3 -A8 "func reservedRegions" "$x" | head -40
-            grep -n -B2 -A40 "public struct ReservedRegion" "$x" | head -100
-            grep -n -B2 -A16 "public struct AdaptableTabBarPlacement" "$x" | head -40
-          done
+          sed -n '31355,31372p' "$g"
+          xcrun simctl help 2>&1 | head -60
+          xcrun simctl help 2>&1 | grep -i -E "hinge|posture|fold|display" || echo "no posture command in simctl help"
+          xcrun simctl list devicetypes | grep -i duo
