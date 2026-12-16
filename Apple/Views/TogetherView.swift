@@ -45,7 +45,7 @@ struct TogetherView: View {
                         }
                         .disabled(model.currentBoard == nil)
                     } footer: {
-                        Text("Uses SharePlay on a FaceTime call. Everyone with ParkWait joins the same list.")
+                        Text("Uses SharePlay on a FaceTime call. Everyone with Park Pulse joins the same list.")
                     }
                     if let n = g.note { Section { Text(n).foregroundStyle(Theme.rose) } }
                 }

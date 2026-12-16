@@ -155,6 +155,16 @@ def test_api(db):
     assert c.post("/v1/parks/p1/bands", json={"bands": 1}).status_code == 401
     d = c.get("/v1/parks/p1/bands", headers=h).json()
     assert d["now"]["bands"] == 42 and d["stored"] == 1 and d["today"][0]["bands"] == 42
+    # Beacon sightings tied to the phone's GPS fix; a bad fix or a broken read is skipped.
+    reads = [{"b": "U1", "p": "e40a01", "r": -60 - i, "lat": 28.4180 + i * 1e-6, "lon": -81.5810, "acc": 5, "ts": 0}
+             for i in range(4)] + [{"b": "U1", "r": -50, "lat": 28.5, "lon": -81.5, "acc": 80}, {"b": "U2"}]
+    r = c.post("/v1/parks/p1/beacons", headers={**h, "X-ParkWait-Device": "iPhone"}, json={"reads": reads})
+    assert r.status_code == 200 and r.json()["stored"] == 4 and r.json()["skipped"] == 2
+    assert c.post("/v1/parks/p1/beacons", headers=h, json={"nope": 1}).status_code == 400
+    assert c.post("/v1/parks/nope/beacons", headers=h, json={"reads": []}).status_code == 404
+    assert c.post("/v1/parks/p1/beacons", json={"reads": []}).status_code == 401
+    b = {x["id"]: x for x in c.get("/v1/parks/p1/beacons", headers=h).json()["beacons"]}
+    assert set(b) == {"U1", "payload:E40A01"} and b["U1"]["reads"] == 4 and b["U1"]["spread_m"] < 1
 
 
 def test_predictions_for_the_app(db):
@@ -511,3 +521,23 @@ def test_history_closures_and_shows(db, monkeypatch):
     assert res[fname] == "1 closures", res  # the overnight -999 run is not a stop
     c = db.one("SELECT start_ts, end_ts FROM ride_closures")
     assert c["end_ts"] - c["start_ts"] == 30 * 60
+
+
+def test_beacon_places(db):
+    now = 1_800_000_000
+    # A beacon heard from 40 m away (weak) and 2 m away (strong): it sits near the strong fixes.
+    near = [{"b": "A", "p": "", "r": -55, "lat": 28.41800, "lon": -81.58100, "acc": 4, "ts": now} for _ in range(5)]
+    far = [{"b": "A", "p": "", "r": -90, "lat": 28.41836, "lon": -81.58100, "acc": 4, "ts": now} for _ in range(20)]
+    assert analysis.beacon_record(db, "p1", "a", near + far, now=now)["stored"] == 25
+    a = analysis.beacon_places(db, "p1")["beacons"][0]
+    assert a["id"] == "A" and abs(a["lat"] - 28.418) < 5e-5 and a["reads"] == 25 and a["best_rssi"] == -55
+    # The same payload sent from two places far apart shows a wide spread, so it doesn't pin a place.
+    two = [{"b": "B", "p": "EF0501", "r": -60, "lat": 28.4180, "lon": -81.5810, "acc": 4, "ts": now},
+           {"b": "C", "p": "EF0501", "r": -60, "lat": 28.4200, "lon": -81.5810, "acc": 4, "ts": now},
+           {"b": "C", "p": "EF0501", "r": -60, "lat": 28.4200, "lon": -81.5810, "acc": 4, "ts": now}]
+    analysis.beacon_record(db, "p1", "a", two, now=now)
+    p = {x["id"]: x for x in analysis.beacon_places(db, "p1", min_reads=3)["beacons"]}["payload:EF0501"]
+    assert p["spread_m"] > 50
+    # Old readings go after 60 days.
+    analysis.beacon_record(db, "p1", "a", [], now=now + 61 * 86400)
+    assert analysis.beacon_places(db, "p1")["stored"] == 0

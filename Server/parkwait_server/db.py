@@ -35,6 +35,10 @@ CREATE TABLE IF NOT EXISTS band_counts(
   park_id TEXT, ts INTEGER, device TEXT, bands INTEGER, window_s INTEGER,
   PRIMARY KEY(park_id, ts, device));
 CREATE INDEX IF NOT EXISTS band_counts_ts ON band_counts(park_id, ts);
+CREATE TABLE IF NOT EXISTS beacon_reads(
+  park_id TEXT, ts INTEGER, device TEXT, beacon TEXT, payload TEXT, rssi INTEGER,
+  lat REAL, lon REAL, acc REAL);
+CREATE INDEX IF NOT EXISTS beacon_reads_park ON beacon_reads(park_id, beacon);
 CREATE TABLE IF NOT EXISTS shows(
   entity_id TEXT, park_id TEXT, start_ts INTEGER, end_ts INTEGER, kind TEXT, name TEXT, source TEXT,
   PRIMARY KEY(entity_id, start_ts, source));

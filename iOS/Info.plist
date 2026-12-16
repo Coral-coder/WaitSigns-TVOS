@@ -9,7 +9,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>ParkWait</string>
+	<string>Park Pulse</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -45,21 +45,21 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>ParkWait reads the code on your home server to connect to it.</string>
+	<string>Park Pulse reads the code on your home server to connect to it.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_parkwait._tcp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>ParkWait copies the wait times your Apple TV has recorded so it can learn from them.</string>
+	<string>Park Pulse copies the wait times your Apple TV has recorded so it can learn from them.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>ParkWait notices when you arrive at or leave a park, even when it's closed, so it switches to that park and sends rain and park hop alerts only while you're there.</string>
+	<string>Park Pulse notices when you arrive at or leave a park, even when it's closed, so it switches to that park and sends rain and park hop alerts only while you're there.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>ParkWait counts the MagicBands near you while it's open, to show how crowded the park is. Only the number is kept.</string>
+	<string>Park Pulse counts the MagicBands near you while it's open, to show how crowded the park is, and hears the park's beacons to map them and place you. Band counts and beacon sightings go only to your home server.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>ParkWait uses where you are to switch to the park you're in and work out walking times to rides.</string>
+	<string>Park Pulse uses where you are to switch to the park you're in and work out walking times to rides.</string>
 	<key>NSMotionUsageDescription</key>
-	<string>ParkWait shows today's steps and walking distance.</string>
+	<string>Park Pulse shows today's steps and walking distance.</string>
 	<key>NSSupportsGroupActivities</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>ParkWait</string>
+	<string>Park Pulse</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -38,9 +38,9 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>ParkWait links to your ESP32 transmitter to light up bands during shows.</string>
+	<string>Park Pulse links to your ESP32 transmitter to light up bands during shows.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>ParkWait runs a small page on your home network so your phone can send photos, shows and settings to the TV.</string>
+	<string>Park Pulse runs a small page on your home network so your phone can send photos, shows and settings to the TV.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_parkwait._tcp</string>

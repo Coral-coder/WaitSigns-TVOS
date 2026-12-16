@@ -1,4 +1,7 @@
+import CoreGraphics
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 /// A map picture you add for one park, kept on this device only, and the points that line it up with the real
 /// park. Each anchor ties a spot on the picture (as a fraction of its width and height, top-left 0,0) to a
@@ -16,6 +19,8 @@ struct ParkPicture: Codable, Equatable {
 
     let parkId: String
     var anchors: [Anchor] = []
+    /// Who the picture belongs to, shown under it (set to "Map © Disney" for a park map PDF).
+    var credit: String?
 
     // MARK: Storage (this device only)
 
@@ -41,6 +46,30 @@ struct ParkPicture: Codable, Equatable {
     static func remove(_ park: String) {
         try? FileManager.default.removeItem(at: fileURL(park))
         UserDefaults.standard.removeObject(forKey: "parkPicture.\(park)")
+    }
+
+    /// The first page of a PDF map drawn as a picture, 4096 pixels on its long side, as JPEG.
+    static func renderPDF(_ url: URL, longSide: CGFloat = 4096) -> Data? {
+        guard let doc = CGPDFDocument(url as CFURL), let page = doc.page(at: 1) else { return nil }
+        let box = page.getBoxRect(.cropBox)
+        guard box.width > 0, box.height > 0 else { return nil }
+        let s = longSide / max(box.width, box.height)
+        let w = Int(box.width * s), h = Int(box.height * s)
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.interpolationQuality = .high
+        ctx.scaleBy(x: s, y: s)
+        ctx.translateBy(x: -box.minX, y: -box.minY)
+        ctx.drawPDFPage(page)
+        guard let img = ctx.makeImage() else { return nil }
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, img, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return out as Data
     }
 
     // MARK: Fit

@@ -188,6 +188,23 @@ def make_app(db, cfg, recorder):
         park_or_404(park_id)
         return analysis.band_density(db, park_id)
 
+    @app.post("/v1/parks/{park_id}/beacons", dependencies=[Depends(auth)])
+    async def beacons_post(park_id: str, request: Request):
+        park_or_404(park_id)
+        try:
+            body = await request.json()
+            reads = body["reads"]
+            assert isinstance(reads, list)
+        except Exception:
+            raise HTTPException(400, "Send {\"reads\": [...]}")
+        device = request.headers.get("x-parkwait-device") or getattr(request.state, "person", "?")
+        return analysis.beacon_record(db, park_id, device, reads)
+
+    @app.get("/v1/parks/{park_id}/beacons", dependencies=[Depends(auth)])
+    def beacons_get(park_id: str):
+        park_or_404(park_id)
+        return analysis.beacon_places(db, park_id)
+
     @app.get("/", response_class=HTMLResponse, dependencies=[Depends(auth)])
     def page():
         s = status()

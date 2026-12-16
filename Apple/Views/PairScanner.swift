@@ -78,7 +78,7 @@ struct PairScannerView: View {
                                 .buttonStyle(.borderedProminent)
                         }
                         #if os(iOS)
-                        Text("The iPhone Camera app can also scan the code and open ParkWait.")
+                        Text("The iPhone Camera app can also scan the code and open Park Pulse.")
                             .font(.footnote).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center)
                         #endif
                     }
@@ -129,18 +129,18 @@ struct PairScannerView: View {
         case .notDetermined:
             guard await AVCaptureDevice.requestAccess(for: .video) else {
                 needsSettings = true
-                problem = "ParkWait needs the camera to read the server's code."
+                problem = "Park Pulse needs the camera to read the server's code."
                 return
             }
         case .denied:
             needsSettings = true
-            problem = "Camera access is off for ParkWait. Turn it on in Settings."
+            problem = "Camera access is off for Park Pulse. Turn it on in Settings."
             return
         case .restricted:
             problem = "The camera is restricted on this device (Screen Time or a profile)."
             return
         @unknown default:
-            problem = "ParkWait can't use the camera on this device."
+            problem = "Park Pulse can't use the camera on this device."
             return
         }
         camera.onLink = { url in

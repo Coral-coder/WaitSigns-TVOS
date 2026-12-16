@@ -11,7 +11,7 @@ struct ParkWaitPlanActivity: GroupActivity {
     var metadata: GroupActivityMetadata {
         var m = GroupActivityMetadata()
         m.title = "Plan \(parkName) together"
-        m.subtitle = "ParkWait"
+        m.subtitle = "Park Pulse"
         m.type = .generic
         return m
     }

@@ -357,7 +357,7 @@ class Window:
         self.setup_error = None
         self.installed = None
         self.root = tk.Tk()
-        self.root.title("ParkWait Server")
+        self.root.title("Park Pulse Server")
         self.root.geometry("1120x740")
         self.root.minsize(980, 640)
         try:
@@ -384,7 +384,7 @@ class Window:
         top = ttk.Frame(r, padding=(18, 14, 18, 6))
         top.grid(row=0, column=0, sticky="ew")
         top.columnconfigure(1, weight=1)
-        ttk.Label(top, text="ParkWait Server", font=("Segoe UI Semibold", 20)).grid(row=0, column=0, sticky="w")
+        ttk.Label(top, text="Park Pulse Server", font=("Segoe UI Semibold", 20)).grid(row=0, column=0, sticky="w")
         self.pill = tk.Label(top, text="  Checking…  ", font=("Segoe UI Semibold", 11), fg="#111", bg=DIM, padx=6, pady=3)
         self.pill.grid(row=0, column=1, sticky="w", padx=14)
         btns = ttk.Frame(top)
@@ -663,7 +663,7 @@ class Window:
                                            foreground=ROSE if bad else "")
             server_v = st.get("version", __version__)
             self.rows["version"].configure(text=server_v)
-            self.root.title(f"ParkWait Server {server_v}")
+            self.root.title(f"Park Pulse Server {server_v}")
         else:
             for k in ("readings", "history", "model", "updated"):
                 self.rows[k].configure(text="Waiting for the server" if not running else "…", foreground="")
@@ -710,7 +710,7 @@ class Window:
                     c.create_rectangle((x + 4) * cell, (y + 4) * cell, (x + 5) * cell, (y + 5) * cell,
                                        fill="black", outline="black")
         where = "anywhere" if "host=" in payload else "on your home network only, until the router opens the port"
-        self.qr_note.configure(text=f"Scan with the iPhone Camera or in ParkWait's settings. {name}'s key, works {where}."
+        self.qr_note.configure(text=f"Scan with the iPhone Camera or in Park Pulse's settings. {name}'s key, works {where}."
                                     f"\nCertificate ID {s['fingerprint'][:8]}")
 
     # Buttons

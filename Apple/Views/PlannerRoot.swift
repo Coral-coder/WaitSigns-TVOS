@@ -3,7 +3,7 @@ import SwiftUI
 struct PlannerRoot: View {
     @Environment(PlannerModel.self) private var model
 
-    @State private var tab = 0
+    @State private var tab = UserDefaults.standard.integer(forKey: "startTab")
 
     var body: some View {
         @Bindable var m = model

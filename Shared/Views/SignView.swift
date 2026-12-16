@@ -67,7 +67,7 @@ struct ScaledSignView: View {
 /// Menu opens the menu. On iPhone and iPad a tap steps and a long press holds.
 struct SignView: View {
     let host: any SignHost
-    @State private var index = 0
+    @State private var index = SignTest.firstIndex
     @State private var paused = false
     @State private var photoCursor = 0
     @FocusState private var focused: Bool
@@ -250,4 +250,9 @@ struct SignView: View {
         }
         return out
     }
+}
+
+/// Test hook for the simulator screen check (a launch argument); 0 on a real install.
+enum SignTest {
+    static var firstIndex: Int { UserDefaults.standard.integer(forKey: "signFirst") }
 }

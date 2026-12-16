@@ -21,7 +21,7 @@ final class TransmitterLink: NSObject {
         var label: String {
             switch self {
             case .off: return "Bluetooth is off"
-            case .unauthorized: return "Bluetooth not allowed for ParkWait"
+            case .unauthorized: return "Bluetooth not allowed for Park Pulse"
             case .idle: return "Not linked"
             case .searching: return "Looking for the transmitter…"
             case .connecting(let n): return "Linking to \(n)…"

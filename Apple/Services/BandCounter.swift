@@ -29,6 +29,9 @@ final class BandCounter: NSObject, CBCentralManagerDelegate {
     private(set) var scanning = false
     /// Called with each finished count.
     var onCount: ((Int) -> Void)?
+    /// Called for every other Disney broadcast heard (park beacons, pings, cues): the sender id this phone
+    /// gives it, the bytes after 83 01, and the signal strength.
+    var onBeacon: ((UUID, Data, Int) -> Void)?
 
     private var central: CBCentralManager?
     private var wanted = false
@@ -97,6 +100,13 @@ final class BandCounter: NSObject, CBCentralManagerDelegate {
         return b[2] == 0x0F && b.count >= 4 && b[3] == 0x11
     }
 
+    /// True for any other Disney broadcast (company 0x0183) that isn't a guest band: park beacons, pings, cues.
+    nonisolated static func isOtherDisney(_ m: Data) -> Bool {
+        let b = [UInt8](m.prefix(3))
+        guard b.count >= 3, m.count <= 31, b[0] == 0x83, b[1] == 0x01 else { return false }
+        return !isBand(m)
+    }
+
     // MARK: - CBCentralManagerDelegate (main queue)
 
     nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
@@ -118,11 +128,20 @@ final class BandCounter: NSObject, CBCentralManagerDelegate {
 
     nonisolated func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                                     advertisementData: [String: Any], rssi RSSI: NSNumber) {
-        guard let m = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data, Self.isBand(m) else { return }
+        guard let m = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data else { return }
         let id = peripheral.identifier
-        MainActor.assumeIsolated {
-            guard self.scanning else { return }
-            if self.seen.updateValue(Date(), forKey: id) == nil { self.live = self.seen.count }
+        if Self.isBand(m) {
+            MainActor.assumeIsolated {
+                guard self.scanning else { return }
+                if self.seen.updateValue(Date(), forKey: id) == nil { self.live = self.seen.count }
+            }
+        } else if Self.isOtherDisney(m) {
+            let body = m.dropFirst(2)
+            let rssi = RSSI.intValue
+            MainActor.assumeIsolated {
+                guard self.scanning, rssi < 0, rssi > -127 else { return }
+                self.onBeacon?(id, Data(body), rssi)
+            }
         }
     }
 }

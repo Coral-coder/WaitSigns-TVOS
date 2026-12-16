@@ -102,7 +102,7 @@ struct LightestParkIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let server = PlannerModel.shared.homeServer
-        guard server.isSetUp else { return .result(dialog: "Add your home server in ParkWait's settings first.") }
+        guard server.isSetUp else { return .result(dialog: "Add your home server in Park Pulse's settings first.") }
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"
         let key = f.string(from: date ?? Date())
