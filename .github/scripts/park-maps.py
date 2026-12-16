@@ -3,7 +3,10 @@
 for the app to draw: water, green, plazas, paths, rails, buildings and the park outline, with no
 names or labels. The data is OpenStreetMap's, under the ODbL; the app shows the credit.
 
-Usage: park-maps.py OUT.json
+Usage: park-maps.py OUT.json [LAST_GOOD.json]
+
+The public map servers often fail. A park they don't return this time is taken from LAST_GOOD.json (the
+last full fetch, kept in the repo), so a build never loses a park it had before.
 """
 import json, math, sys, time, urllib.parse, urllib.request
 
@@ -19,7 +22,7 @@ SCALE = 1e6  # coordinates stored as whole micro-degrees from the map's corner
 
 def overpass(q):
     last = None
-    for attempt in range(4):
+    for attempt in range(6):
         for url in ENDPOINTS:
             try:
                 req = urllib.request.Request(url, data=urllib.parse.urlencode({"data": q}).encode(),
@@ -29,7 +32,7 @@ def overpass(q):
             except Exception as e:  # try the next server, then again after a pause
                 last = e
                 print(f"  {url}: {e}", file=sys.stderr)
-        time.sleep(15 * (attempt + 1))
+        time.sleep(20 * (attempt + 1))
     raise RuntimeError(f"Overpass unreachable: {last}")
 
 
@@ -89,7 +92,7 @@ def kind(t):
     return "green"
 
 
-def main(out):
+def main(out, last_good=None):
     parks = []
     for (s, w, n, e) in AREAS:
         bb = f"{s},{w},{n},{e}"
@@ -179,6 +182,19 @@ def main(out):
                        "outline": [flat(r) for r in p["outline"]], "layers": layers})
         time.sleep(3)
 
+    if last_good:
+        try:
+            with open(last_good) as f:
+                kept = json.load(f).get("parks", [])
+        except (OSError, ValueError) as e:
+            kept = []
+            print(f"No saved park maps: {e}", file=sys.stderr)
+        have = {r["name"] for r in result}
+        for k in kept:
+            if k["name"] not in have:
+                result.append(k)
+                print(f'{k["name"]}: not fetched this time, using the saved copy', file=sys.stderr)
+
     if not result or sum(len(r["layers"]["path"]) for r in result) < 50:
         raise SystemExit("Too little map data came back; not writing the park maps.")
     with open(out, "w") as f:
@@ -189,4 +205,4 @@ def main(out):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)

@@ -4,7 +4,7 @@
 # with no drawn map shows Apple Maps.
 set -uo pipefail
 mkdir -p Apple/Maps
-if ! python3 .github/scripts/park-maps.py Apple/Maps/ParkMaps.json; then
+if ! python3 .github/scripts/park-maps.py Apple/Maps/ParkMaps.json .github/park-maps/last-good.json; then
   echo "::warning::Park maps could not be fetched; this build shows Apple Maps."
 fi
 ls -la Apple/Maps
