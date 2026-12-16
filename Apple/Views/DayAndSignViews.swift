@@ -62,7 +62,7 @@ struct SignTab: View {
 
     var body: some View {
         NavigationStack {
-            ScaledSignView(host: model)
+            FoldAwareSign(host: model)
                 .ignoresSafeArea(edges: .bottom)
                 .toolbar {
                     ToolbarItem {
@@ -78,7 +78,7 @@ struct SignTab: View {
                 .sheet(isPresented: $editing) { SignSettingsView() }
                 #if os(iOS)
                 .fullScreenCover(isPresented: $full) {
-                    ScaledSignView(host: model)
+                    FoldAwareSign(host: model)
                         .ignoresSafeArea()
                         .overlay(alignment: .topTrailing) {
                             Button { full = false } label: {

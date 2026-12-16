@@ -94,9 +94,8 @@ struct WhatsNewView: View {
     @Environment(\.dismiss) private var dismiss
 
     static let items: [(String, String, String)] = [
-        ("sparkles", "Now called Park Pulse", "Same app, new name."),
-        ("antenna.radiowaves.left.and.right", "Park beacons", "With a good GPS fix, the park beacons Park Pulse hears go to your home server, which works out where each one sits. With that map, beacons place you when GPS is loose. Turn sending off in Settings."),
-        ("doc", "PDF park maps", "Your map picture can now be a PDF map from Files, drawn sharp."),
+        ("rectangle.split.2x1", "iPhone Duo, open", "Now shows the park map beside the waits."),
+        ("laptopcomputer", "iPhone Duo, half open", "Opening it part way goes to the Sign: the sign above the fold, the shortest waits below. Turn it off in Settings."),
     ]
 
     var body: some View {

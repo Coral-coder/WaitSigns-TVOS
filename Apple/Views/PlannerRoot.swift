@@ -8,7 +8,7 @@ struct PlannerRoot: View {
     var body: some View {
         @Bindable var m = model
         TabView(selection: $tab) {
-            NowView()
+            NowTab()
                 .tabItem { Label("Now", systemImage: "clock") }
                 .tag(0)
             ParkMapView()
@@ -27,6 +27,9 @@ struct PlannerRoot: View {
                 .tag(4)
         }
         .tint(Theme.gold)
+        #if os(iOS)
+        .signWhenHalfOpen(model.signWhenHalfOpen, tab: $tab)
+        #endif
         // A new theme redraws every screen with its colours.
         .id("\(model.themeId)-\(model.themeStamp)")
         .sheet(isPresented: $m.showSettings) { PlannerSettingsView().environment(model) }

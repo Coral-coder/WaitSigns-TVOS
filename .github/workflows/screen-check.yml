@@ -1,10 +1,10 @@
-# Runs the iPhone/iPad app in the iPad mini Simulator on the Sign tab with live data and saves
+# Runs the iPhone app in the iPhone Duo Simulator on the Now and Sign tabs with live data and saves
 # screenshots to the ci-shots branch, so a screen can be seen without a device.
 name: Screen check
 
 on:
   push:
-    branches: ['**/sign-fix']
+    branches: ['**/sign-fix', '**/duo']
     paths-ignore: ['Server/**']
   workflow_dispatch:
 
@@ -26,13 +26,13 @@ jobs:
         run: |
           brew install --quiet xcodegen
           xcodegen generate
-      - name: Pick an iPad mini simulator
+      - name: Pick an iPhone Duo simulator
         id: sim
         run: |
           xcrun simctl list devices available
-          udid=$(xcrun simctl list devices available | grep -E "iPad mini" | head -1 | grep -oE '[0-9A-F-]{36}')
+          udid=$(xcrun simctl list devices available | grep -E "iPhone Duo" | head -1 | grep -oE '[0-9A-F-]{36}')
           if [ -z "$udid" ]; then
-            udid=$(xcrun simctl list devices available | grep -E "iPad" | head -1 | grep -oE '[0-9A-F-]{36}')
+            udid=$(xcrun simctl list devices available | grep -E "iPad mini" | head -1 | grep -oE '[0-9A-F-]{36}')
           fi
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
           xcrun simctl list devices available | grep "$udid"
@@ -52,17 +52,22 @@ jobs:
           xcrun simctl privacy "$udid" grant location com.lightwave.wait || true
           xcrun simctl privacy "$udid" grant location-always com.lightwave.wait || true
           mkdir -p shots
-          # Each sign drawing variant, starting on the first ride-wait page: shots before and after one change of screen.
-          for v in 0; do
+          # The Duo has two displays (inner and outer); shoot each one that simctl lists.
+          shoot() {
+            ds=$(xcrun simctl io "$udid" screenshot /tmp/probe.png 2>&1 | grep -oE -- '--display=[0-9]+' || true)
+            if [ -z "$ds" ]; then xcrun simctl io "$udid" screenshot "shots/$1.png" || true; return; fi
+            for d in $ds; do xcrun simctl io "$udid" screenshot $d "shots/$1-d${d#--display=}.png" || true; done
+          }
+          # Now (map beside the waits when the screen is wide), then the Sign.
+          for t in 0 4; do
             xcrun simctl terminate "$udid" com.lightwave.wait || true
             sleep 2
-            xcrun simctl launch "$udid" com.lightwave.wait -startTab 4 -signFirst 1 \
+            xcrun simctl launch "$udid" com.lightwave.wait -startTab $t -signFirst 1 \
               -planner.walkthroughDone YES -planner.lastSeenBuild "$build" >> shots/console.txt 2>&1
-            sleep 10; xcrun simctl io "$udid" screenshot "shots/v$v-a.png" || true
-            sleep 4;  xcrun simctl io "$udid" screenshot "shots/v$v-b.png" || true
-            sleep 8;  xcrun simctl io "$udid" screenshot "shots/v$v-c.png" || true
-            for k in $(seq -w 1 12); do sleep 8; xcrun simctl io "$udid" screenshot "shots/r$k.png" || true; done
+            sleep 12; shoot "tab$t-a"
+            sleep 10; shoot "tab$t-b"
           done
+          for k in $(seq -w 1 4); do sleep 8; shoot "r$k"; done
           xcrun simctl spawn "$udid" log show --last 4m --predicate 'process == "ParkWait"' --style compact > shots/log.txt 2>&1 || true
           ls ~/Library/Logs/DiagnosticReports/ 2>/dev/null | grep -i parkwait > shots/crashes.txt || true
           for f in ~/Library/Logs/DiagnosticReports/ParkWait*; do [ -f "$f" ] && cp "$f" shots/; done
