@@ -59,6 +59,16 @@ struct ScaledSignView: View {
                     SignView(host: host).frame(width: 1920, height: 1080).drawingGroup().scaleEffect(scale)
                 } else if v == 3 {
                     SignView(host: host).frame(width: 1920, height: 1080).compositingGroup().scaleEffect(scale)
+                } else if v == 5 {
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        SignView(host: host).frame(width: 1920, height: 1080).scaleEffect(scale)
+                    }
+                } else if v == 6 {
+                    if scale > 0.05 { SignView(host: host).frame(width: 1920, height: 1080).scaleEffect(scale) }
+                } else if v == 7 {
+                    SignView(host: host).frame(width: geo.size.width, height: geo.size.height)
+                } else if v == 8 {
+                    SignView(host: host).frame(width: 1920, height: 1080).scaleEffect(scale).id(scale)
                 } else {
                     SignView(host: host).frame(width: 1920, height: 1080).scaleEffect(scale)
                 }

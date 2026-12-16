@@ -53,7 +53,7 @@ jobs:
           xcrun simctl privacy "$udid" grant location-always com.lightwave.wait || true
           mkdir -p shots
           # Each sign drawing variant, starting on the first ride-wait page: shots before and after one change of screen.
-          for v in 0 1 2 3 4; do
+          for v in 5 6 7 8; do
             xcrun simctl terminate "$udid" com.lightwave.wait || true
             sleep 2
             xcrun simctl launch "$udid" com.lightwave.wait -startTab 4 -signVariant $v -signFirst 1 \
