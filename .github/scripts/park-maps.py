@@ -109,6 +109,15 @@ def main(out):
             print(f"{name}: {area_m2(big) / 1e6:.2f} km2", file=sys.stderr)
         time.sleep(3)
 
+    # A resort mapped as one big theme park (Walt Disney World, Universal Orlando) holds the real parks: drop it.
+    def holds(a, b):
+        cy, cx = (b["s"] + b["n"]) / 2, (b["w"] + b["e"]) / 2
+        return a is not b and a["s"] <= cy <= a["n"] and a["w"] <= cx <= a["e"] and \
+            (a["n"] - a["s"]) * (a["e"] - a["w"]) > (b["n"] - b["s"]) * (b["e"] - b["w"])
+    dropped = [p["name"] for p in parks if any(holds(p, q) for q in parks)]
+    parks = [p for p in parks if p["name"] not in dropped]
+    print(f"Dropped resort outlines: {dropped}", file=sys.stderr)
+
     result = []
     for p in parks:
         bb = f'{p["s"]},{p["w"]},{p["n"]},{p["e"]}'

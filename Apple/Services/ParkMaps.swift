@@ -36,10 +36,18 @@ enum ParkMaps {
     /// The drawn park whose map covers most of these places (a park's rides), if any.
     static func park(for points: [(lat: Double, lon: Double)]) -> Park? {
         guard let parks = file?.parks, !points.isEmpty else { return nil }
-        let best = parks.map { p in (p, points.filter { p.contains(lat: $0.lat, lon: $0.lon) }.count) }
-            .filter { $0.1 * 2 >= points.count }
-            .min { a, b in a.1 != b.1 ? a.1 > b.1 : a.0.spanMeters < b.0.spanMeters }
-        return best?.0
+        var best: Park?
+        var bestCount = 0
+        for p in parks {
+            var count = 0
+            for pt in points where p.contains(lat: pt.lat, lon: pt.lon) { count += 1 }
+            guard count * 2 >= points.count else { continue }
+            if count > bestCount || (count == bestCount && p.spanMeters < (best?.spanMeters ?? .infinity)) {
+                best = p
+                bestCount = count
+            }
+        }
+        return best
     }
 
     /// One drawn map, ready to show: the picture and the three corners that line it up.
