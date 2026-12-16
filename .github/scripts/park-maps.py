@@ -152,6 +152,7 @@ def main(out):
             return [round((pt[1] - p["w"]) * SCALE), round((p["n"] - pt[0]) * SCALE)]
         def flat(ring):
             return [c for pt in ring for c in xy(pt)]
+        moved = {}
         layers = {"water": [], "green": [], "plaza": [], "building": [], "path": [], "service": [], "rail": []}
         for el in data.get("elements", []):
             t = el.get("tags", {})
@@ -163,14 +164,17 @@ def main(out):
                     layers[key].append(flat(line))
                 continue
             if k == "rail":
+                moved["rail areas skipped"] = moved.get("rail areas skipped", 0) + 1
                 continue  # a railway area (a station yard) is not drawn
             outer, inner = rings_of(el)
             if not outer:
                 continue
             # A path drawn as an area (a walkway square) is a plaza; the path layer holds only lines.
+            if k == "path":
+                moved["path areas made plazas"] = moved.get("path areas made plazas", 0) + 1
             layers["plaza" if k == "path" else k].append([flat(r) for r in outer] + [flat(r) for r in inner])
         counts = {k: len(v) for k, v in layers.items()}
-        print(f'{p["name"]}: {counts}', file=sys.stderr)
+        print(f'{p["name"]}: {counts} {moved or ""}', file=sys.stderr)
         result.append({"name": p["name"], "s": p["s"], "w": p["w"], "n": p["n"], "e": p["e"],
                        "outline": [flat(r) for r in p["outline"]], "layers": layers})
         time.sleep(3)
