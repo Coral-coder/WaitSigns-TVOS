@@ -4,7 +4,7 @@ name: Screen check
 
 on:
   push:
-    branches: ['**/sign-fix', '**/duo']
+    branches: ['**/sign-fix', '**/duo', '**/park-map']
     paths-ignore: ['Server/**']
   workflow_dispatch:
 
@@ -22,6 +22,11 @@ jobs:
           best=$(ls -d /Applications/Xcode*.app | grep -iv beta | sort -V | tail -1)
           sudo xcode-select -s "$best/Contents/Developer"
           xcodebuild -version
+      - name: Fetch the park maps
+        run: |
+          mkdir -p shots
+          MAPCHECK_OUT=shots bash .github/scripts/pre-build.sh | tee shots/mapcheck.txt
+          cp Apple/Maps/ParkMaps.json shots/ || true
       - name: Generate the project
         run: |
           brew install --quiet xcodegen
@@ -58,16 +63,24 @@ jobs:
             if [ -z "$ds" ]; then xcrun simctl io "$udid" screenshot "shots/$1.png" || true; return; fi
             for d in $ds; do xcrun simctl io "$udid" screenshot $d "shots/$1-d${d#--display=}.png" || true; done
           }
-          # Now (map beside the waits when the screen is wide), then the Sign.
-          for t in 0 4; do
+          # The Map tab (the drawn park map), then Now.
+          for t in 1 0; do
             xcrun simctl terminate "$udid" com.lightwave.wait || true
             sleep 2
-            xcrun simctl launch "$udid" com.lightwave.wait -startTab $t -signFirst 1 \
+            xcrun simctl launch "$udid" com.lightwave.wait -startTab $t -signFirst 1 -shotNoPrompt 1 \
               -planner.walkthroughDone YES -planner.lastSeenBuild "$build" >> shots/console.txt 2>&1
             sleep 12; shoot "tab$t-a"
             sleep 10; shoot "tab$t-b"
           done
           for k in $(seq -w 1 4); do sleep 8; shoot "r$k"; done
+          # Map tab with the heat on: the drawn park map, then Apple Maps; then every layer off.
+          for v in "heat:-shotHeat 1" "heatapple:-shotHeat 1 -map.useParkMap NO" "nolayers:-shotNoLayers 1"; do
+            xcrun simctl terminate "$udid" com.lightwave.wait || true
+            sleep 2
+            xcrun simctl launch "$udid" com.lightwave.wait -startTab 1 -signFirst 1 -shotNoPrompt 1 ${v#*:} \
+              -planner.walkthroughDone YES -planner.lastSeenBuild "$build" >> shots/console.txt 2>&1
+            sleep 20; shoot "${v%%:*}"
+          done
           xcrun simctl spawn "$udid" log show --last 4m --predicate 'process == "ParkWait"' --style compact > shots/log.txt 2>&1 || true
           ls ~/Library/Logs/DiagnosticReports/ 2>/dev/null | grep -i parkwait > shots/crashes.txt || true
           for f in ~/Library/Logs/DiagnosticReports/ParkWait*; do [ -f "$f" ] && cp "$f" shots/; done

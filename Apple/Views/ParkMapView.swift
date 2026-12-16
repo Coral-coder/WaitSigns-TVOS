@@ -16,11 +16,17 @@ struct ParkMapView: View {
     @State private var routeError: String?
     @State private var heat = false
     @State private var heatSpots: [HeatSpot] = []
+    /// The heat as one smooth thermal field, built from heatSpots.
+    @State private var heatField: HeatField?
+    /// Bumped as Apple Maps moves, so the heat field follows it.
+    @State private var cameraTick = 0
     @State private var heatNote: String?
     /// Minutes ahead for the crowd heat: 0 is now, else the ride model's prediction.
     @State private var heatAhead = 0
-    /// Show your own map picture for the park in place of Apple Maps.
-    @AppStorage("map.usePicture") private var usePicture = false
+    /// The clean park map (drawn from OpenStreetMap, or your own picture) in place of Apple Maps. On unless turned off.
+    @AppStorage("map.useParkMap") private var useParkMap = true
+    @State private var drawn: ParkMaps.Drawn?
+    @State private var drawnFor: String?
     @State private var path: [String] = []
 
     var body: some View {
@@ -32,7 +38,14 @@ struct ParkMapView: View {
                         ContentUnavailableView("No places yet",
                                                systemImage: "map",
                                                description: Text("Park Pulse is still reading where everything is in \(b.name)."))
-                    } else if usePicture {
+                    } else if useParkMap, drawnFor != b.id {
+                        ProgressView("Drawing the park map")
+                            .task(id: b.id) {
+                                drawn = await ParkMaps.drawn(for: pins.filter { $0.layer == .rides }
+                                    .map { (lat: $0.point.latitude, lon: $0.point.longitude) })
+                                drawnFor = b.id
+                            }
+                    } else if useParkMap, drawn != nil || ParkPicture.hasImage(b.id) {
                         picture(b, pins)
                     } else {
                         map(b, pins)
@@ -57,8 +70,10 @@ struct ParkMapView: View {
                                 set: { on in if on { layers.insert(l) } else { layers.remove(l) } })) {
                                 Label(l.label, systemImage: l.symbol)
                             }
+                            .keepMenuOpen()
                         }
                         Toggle(isOn: $heat) { Label("Crowd heat", systemImage: "flame") }
+                            .keepMenuOpen()
                         if heat {
                             Picker(selection: $heatAhead) {
                                 Text("Now").tag(0)
@@ -69,9 +84,11 @@ struct ParkMapView: View {
                             }
                         }
                         Divider()
-                        Toggle(isOn: $usePicture) { Label("Your map picture", systemImage: "photo") }
-                        if !usePicture {
+                        Toggle(isOn: $useParkMap) { Label("Park map", systemImage: "map") }
+                            .keepMenuOpen()
+                        if !useParkMap {
                             Toggle(isOn: $hybrid) { Label("Satellite", systemImage: "globe.americas") }
+                                .keepMenuOpen()
                         }
                     } label: {
                         Label("Layers", systemImage: "square.3.layers.3d")
@@ -85,13 +102,22 @@ struct ParkMapView: View {
         #if os(iOS)
         .onAppear { if model.location.status != .notDetermined { model.location.begin() } }
         #endif
+        #if DEBUG
+        // Screen check only (debug builds): start with the heat on, or with every layer off.
+        .onAppear {
+            let args = ProcessInfo.processInfo.arguments
+            if args.contains("-shotHeat") { heat = true }
+            if args.contains("-shotNoLayers") { layers = [] }
+        }
+        #endif
     }
 
     // MARK: - Your map picture
 
     private func picture(_ b: ParkBoard, _ pins: [MapPin]) -> some View {
-        ParkPictureView(board: b, pins: pins.filter { layers.contains($0.layer) }, heat: heat ? heatSpots : [],
-                        closures: model.soon[b.id]?.closures ?? []) { id in path.append(id) }
+        ParkPictureView(board: b, pins: pins.filter { layers.contains($0.layer) }, heat: heat ? heatField : nil,
+                        closures: layers.contains(.shows) ? model.soon[b.id]?.closures ?? [] : [],
+                        builtIn: drawn) { id in path.append(id) }
             .id(b.id)
             .safeAreaInset(edge: .top) {
                 if heat, let heatNote { Text(heatNote).font(.caption2).foregroundStyle(Theme.dim).padding(.horizontal) }
@@ -105,21 +131,13 @@ struct ParkMapView: View {
     @ViewBuilder
     private func map(_ b: ParkBoard, _ pins: [MapPin]) -> some View {
         let shown = pins.filter { layers.contains($0.layer) }
+        MapReader { proxy in
         Map(position: $position, selection: $selection) {
             #if os(iOS)
             UserAnnotation()
             #endif
-            if heat {
-                ForEach(heatSpots) { h in
-                    MapCircle(center: h.coordinate, radius: h.radius * 1.6)
-                        .foregroundStyle(HeatSpot.thermal(h.minutes).opacity(0.16))
-                    MapCircle(center: h.coordinate, radius: h.radius)
-                        .foregroundStyle(HeatSpot.thermal(h.minutes).opacity(0.28))
-                    MapCircle(center: h.coordinate, radius: h.radius * 0.45)
-                        .foregroundStyle(HeatSpot.thermal(h.minutes).opacity(0.42))
-                }
-            }
-            if let s = model.soon[b.id] {
+            // Show times and the areas closed for them belong to the Shows layer.
+            if layers.contains(.shows), let s = model.soon[b.id] {
                 ForEach(s.closures, id: \.key) { c in
                     MapCircle(center: .init(latitude: c.lat, longitude: c.lon), radius: c.radiusM)
                         .foregroundStyle(Theme.rose.opacity(0.22))
@@ -148,6 +166,16 @@ struct ParkMapView: View {
                     .stroke(Theme.gold, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
             }
         }
+        .overlay {
+            // The heat sits on the map as one smooth field; it follows the map as it moves.
+            if heat, let f = heatField, cameraTick >= 0,
+               let nw = proxy.convert(.init(latitude: f.n, longitude: f.w), to: .local),
+               let ne = proxy.convert(.init(latitude: f.n, longitude: f.e), to: .local),
+               let sw = proxy.convert(.init(latitude: f.s, longitude: f.w), to: .local) {
+                HeatFieldLayer(field: f, nw: nw, ne: ne, sw: sw)
+            }
+        }
+        .onMapCameraChange(frequency: .continuous) { cameraTick &+= 1 }
         .mapStyle(hybrid
                   ? .hybrid(elevation: .realistic, pointsOfInterest: .excludingAll)
                   : .standard(elevation: .realistic, pointsOfInterest: .excludingAll))
@@ -180,6 +208,7 @@ struct ParkMapView: View {
         }
         .onChange(of: pins.count) { _, _ in if fittedPark != b.id { fit(b, pins) } }
         .onChange(of: selection) { _, new in if new != routeFor { clearRoute() } }
+        }
     }
 
     private func fit(_ b: ParkBoard, _ pins: [MapPin]) {
@@ -364,7 +393,7 @@ struct ParkMapView: View {
         if model.homeServer.isSetUp {
             do {
                 let h = try await model.homeServer.heatmap(park: b.id, ahead: heatAhead == 0 ? nil : heatAhead)
-                heatSpots = h.points.map { HeatSpot(id: $0.id, coordinate: .init(latitude: $0.lat, longitude: $0.lon), minutes: $0.minutes) }
+                await setHeat(h.points.map { HeatSpot(id: $0.id, coordinate: .init(latitude: $0.lat, longitude: $0.lon), minutes: $0.minutes) })
                 if heatAhead > 0 {
                     heatNote = h.source.hasPrefix("predicted")
                         ? "Heat: predicted \(heatAhead) min from now by your home server's ride model."
@@ -380,10 +409,15 @@ struct ParkMapView: View {
             heatNote = "Heat: live waits."
         }
         let points = model.parks.places
-        heatSpots = b.rides.compactMap { r in
+        await setHeat(b.rides.compactMap { r in
             guard r.status == .operating, let w = r.wait, let pt = points[r.id] else { return nil }
             return HeatSpot(id: r.id, coordinate: .init(latitude: pt.latitude, longitude: pt.longitude), minutes: Double(w))
-        }
+        })
+    }
+
+    private func setHeat(_ spots: [HeatSpot]) async {
+        heatSpots = spots
+        heatField = await Task.detached(priority: .userInitiated) { HeatField.make(spots) }.value
     }
 
     private func pins(for b: ParkBoard) -> [MapPin] {

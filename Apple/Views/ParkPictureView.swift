@@ -14,8 +14,10 @@ struct ParkPictureView: View {
     @Environment(PlannerModel.self) private var model
     let board: ParkBoard
     let pins: [MapPin]
-    let heat: [HeatSpot]
+    let heat: HeatField?
     let closures: [ServerSoon.Closure]
+    /// The clean drawn map for this park, used when you haven't added a picture of your own.
+    var builtIn: ParkMaps.Drawn? = nil
     var onSelect: (String) -> Void = { _ in }
 
     @State private var picture: ParkPicture
@@ -30,13 +32,15 @@ struct ParkPictureView: View {
     @State private var zoomBase: CGFloat = 1
     @State private var pan: CGSize = .zero
     @State private var panBase: CGSize = .zero
+    @State private var usingBuiltIn = false
 
-    init(board: ParkBoard, pins: [MapPin], heat: [HeatSpot], closures: [ServerSoon.Closure],
-         onSelect: @escaping (String) -> Void = { _ in }) {
+    init(board: ParkBoard, pins: [MapPin], heat: HeatField?, closures: [ServerSoon.Closure],
+         builtIn: ParkMaps.Drawn? = nil, onSelect: @escaping (String) -> Void = { _ in }) {
         self.board = board
         self.pins = pins
         self.heat = heat
         self.closures = closures
+        self.builtIn = builtIn
         self.onSelect = onSelect
         _picture = State(initialValue: ParkPicture.load(board.id))
     }
@@ -52,7 +56,7 @@ struct ParkPictureView: View {
                 empty
             }
         }
-        .task(id: board.id) { reload() }
+        .task(id: "\(board.id)|\(builtIn?.name ?? "")") { reload() }
         .onChange(of: item) { _, new in if let new { Task { await take(new) } } }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf, .image]) { result in
             if case .success(let url) = result { takeFile(url) } else { note = "Couldn't open that file." }
@@ -113,16 +117,12 @@ struct ParkPictureView: View {
     @ViewBuilder
     private func overlays(_ fit: ParkPicture.Fit, _ rect: CGRect, _ size: CGSize) -> some View {
         let perPoint = fit.perMeter * Double(rect.width) * Double(zoom)
-        ForEach(heat) { h in
-            let s = fit.spot(lat: h.coordinate.latitude, lon: h.coordinate.longitude)
-            let r = max(10, h.radius * perPoint)
-            Circle()
-                .fill(RadialGradient(colors: [HeatSpot.thermal(h.minutes).opacity(0.55),
-                                              HeatSpot.thermal(h.minutes).opacity(0)],
-                                     center: .center, startRadius: 0, endRadius: r))
-                .frame(width: r * 2, height: r * 2)
-                .position(screen(s.x, s.y, rect, size))
-                .allowsHitTesting(false)
+        if let f = heat {
+            // One smooth thermal field, lined up by its corners like everything else on the picture.
+            let nw = fit.spot(lat: f.n, lon: f.w), ne = fit.spot(lat: f.n, lon: f.e), sw = fit.spot(lat: f.s, lon: f.w)
+            HeatFieldLayer(field: f, nw: screen(nw.x, nw.y, rect, size), ne: screen(ne.x, ne.y, rect, size),
+                           sw: screen(sw.x, sw.y, rect, size))
+                .frame(width: size.width, height: size.height)
         }
         ForEach(closures, id: \.key) { c in
             let s = fit.spot(lat: c.lat, lon: c.lon)
@@ -140,6 +140,20 @@ struct ParkPictureView: View {
                 Button { onSelect(p.id) } label: { waitDot(p) }
                     .buttonStyle(.plain)
                     .position(screen(s.x, s.y, rect, size))
+            }
+        }
+        // Shows, meets and dining on the drawn park map; your own picture keeps rides only, as before.
+        ForEach(usingBuiltIn ? pins.filter { $0.layer != .rides } : []) { p in
+            let s = fit.spot(lat: p.point.latitude, lon: p.point.longitude)
+            if (-0.05...1.05).contains(s.x), (-0.05...1.05).contains(s.y) {
+                Image(systemName: p.layer.symbol)
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(width: 20, height: 20)
+                    .background(Circle().fill(Theme.gold.opacity(0.9)))
+                    .overlay(Circle().stroke(.white.opacity(0.6), lineWidth: 1))
+                    .position(screen(s.x, s.y, rect, size))
+                    .allowsHitTesting(false)
             }
         }
         #if os(iOS)
@@ -213,6 +227,19 @@ struct ParkPictureView: View {
                         .buttonStyle(.borderedProminent)
                         .disabled(picture.anchors.count < 2)
                 }
+            } else if usingBuiltIn {
+                HStack {
+                    Text("Park map. Pinch to zoom.").font(.caption).foregroundStyle(Theme.dim)
+                    Spacer()
+                    Menu {
+                        PhotosPicker(selection: $item, matching: .images) {
+                            Label("Use my own picture", systemImage: "photo")
+                        }
+                        Button { importing = true } label: { Label("Open a PDF map or file", systemImage: "doc") }
+                    } label: {
+                        Label("Picture", systemImage: "ellipsis.circle")
+                    }
+                }
             } else {
                 HStack {
                     if let fit = picture.fit {
@@ -231,7 +258,7 @@ struct ParkPictureView: View {
                         Button(role: .destructive) {
                             ParkPicture.remove(board.id)
                             reload()
-                        } label: { Label("Remove picture", systemImage: "trash") }
+                        } label: { Label(builtIn == nil ? "Remove picture" : "Remove picture and use the park map", systemImage: "trash") }
                     } label: {
                         Label("Picture", systemImage: "ellipsis.circle")
                     }
@@ -291,7 +318,22 @@ struct ParkPictureView: View {
     private func reload() {
         picture = ParkPicture.load(board.id)
         zoom = 1; zoomBase = 1; pan = .zero; panBase = .zero
-        guard let d = try? Data(contentsOf: ParkPicture.fileURL(board.id)) else { image = nil; return }
+        usingBuiltIn = false
+        guard let d = try? Data(contentsOf: ParkPicture.fileURL(board.id)) else {
+            if let b = builtIn {
+                // No picture of your own: the drawn park map, lined up by its corners.
+                var p = ParkPicture(parkId: board.id)
+                p.anchors = b.anchors
+                p.credit = b.credit
+                picture = p
+                image = Image(decorative: b.image, scale: 1)
+                pixelSize = CGSize(width: b.image.width, height: b.image.height)
+                usingBuiltIn = true
+            } else {
+                image = nil
+            }
+            return
+        }
         #if canImport(UIKit)
         if let ui = UIImage(data: d) {
             image = Image(uiImage: ui)

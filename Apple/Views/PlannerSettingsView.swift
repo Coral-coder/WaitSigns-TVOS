@@ -68,7 +68,7 @@ struct PlannerSettingsView: View {
             Toggle("Next-hour picks on Now", isOn: $m.showPicks)
             Toggle("Lightning Lane return times", isOn: $m.showReturnTimes)
             #if os(iOS)
-            if UIDevice.current.userInterfaceIdiom == .phone {
+            if model.isDuo {
                 Toggle("Half-open iPhone Duo shows the sign", isOn: $m.signWhenHalfOpen)
             }
             #endif

@@ -29,6 +29,9 @@ struct PlannerRoot: View {
         .tint(Theme.gold)
         #if os(iOS)
         .signWhenHalfOpen(model.signWhenHalfOpen, tab: $tab)
+        // No status bar on any iPhone or iPad (Info.plist hides it everywhere, sheets included).
+        .statusBarHidden(true)
+        .findDuo(model)
         #endif
         // A new theme redraws every screen with its colours.
         .id("\(model.themeId)-\(model.themeStamp)")
