@@ -233,8 +233,9 @@ struct RideWait: Identifiable, Hashable {
     let id: String
     let name: String
     let status: RideStatus
-    /// Standby minutes; nil when the park reports none.
-    let wait: Int?
+    /// Standby minutes; nil when the park reports none. In the iPhone, iPad and Mac app this is the wait
+    /// projected `projectedIn` minutes ahead when the home server's ride model has one.
+    var wait: Int?
     let singleRider: Int?
     /// Boarding group / virtual queue text, when the ride uses one instead of standby.
     let note: String?
@@ -244,6 +245,13 @@ struct RideWait: Identifiable, Hashable {
     var paidLane: ReturnWindow? = nil
     /// The park's own forecast for the rest of the day, when it publishes one.
     var parkForecast: [ForecastPoint] = []
+    /// The wait the park posts now, when `wait` holds a projection instead.
+    var posted: Int? = nil
+    /// Minutes ahead that `wait` is projected to; nil when `wait` is the posted wait.
+    var projectedIn: Int? = nil
+
+    /// The wait the park posts right now.
+    var postedWait: Int? { projectedIn == nil ? wait : posted }
 }
 
 /// A return-time window on a ride's skip-the-line queue.

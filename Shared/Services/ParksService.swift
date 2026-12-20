@@ -10,7 +10,16 @@ final class ParksService {
     static let defaultDestinationSlug = "waltdisneyworldresort"
 
     private(set) var destinations: [Destination] = []
-    private(set) var boards: [ParkBoard] = []
+    /// Each park as the park posts it (what the history records).
+    private(set) var posted: [ParkBoard] = []
+    /// Turns a posted board into the one shown (the iPhone, iPad and Mac app put the projected wait in).
+    /// Nil shows the posted waits (the Apple TV sign).
+    var shown: ((ParkBoard) -> ParkBoard)?
+    /// The boards on screen: the posted ones, through `shown` when it's set.
+    var boards: [ParkBoard] {
+        guard let shown else { return posted }
+        return posted.map(shown)
+    }
     private(set) var lastError: String?
     private(set) var loading = false
     /// Where each ride and show stands, from the park's entity list (refreshed daily).
@@ -53,7 +62,7 @@ final class ParksService {
         for d in destinations {
             if let p = d.parks.first(where: { $0.id == id }) { return p.name }
         }
-        return boards.first { $0.id == id }?.name ?? "Park"
+        return posted.first { $0.id == id }?.name ?? "Park"
     }
 
     /// Starts (or restarts) refreshing for the chosen parks.
@@ -68,14 +77,14 @@ final class ParksService {
                 let ids = self.resolvedParkIds(from: chosen)
                 if ids != self.parkIds {
                     self.parkIds = ids
-                    self.boards = ids.map { id in
+                    self.posted = ids.map { id in
                         ParkBoard(id: id, name: self.parkName(id), timeZone: .current)
                     }
                     self.lastSchedule = .distantPast
                 }
                 await self.refresh()
                 // Data on the API moves every few minutes; three is plenty and gentle on it.
-                let wait: UInt64 = self.boards.isEmpty ? 30 : 180
+                let wait: UInt64 = self.posted.isEmpty ? 30 : 180
                 try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
             }
         }
@@ -97,11 +106,11 @@ final class ParksService {
     }
 
     private func refresh() async {
-        guard !boards.isEmpty else { return }
+        guard !posted.isEmpty else { return }
         loading = true
         defer { loading = false }
         let needSchedule = Date().timeIntervalSince(lastSchedule) > 30 * 60
-        let ids = boards.map(\.id)
+        let ids = posted.map(\.id)
         await withTaskGroup(of: (String, LiveResponse?, ScheduleResponse?, String?).self) { group in
             for id in ids {
                 group.addTask { [session] in
@@ -126,8 +135,8 @@ final class ParksService {
                 }
             }
             for await (id, live, sched, problem) in group {
-                guard let i = boards.firstIndex(where: { $0.id == id }) else { continue }
-                var board = boards[i]
+                guard let i = posted.firstIndex(where: { $0.id == id }) else { continue }
+                var board = posted[i]
                 let tzName = live?.timezone ?? sched?.timezone
                 let tz = tzName.flatMap(TimeZone.init(identifier:)) ?? board.timeZone
                 board = ParkBoard(
@@ -148,16 +157,16 @@ final class ParksService {
                     Self.apply(sched, to: &board)
                     hoursByDate[id] = Self.operatingDays(sched, tz: tz)
                 }
-                boards[i] = board
+                posted[i] = board
             }
         }
-        if needSchedule && boards.contains(where: { $0.scheduleUpdated != nil }) {
+        if needSchedule && posted.contains(where: { $0.scheduleUpdated != nil }) {
             lastSchedule = Date()
         }
         if Date().timeIntervalSince(lastPlaces) > 24 * 3600 {
             await loadPlaces(ids)
         }
-        onRefreshed?(boards)
+        onRefreshed?(posted)
     }
 
     /// One read for the chosen parks, without starting the refresh loop (background refresh).
@@ -166,7 +175,7 @@ final class ParksService {
         let ids = resolvedParkIds(from: chosen)
         if ids != parkIds {
             parkIds = ids
-            boards = ids.map { ParkBoard(id: $0, name: parkName($0), timeZone: .current) }
+            posted = ids.map { ParkBoard(id: $0, name: parkName($0), timeZone: .current) }
             lastSchedule = .distantPast
         }
         await refresh()

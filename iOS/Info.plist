@@ -57,7 +57,7 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Park Pulse copies the wait times your Apple TV has recorded so it can learn from them.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Park Pulse notices when you arrive at or leave a park, even when it's closed, so it switches to that park and sends rain and park hop alerts only while you're there.</string>
+	<string>Park Pulse notices when you arrive at or leave a park, even when it's closed, so it switches to that park and sends rain and park hop alerts only while you're there. In a park it keeps track of where you are with Park Pulse closed, to mark the rides you ride and tell you what to ride next.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Park Pulse counts the MagicBands near you while it's open, to show how crowded the park is, and hears the park's beacons to map them and place you. Band counts and beacon sightings go only to your home server.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
@@ -74,6 +74,7 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
+		<string>location</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>

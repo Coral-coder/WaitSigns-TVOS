@@ -95,6 +95,20 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     func end() { manager.stopUpdatingLocation() }
 
+    /// GPS keeps running with Park Pulse in the background while this is on (only while you're in a park),
+    /// so rides you ride are marked and the next one suggested. Needs the location background mode.
+    private(set) var inBackground = false
+
+    func keepInBackground(_ on: Bool) {
+        let allowed = status == .authorizedAlways || status == .authorizedWhenInUse
+        let want = on && allowed
+        guard want != inBackground else { return }
+        inBackground = want
+        manager.allowsBackgroundLocationUpdates = want
+        manager.pausesLocationUpdatesAutomatically = !want
+        if want { manager.startUpdatingLocation() }
+    }
+
     /// GPS this loose (metres) gives way to park beacons.
     static let looseGPS = 20.0
 
@@ -135,6 +149,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         Task { @MainActor in
             self.status = s
             if s == .authorizedWhenInUse || s == .authorizedAlways { self.manager.startUpdatingLocation() }
+            else if self.inBackground {
+                self.inBackground = false
+                self.manager.allowsBackgroundLocationUpdates = false
+            }
             self.askAlwaysIfWanted()
         }
     }
