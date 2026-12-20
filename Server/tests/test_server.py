@@ -541,3 +541,44 @@ def test_beacon_places(db):
     # Old readings go after 60 days.
     analysis.beacon_record(db, "p1", "a", [], now=now + 61 * 86400)
     assert analysis.beacon_places(db, "p1")["stored"] == 0
+
+
+def test_busy_correction(db):
+    t0 = int(time.time())
+    assert analysis.busy_correction(db)["ready"] is False
+    # Made-up rides: 4 extra minutes for every 10 bands over the quietest.
+    for i, b in enumerate([10, 20, 30, 40, 50, 60, 70, 80, 25, 45]):
+        analysis.ride_time_record(db, "p1", "iPhone", f"r{i}", t0 - i * 600, 30 + 5 + 0.4 * b, 30, None, b, now=t0)
+    analysis.ride_time_record(db, "p1", "iPhone", "nob", t0, 50, 30, None, None, now=t0)
+    c = analysis.busy_correction(db, now=t0)
+    # Clipping the far ends flattens the line a little.
+    assert c["ready"] is True and c["rides"] == 10 and 0.3 < c["per_band"] <= 0.4
+    assert c["typical_bands"] in (40, 45)
+
+
+def test_busy_api(db):
+    from fastapi.testclient import TestClient
+    from parkwait_server.api import make_app
+
+    from parkwait_server import keys
+
+    class Rec:
+        status = {"live": {"ok": True}}
+
+        def network(self):
+            return {"ok": False, "message": "UPnP: test"}
+
+        def history_report(self):
+            return []
+
+        def summary(self):
+            return {"readings": {"n": 0, "first": 1, "last": 2}, "history": []}
+    c = TestClient(make_app(db, Config.load(), Rec()))
+    h = {"Authorization": f"Bearer {keys.add('busy-tester')}"}
+    r = c.post("/v1/parks/p1/ride-times", headers=h, json={"ride": "r1", "stayed": 42, "posted": 30, "bands": 55})
+    assert r.status_code == 200
+    assert c.post("/v1/parks/p1/ride-times", headers=h, json={"nope": 1}).status_code == 400
+    assert c.post("/v1/parks/nope/ride-times", headers=h, json={"ride": "r1", "stayed": 1}).status_code == 404
+    assert c.post("/v1/parks/p1/ride-times", json={"ride": "r1", "stayed": 1}).status_code == 401
+    d = c.get("/v1/busy", headers=h).json()
+    assert d["rides"] == 1 and d["ready"] is False and d["need"] == 8

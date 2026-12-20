@@ -188,6 +188,22 @@ def make_app(db, cfg, recorder):
         park_or_404(park_id)
         return analysis.band_density(db, park_id)
 
+    @app.post("/v1/parks/{park_id}/ride-times", dependencies=[Depends(auth)])
+    async def ride_times_post(park_id: str, request: Request):
+        park_or_404(park_id)
+        try:
+            body = await request.json()
+            ride, stayed = str(body["ride"]), float(body["stayed"])
+        except Exception:
+            raise HTTPException(400, "Send {\"ride\": id, \"stayed\": minutes}")
+        device = request.headers.get("x-parkwait-device") or getattr(request.state, "person", "?")
+        return analysis.ride_time_record(db, park_id, device, ride, body.get("ts"), stayed, body.get("posted"),
+                                         body.get("projected"), body.get("bands"))
+
+    @app.get("/v1/busy", dependencies=[Depends(auth)])
+    def busy():
+        return {**analysis.busy_correction(db), "estimate": True}
+
     @app.post("/v1/parks/{park_id}/beacons", dependencies=[Depends(auth)])
     async def beacons_post(park_id: str, request: Request):
         park_or_404(park_id)

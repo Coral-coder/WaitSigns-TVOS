@@ -5,9 +5,9 @@ name: Build check
 
 on:
   push:
-    paths-ignore: ['Server/**', '.github/workflows/server.yml']
+    paths-ignore: ['Server/**', '.github/workflows/server.yml', 'AndroidTV/**', '.github/workflows/androidtv.yml']
   pull_request:
-    paths-ignore: ['Server/**', '.github/workflows/server.yml']
+    paths-ignore: ['Server/**', '.github/workflows/server.yml', 'AndroidTV/**', '.github/workflows/androidtv.yml']
   workflow_dispatch:
 
 jobs:

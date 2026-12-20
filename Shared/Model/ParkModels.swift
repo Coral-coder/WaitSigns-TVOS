@@ -250,8 +250,11 @@ struct RideWait: Identifiable, Hashable {
     /// Minutes ahead that `wait` is projected to; nil when `wait` is the posted wait.
     var projectedIn: Int? = nil
 
+    /// Minutes added to `wait` because it's busier than usual around you (learned from your rides).
+    var busyExtra: Int? = nil
+
     /// The wait the park posts right now.
-    var postedWait: Int? { projectedIn == nil ? wait : posted }
+    var postedWait: Int? { posted ?? wait }
 }
 
 /// A return-time window on a ride's skip-the-line queue.

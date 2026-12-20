@@ -23,8 +23,11 @@ struct RideDetailView: View {
                         Spacer()
                         WaitBadge(ride: r).scaleEffect(1.3)
                     }
-                    if r.projectedIn != nil, let p = r.posted {
+                    if r.posted != nil, r.posted != r.wait, let p = r.posted {
                         LabeledContent("Posted now", value: "\(p) min")
+                    }
+                    if let x = r.busyExtra {
+                        LabeledContent("Busy around you", value: "+\(x) min")
                     }
                     if let u = model.usualNow(r.id, board: b) {
                         LabeledContent("Usual at this time", value: "\(Fmt.minutes(u)) min")

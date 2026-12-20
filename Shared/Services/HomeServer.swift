@@ -491,6 +491,18 @@ final class HomeServer {
         let body: [String: Any] = ["bands": bands, "window_s": windowSeconds, "ts": Int(Date().timeIntervalSince1970)]
         _ = try await request("v1/parks/\(park)/bands", body: body)
     }
+    /// One ride the phone saw you ride (minutes there, the wait shown then, the bands heard), for the
+    /// busy-park correction the server learns.
+    func sendRideTime(park: String, ride: String, at: Date, stayed: Double, posted: Int?, projected: Int?,
+                      bands: Int?) async throws {
+        var body: [String: Any] = ["ride": ride, "ts": Int(at.timeIntervalSince1970), "stayed": stayed]
+        if let posted { body["posted"] = posted }
+        if let projected { body["projected"] = projected }
+        if let bands { body["bands"] = bands }
+        _ = try await request("v1/parks/\(park)/ride-times", body: body)
+    }
+    /// How many minutes lines run over for each MagicBand above the usual count, learned from your rides.
+    func busy() async throws -> ServerBusy { try await get(ServerBusy.self, "v1/busy") }
     /// Park beacon sightings, each tied to the phone's GPS fix when it heard them.
     func sendBeacons(park: String, reads: [[String: Any]]) async throws {
         _ = try await request("v1/parks/\(park)/beacons", body: ["reads": reads])
@@ -523,6 +535,17 @@ struct ServerBeacons: Decodable {
     let parkId: String
     let beacons: [Beacon]
     let stored: Int
+}
+
+/// The busy-park correction: extra minutes per MagicBand heard over the typical count, once learned.
+struct ServerBusy: Decodable {
+    /// Rides with a band count the server has.
+    let rides: Int
+    /// Rides it needs before the correction is used.
+    let need: Int
+    let ready: Bool
+    let perBand: Double
+    let typicalBands: Double?
 }
 
 struct ServerBands: Decodable {

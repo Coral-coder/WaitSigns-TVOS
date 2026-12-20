@@ -248,6 +248,63 @@ def band_record(db, park_id, device, bands, window_s, ts=None, now=None):
     return {"park_id": park_id, "ts": ts, "bands": bands}
 
 
+# ---- Busy-park correction (real time at each ride against the MagicBands heard) ----------------------
+
+BUSY_NEED = 8  # rides with a band count before the correction is used
+
+
+def ride_time_record(db, park_id, device, ride_id, ts, stayed, posted, projected, bands, now=None):
+    """Stores one ride a phone saw its owner ride: minutes there (line and ride), the wait posted and
+    projected when they got there, and the MagicBands the phone heard then."""
+    now = int(now if now is not None else time.time())
+    ts = int(ts) if ts is not None else now
+    if abs(ts - now) > 7 * 86400:
+        ts = now
+    stayed = max(0.0, min(float(stayed), 360.0))
+    num = lambda v, hi: None if v is None else max(0, min(int(v), hi))
+    db.execute("INSERT OR REPLACE INTO ride_times(device, ride_id, park_id, ts, stayed, posted, projected, bands) "
+               "VALUES(?,?,?,?,?,?,?,?)", ((device or "?")[:80], str(ride_id)[:120], park_id, ts, stayed,
+                                         num(posted, 600), num(projected, 600), num(bands, 5000)))
+    return {"park_id": park_id, "ride": ride_id, "ts": ts}
+
+
+def busy_correction(db, now=None):
+    """How much longer lines really run when more MagicBands are around, learned from the rides the phones
+    saw: real minutes there over the wait shown then (projected, else posted), fitted as a straight line
+    against the band count. Minutes added per band over the typical count. Rides of every park count.
+    Not used (ready false) until BUSY_NEED rides with a band count, a spread of counts and a rising line."""
+    now = int(now if now is not None else time.time())
+    rows = db.query("SELECT stayed, posted, projected, bands FROM ride_times WHERE bands IS NOT NULL "
+                    "AND ts >= ?", (now - 365 * 86400,))
+    pts = []
+    for r in rows:
+        shown = r["projected"] if r["projected"] is not None else r["posted"]
+        if shown is None:
+            continue
+        pts.append((float(r["bands"]), float(r["stayed"]) - float(shown)))
+    out = {"rides": len(pts), "need": BUSY_NEED, "ready": False, "per_band": 0.0, "typical_bands": None}
+    if not pts:
+        return out
+    xs = sorted(p[0] for p in pts)
+    typical = xs[len(xs) // 2]
+    out["typical_bands"] = typical
+    if len(pts) < BUSY_NEED:
+        return out
+    # A ride or two far off (a stop, a long meal nearby) shouldn't swing the line: clip the extra minutes.
+    ex = sorted(p[1] for p in pts)
+    lo, hi = ex[len(ex) // 10], ex[-1 - len(ex) // 10]
+    pts = [(x, min(max(y, lo), hi)) for x, y in pts]
+    mx = sum(p[0] for p in pts) / len(pts)
+    my = sum(p[1] for p in pts) / len(pts)
+    sxx = sum((p[0] - mx) ** 2 for p in pts)
+    if sxx <= 0:
+        return out
+    slope = sum((p[0] - mx) * (p[1] - my) for p in pts) / sxx
+    out["per_band"] = round(max(0.0, slope), 4)
+    out["ready"] = slope > 0
+    return out
+
+
 def band_density(db, park_id, now=None):
     """Today's MagicBand counts in 15-minute slots (the average of every phone's counts in the slot),
     the newest slot, and the usual for this time of day on earlier days."""
