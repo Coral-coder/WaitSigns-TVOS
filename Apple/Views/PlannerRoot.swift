@@ -27,6 +27,8 @@ struct PlannerRoot: View {
                 .tag(4)
         }
         .tint(Theme.gold)
+        // Rounded letters everywhere, like the park's own signs.
+        .fontDesign(.rounded)
         #if os(iOS)
         // MagicBands heard around you, at the top of every tab but the Sign, for a glance at how busy it is.
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -153,6 +155,7 @@ struct WaitBadge: View {
                     Text("min").font(.caption2.weight(.semibold))
                 }
                 .foregroundStyle(Theme.waitColor(w))
+                .shadow(color: Theme.waitColor(w).opacity(0.55), radius: 6)
             } else {
                 Text(ride.status == .operating ? (ride.note == nil ? "Open" : "Queue") : ride.status.label)
                     .font(.subheadline.weight(.semibold))
