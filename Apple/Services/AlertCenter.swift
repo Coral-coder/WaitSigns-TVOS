@@ -103,6 +103,11 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    /// What to ride next, after you got off a ride (on screen too, as a banner).
+    func sendNext(title: String, body: String) {
+        send(key: "next", title: title, body: body)
+    }
+
     /// A park hop suggestion, when ParkWait isn't on screen.
     func sendHop(key: String, title: String, body: String) {
         send(key: "hop-\(key)", title: title, body: body)

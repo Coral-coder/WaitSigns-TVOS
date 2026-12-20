@@ -27,7 +27,13 @@ struct PlannerRoot: View {
                 .tag(4)
         }
         .tint(Theme.gold)
+        // Rounded letters everywhere, like the park's own signs.
+        .fontDesign(.rounded)
         #if os(iOS)
+        // MagicBands heard around you, at the top of every tab but the Sign, for a glance at how busy it is.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if tab != 4, model.countBands { BandsNearbyBar() }
+        }
         .signWhenHalfOpen(model.signWhenHalfOpen, tab: $tab)
         // No status bar on any iPhone or iPad (Info.plist hides it everywhere, sheets included).
         .statusBarHidden(true)
@@ -149,6 +155,7 @@ struct WaitBadge: View {
                     Text("min").font(.caption2.weight(.semibold))
                 }
                 .foregroundStyle(Theme.waitColor(w))
+                .shadow(color: Theme.waitColor(w).opacity(0.55), radius: 6)
             } else {
                 Text(ride.status == .operating ? (ride.note == nil ? "Open" : "Queue") : ride.status.label)
                     .font(.subheadline.weight(.semibold))
@@ -158,6 +165,31 @@ struct WaitBadge: View {
         .frame(minWidth: 56)
     }
 }
+
+#if os(iOS)
+/// One line at the top: how many MagicBands this phone heard over the last minute.
+struct BandsNearbyBar: View {
+    @Environment(PlannerModel.self) private var model
+
+    var body: some View {
+        let b = model.bands
+        HStack(spacing: 6) {
+            Image(systemName: "wave.3.right").foregroundStyle(Theme.gold)
+            if let n = b.count {
+                Text("\(n) MagicBand\(n == 1 ? "" : "s") nearby").monospacedDigit()
+            } else if b.scanning {
+                Text("Counting MagicBands nearby")
+            } else {
+                Text("MagicBands nearby: Bluetooth is off")
+            }
+        }
+        .font(.footnote.weight(.semibold))
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 4)
+        .background(.bar)
+    }
+}
+#endif
 
 struct ParkPicker: View {
     @Environment(PlannerModel.self) private var model

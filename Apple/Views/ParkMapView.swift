@@ -498,7 +498,9 @@ struct MapPin: Identifiable {
         switch layer {
         case .rides, .meets:
             guard let r = ride else { return layer.label }
-            if r.status == .operating, let w = r.wait { return "\(w) min standby" }
+            if r.status == .operating, let w = r.wait {
+                return r.projectedIn.map { "About \(w) min standby in \($0) min" } ?? "\(w) min standby"
+            }
             if r.status == .operating, let n = r.note { return n }
             return r.status.label
         case .shows:

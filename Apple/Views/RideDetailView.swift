@@ -16,12 +16,15 @@ struct RideDetailView: View {
                 Section {
                     HStack(alignment: .firstTextBaseline) {
                         VStack(alignment: .leading) {
-                            Text(r.status == .operating ? "Standby now" : r.status.label)
+                            Text(r.status == .operating ? (r.projectedIn.map { "Standby in \($0) min" } ?? "Standby now") : r.status.label)
                                 .font(.subheadline).foregroundStyle(.secondary)
                             if let note = r.note { Text(note).font(.footnote).foregroundStyle(.secondary) }
                         }
                         Spacer()
                         WaitBadge(ride: r).scaleEffect(1.3)
+                    }
+                    if r.projectedIn != nil, let p = r.posted {
+                        LabeledContent("Posted now", value: "\(p) min")
                     }
                     if let u = model.usualNow(r.id, board: b) {
                         LabeledContent("Usual at this time", value: "\(Fmt.minutes(u)) min")
@@ -104,7 +107,7 @@ struct RideDetailView: View {
 
     @ViewBuilder
     private func curveSection(_ r: RideWait, _ b: ParkBoard) -> some View {
-        let current = r.status == .operating ? r.wait.map(Double.init) : nil
+        let current = r.status == .operating ? r.postedWait.map(Double.init) : nil
         let curve = model.curveToday(r.id, board: b, current: current)
         let parkCurve = r.parkForecast.filter { $0.at >= Date().addingTimeInterval(-30 * 60) }
         Section("Rest of today") {

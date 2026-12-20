@@ -11,7 +11,7 @@ struct ThemeBackdrop: View {
         let p = Palette.current
         ZStack {
             LinearGradient(colors: [p.deep, p.night, p.glow.opacity(0.85)], startPoint: .top, endPoint: .bottom)
-            StarField().opacity(p.art == .lagoon ? 0.4 : 1)
+            MagicSky(dust: p.gold, spark: p.teal).opacity(p.art == .lagoon ? 0.5 : 1)
             switch p.art {
             case .stars: EmptyView()
             case .castle: CastleArt(fill: p.deep.opacity(0.92), windows: p.gold)
@@ -23,6 +23,93 @@ struct ThemeBackdrop: View {
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
+    }
+}
+
+/// The magic over every theme: stars that twinkle (the brightest with a four-point glint), gold dust that
+/// drifts up and sparkles, and now and then a shooting star. Holds still with Reduce Motion on.
+struct MagicSky: View {
+    let dust: Color
+    let spark: Color
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 15, paused: still)) { tl in
+            let t = still ? 0 : tl.date.timeIntervalSinceReferenceDate
+            Canvas { ctx, size in
+                stars(ctx, size, t)
+                dustMotes(ctx, size, t)
+                shootingStar(ctx, size, t)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func glint(_ ctx: GraphicsContext, _ c: CGPoint, _ r: Double, _ color: Color) {
+        var p = Path()
+        p.move(to: CGPoint(x: c.x - r, y: c.y)); p.addLine(to: CGPoint(x: c.x + r, y: c.y))
+        p.move(to: CGPoint(x: c.x, y: c.y - r)); p.addLine(to: CGPoint(x: c.x, y: c.y + r))
+        ctx.stroke(p, with: .color(color), lineWidth: 1)
+    }
+
+    private func stars(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double) {
+        var rng = SeededRandom(seed: 7)
+        for i in 0..<220 {
+            let x = rng.next() * size.width
+            let y = rng.next() * size.height * 0.85
+            let r = 0.6 + rng.next() * 1.8
+            let base = 0.25 + rng.next() * 0.6
+            let speed = 0.6 + rng.next() * 1.8
+            let phase = rng.next() * 6.28
+            let a = base * (0.55 + 0.45 * sin(t * speed + phase))
+            ctx.fill(Path(ellipseIn: CGRect(x: x - r / 2, y: y - r / 2, width: r, height: r)), with: .color(.white.opacity(a)))
+            if i % 18 == 0 {
+                glint(ctx, CGPoint(x: x, y: y), 3 + 4 * max(0, sin(t * speed * 0.7 + phase)), .white.opacity(a * 0.8))
+            }
+        }
+    }
+
+    private func dustMotes(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double) {
+        var rng = SeededRandom(seed: 41)
+        for i in 0..<46 {
+            let x0 = rng.next() * size.width
+            let speed = 0.012 + rng.next() * 0.025
+            let phase = rng.next()
+            let sway = 8 + rng.next() * 22
+            let r = 1.2 + rng.next() * 2.2
+            // Rises from the bottom to the top, then starts again.
+            let f = (phase + t * speed).truncatingRemainder(dividingBy: 1)
+            let y = size.height * (1.05 - f * 1.1)
+            let x = x0 + sin(t * 0.5 + phase * 6.28) * sway
+            let fade = min(1, f * 4) * min(1, (1 - f) * 4)
+            let tw = 0.6 + 0.4 * sin(t * 3 + Double(i))
+            let color = i % 5 == 0 ? spark : dust
+            ctx.fill(Path(ellipseIn: CGRect(x: x - r * 2.5, y: y - r * 2.5, width: r * 5, height: r * 5)),
+                     with: .color(color.opacity(0.12 * fade * tw)))
+            ctx.fill(Path(ellipseIn: CGRect(x: x - r / 2, y: y - r / 2, width: r, height: r)),
+                     with: .color(color.opacity(0.85 * fade * tw)))
+            if i % 6 == 0 { glint(ctx, CGPoint(x: x, y: y), r * 2.2 * tw, color.opacity(0.7 * fade)) }
+        }
+    }
+
+    private func shootingStar(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double) {
+        // One every 14 seconds, about a second long, across the upper sky.
+        let cycle = 14.0
+        let n = floor(t / cycle)
+        let k = (t - n * cycle) / 1.1
+        guard k >= 0, k <= 1 else { return }
+        var rng = SeededRandom(seed: UInt64(abs(n.truncatingRemainder(dividingBy: 997)) + 3))
+        let sx = size.width * (0.1 + rng.next() * 0.6)
+        let sy = size.height * (0.05 + rng.next() * 0.25)
+        let len = size.width * 0.35
+        let head = CGPoint(x: sx + len * k, y: sy + len * 0.35 * k)
+        let tail = CGPoint(x: head.x - 70, y: head.y - 24)
+        let fade = sin(k * .pi)
+        var p = Path()
+        p.move(to: tail); p.addLine(to: head)
+        ctx.stroke(p, with: .linearGradient(Gradient(colors: [.white.opacity(0), .white.opacity(0.9 * fade)]),
+                                            startPoint: tail, endPoint: head), lineWidth: 1.6)
+        glint(ctx, head, 4, .white.opacity(fade))
     }
 }
 

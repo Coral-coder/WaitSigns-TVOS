@@ -10,6 +10,12 @@ struct RideLogEntry: Codable, Identifiable, Hashable {
     let rideId: String
     let name: String
     let at: Date
+    /// Rides the phone saw you ride: minutes you stayed by it (line and ride), the wait posted and projected
+    /// when you got there, and the MagicBands heard then (nil when Park Pulse wasn't open to count).
+    var stayed: Double? = nil
+    var postedThen: Int? = nil
+    var projectedThen: Int? = nil
+    var bandsThen: Int? = nil
 }
 
 /// One point on a predicted curve.
@@ -139,6 +145,12 @@ final class PlannerModel {
     /// Rides, shows and restaurants starred by the guest.
     private(set) var favorites: Set<String> = []
     private var started = false
+    #if os(iOS)
+    /// The ride the phone is staying beside (in line or on it), for marking rides ridden (NextRide.swift).
+    @ObservationIgnored var rideStay: RideStay?
+    /// When the last what-to-ride-next alert went out.
+    @ObservationIgnored var lastNextAlert: Date = .distantPast
+    #endif
 
     init() {
         walkWeight = UserDefaults.standard.object(forKey: "planner.walkWeight") as? Double ?? 0.5
@@ -153,6 +165,7 @@ final class PlannerModel {
         location.onUpdate = { [weak self] p in
             self?.noteVisit(p)
             self?.updateInside()
+            self?.trackRide(p)
         }
         location.onFence = { [weak self] in self?.fenceChanged() }
         location.wantsAlways = followLocation
@@ -164,6 +177,8 @@ final class PlannerModel {
         beacons.streaming = streamBeacons
         #endif
         alerts.onOpenHop = { [weak self] in self?.openParkHop() }
+        // Waits on screen are projected ahead when the home server's ride model has them (NextRide.swift).
+        parks.shown = { [weak self] b in self?.projected(b) ?? b }
     }
 
     var settings: AppSettings {
@@ -212,7 +227,7 @@ final class PlannerModel {
         parks.onRefreshed = { [weak self] boards in self?.afterRefresh(boards) }
         await weather.refresh(parks: parks.parkCenters)
         updateInside()
-        alerts.check(boards: parks.boards, weather: weather.outlook, parkNames: parkNames, inPark: inParkForAlerts)
+        alerts.check(boards: parks.posted, weather: weather.outlook, parkNames: parkNames, inPark: inParkForAlerts)
         checkHop(foreground: false)
         history.flush()
     }
@@ -382,6 +397,21 @@ final class PlannerModel {
     func logRide(_ ride: RideWait) {
         rideLog.append(RideLogEntry(rideId: ride.id, name: ride.name, at: Date()))
         saveLog()
+        #if os(iOS)
+        suggestNext(after: ride, marked: false)
+        #endif
+    }
+
+    /// Marks a ride ridden that the phone saw you ride, unless you marked it in the last 30 minutes.
+    func logRideSeen(_ ride: RideWait, stay: RideStay) {
+        if rideLog.contains(where: { $0.rideId == ride.id && Date().timeIntervalSince($0.at) < 30 * 60 }) { return }
+        rideLog.append(RideLogEntry(rideId: ride.id, name: ride.name, at: Date(),
+                                    stayed: (Date().timeIntervalSince(stay.since) / 60).rounded(),
+                                    postedThen: stay.postedThen, projectedThen: stay.projectedThen, bandsThen: stay.bandsThen))
+        saveLog()
+        #if os(iOS)
+        suggestNext(after: ride, marked: true)
+        #endif
     }
 
     func removeLog(_ entry: RideLogEntry) {
@@ -443,6 +473,11 @@ final class PlannerModel {
     }
 
     private func setInside(_ id: String?) {
+        #if os(iOS)
+        // GPS stays on with Park Pulse in the background only while you're in a park (ride detection).
+        location.keepInBackground(followLocation && id != nil)
+        if id == nil { rideStay = nil }
+        #endif
         if id != nil {
             insideConfirmed = Date()
             UserDefaults.standard.set(insideConfirmed, forKey: "planner.insideAt")
@@ -527,13 +562,18 @@ final class PlannerModel {
 
     private func loadSoon(_ park: String) async {
         do {
-            let s = try await homeServer.soon(park: park)
-            soon[park] = s
-            soonError = nil
-            sendToWatch()
+            storeSoon(try await homeServer.soon(park: park), park: park)
         } catch {
             soonError = ServerError.describe(error)
         }
+    }
+
+    /// Keeps the ride model's newest answer for a park.
+    func storeSoon(_ s: ServerSoon, park: String) {
+        soon[park] = s
+        soonFetched[park] = Date()
+        soonError = nil
+        sendToWatch()
     }
 
     /// Minutes to walk there, or 0 without a location.
