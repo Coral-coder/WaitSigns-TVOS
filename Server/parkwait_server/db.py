@@ -43,6 +43,9 @@ CREATE TABLE IF NOT EXISTS shows(
   entity_id TEXT, park_id TEXT, start_ts INTEGER, end_ts INTEGER, kind TEXT, name TEXT, source TEXT,
   PRIMARY KEY(entity_id, start_ts, source));
 CREATE INDEX IF NOT EXISTS shows_park ON shows(park_id, start_ts);
+CREATE TABLE IF NOT EXISTS ride_times(
+  device TEXT, ride_id TEXT, park_id TEXT, ts INTEGER, stayed REAL, posted INTEGER, projected INTEGER,
+  bands INTEGER, PRIMARY KEY(device, ride_id, ts));
 CREATE TABLE IF NOT EXISTS ride_closures(
   entity_id TEXT, park_id TEXT, start_ts INTEGER, end_ts INTEGER, source TEXT,
   PRIMARY KEY(entity_id, start_ts, source));

@@ -8,26 +8,52 @@ extension PlannerModel {
     /// Minutes ahead the waits on screen are projected to: where a line will be by the time you're in it.
     static let projectAhead = 15
 
-    /// A board with each ride's wait projected `projectAhead` minutes out by the home server's ride model.
+    /// A board with each ride's wait projected `projectAhead` minutes out by the home server's ride model, and,
+    /// in the park you're in, the busy-park extra added when more MagicBands are around you than usual.
     /// Rides the model has no fresh answer for keep the posted wait.
     func projected(_ b: ParkBoard) -> ParkBoard {
-        guard let s = soon[b.id] else { return b }
-        let fresh = Date().timeIntervalSince1970 - 25 * 60
-        let byId = Dictionary(s.rides.filter { $0.asOf >= fresh }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        guard !byId.isEmpty else { return b }
         var out = b
+        let fresh = Date().timeIntervalSince1970 - 25 * 60
+        let byId = Dictionary((soon[b.id]?.rides ?? []).filter { $0.asOf >= fresh }.map { ($0.id, $0) },
+                              uniquingKeysWith: { a, _ in a })
+        let extra = busyExtra(park: b.id)
+        guard !byId.isEmpty || extra != nil else { return b }
         for i in out.rides.indices {
             let r = out.rides[i]
-            guard r.status == .operating, let w = r.wait, let m = byId[r.id] else { continue }
-            let ahead = m.wait(inMinutes: Double(Self.projectAhead))
+            guard r.status == .operating, let w = r.wait else { continue }
+            var shown = Double(w)
+            if let m = byId[r.id] {
+                shown = m.wait(inMinutes: Double(Self.projectAhead))
+                out.rides[i].projectedIn = Self.projectAhead
+            }
+            if let extra, w > 0 {
+                // Never more than 30 minutes or double the wait.
+                let add = min(extra, 30, max(shown, Double(w)))
+                if add >= 2.5 {
+                    shown += add
+                    out.rides[i].busyExtra = Int((add / 5).rounded()) * 5
+                }
+            }
             // Posted waits come in fives; so do these. A posted wait over 0 never shows 0.
-            var p = Int((ahead / 5).rounded()) * 5
+            var p = Int((shown / 5).rounded()) * 5
             if w > 0 { p = max(5, p) }
             out.rides[i].posted = w
-            out.rides[i].projectedIn = Self.projectAhead
             out.rides[i].wait = p
         }
         return out
+    }
+
+    /// Minutes to add to the waits in a park because it's busier around you than usual, or nil: only in the
+    /// park you're in, with a band count from the last 3 minutes and a correction the server has learned.
+    func busyExtra(park: String) -> Double? {
+        #if os(iOS)
+        guard let c = busy, c.ready, let typical = c.typicalBands, countBands, inParkForAlerts == park,
+              let n = bands.count, let at = bands.countedAt, Date().timeIntervalSince(at) < 3 * 60 else { return nil }
+        let extra = c.perBand * (Double(n) - typical)
+        return extra > 0 ? extra : nil
+        #else
+        return nil
+        #endif
     }
 
     /// What to ride next in a park from where you are: the ride with the least time to walk there and wait,
@@ -121,7 +147,9 @@ extension PlannerModel {
         let shown = parks.boards.first { $0.id == park }?.rides.first { $0.id == best.ride.id }
         let bandsNow = countBands && bands.countedAt.map { now.timeIntervalSince($0) < 3 * 60 } == true ? bands.count : nil
         rideStay = RideStay(rideId: best.ride.id, park: park, since: now, last: now, needMinutes: need,
-                            postedThen: best.ride.wait, projectedThen: shown?.projectedIn != nil ? shown?.wait : nil,
+                            postedThen: best.ride.wait,
+                            // The projection alone, without any busy extra, so the server learns the extra fresh.
+                            projectedThen: shown?.projectedIn != nil ? shown.flatMap { r in r.wait.map { $0 - (r.busyExtra ?? 0) } } : nil,
                             bandsThen: bandsNow)
     }
     #endif

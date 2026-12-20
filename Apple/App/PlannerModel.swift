@@ -16,6 +16,9 @@ struct RideLogEntry: Codable, Identifiable, Hashable {
     var postedThen: Int? = nil
     var projectedThen: Int? = nil
     var bandsThen: Int? = nil
+    var parkId: String? = nil
+    /// True once the home server has it (for the busy-park correction).
+    var sent: Bool? = nil
 }
 
 /// One point on a predicted curve.
@@ -407,8 +410,10 @@ final class PlannerModel {
         if rideLog.contains(where: { $0.rideId == ride.id && Date().timeIntervalSince($0.at) < 30 * 60 }) { return }
         rideLog.append(RideLogEntry(rideId: ride.id, name: ride.name, at: Date(),
                                     stayed: (Date().timeIntervalSince(stay.since) / 60).rounded(),
-                                    postedThen: stay.postedThen, projectedThen: stay.projectedThen, bandsThen: stay.bandsThen))
+                                    postedThen: stay.postedThen, projectedThen: stay.projectedThen, bandsThen: stay.bandsThen,
+                                    parkId: stay.park))
         saveLog()
+        sendRideTimes()
         #if os(iOS)
         suggestNext(after: ride, marked: true)
         #endif
@@ -551,9 +556,15 @@ final class PlannerModel {
     /// Per park: the ride model's answer, newest first read.
     private(set) var soon: [String: ServerSoon] = [:]
     private(set) var soonError: String?
+    /// The busy-park correction learned on the home server (nil until read).
+    private(set) var busy: ServerBusy?
+    @ObservationIgnored private var busyFetched: Date = .distantPast
+    @ObservationIgnored private var sendingRideTimes = false
     private var soonFetched: [String: Date] = [:]
 
     func refreshSoon(force: Bool = false) {
+        sendRideTimes()
+        refreshBusy()
         guard showPicks, homeServer.isSetUp, let id = currentBoard?.id else { return }
         if !force, let t = soonFetched[id], Date().timeIntervalSince(t) < 60 { return }
         soonFetched[id] = Date()
@@ -566,6 +577,35 @@ final class PlannerModel {
         } catch {
             soonError = ServerError.describe(error)
         }
+    }
+
+    /// Sends the home server each ride the phone saw you ride that it doesn't have yet.
+    func sendRideTimes() {
+        guard homeServer.isSetUp, !sendingRideTimes else { return }
+        let todo = rideLog.filter { $0.stayed != nil && $0.parkId != nil && $0.sent != true }
+        guard !todo.isEmpty else { return }
+        sendingRideTimes = true
+        Task {
+            for e in todo {
+                guard let park = e.parkId, let stayed = e.stayed else { continue }
+                do {
+                    try await homeServer.sendRideTime(park: park, ride: e.rideId, at: e.at, stayed: stayed,
+                                                      posted: e.postedThen, projected: e.projectedThen, bands: e.bandsThen)
+                    if let i = rideLog.firstIndex(where: { $0.id == e.id }) { rideLog[i].sent = true }
+                } catch {
+                    break
+                }
+            }
+            saveLog()
+            sendingRideTimes = false
+        }
+    }
+
+    /// The busy-park correction from the home server, read again every 10 minutes while Park Pulse is open.
+    func refreshBusy() {
+        guard homeServer.isSetUp, Date().timeIntervalSince(busyFetched) > 600 else { return }
+        busyFetched = Date()
+        Task { if let b = try? await homeServer.busy() { busy = b } }
     }
 
     /// Keeps the ride model's newest answer for a park.
