@@ -81,9 +81,8 @@ print(bad == 0 ? "CHECKS PASS" : "\(bad) WRONG")
 
 guard let device = MTLCreateSystemDefaultDevice() else { print("no graphics here"); exit(0) }
 print("graphics: \(device.name)")
-let library = try device.makeLibrary(URL: URL(fileURLWithPath: CommandLine.arguments[2]))
 func picture(_ n: String) throws -> CGImage { let s = CGImageSourceCreateWithURL(URL(fileURLWithPath: "\(art)/\(n).jpg") as CFURL, nil)!; return CGImageSourceCreateImageAtIndex(s, 0, nil)! }
-var t = Date(); let fire = try FireRenderer(device: device, library: library, widest: 3840, start: FireDetail.all[2], picture: picture); print("ready in \(Date().timeIntervalSince(t)) s")
+var t = Date(); let fire = try FireRenderer(device: device, shaders: Data(contentsOf: URL(fileURLWithPath: art + "/fire-shaders.json")), widest: 3840, start: FireDetail.all[2], picture: picture); print("ready in \(Date().timeIntervalSince(t)) s")
 var show = FireShow(seed: 5), wall = 0.0
 func canvas(_ m: MTLStorageMode) -> MTLTexture { let s = fire.size(of: fire.detail); let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: s.x, height: s.y, mipmapped: false); d.usage = [.renderTarget, .shaderRead]; d.storageMode = m; return device.makeTexture(descriptor: d)! }
 var to = canvas(.private); var times: [Double] = []
