@@ -20,6 +20,94 @@ final class Hearth: @unchecked Sendable {
     func keep(_ show: FireShow) { lock.withLock { kept = show } }
 }
 
+/// All that it takes to draw the fire, got ready before the yule log is asked for and kept while the app is up, so that it
+/// is there the moment it is opened. Only one screen has it at a time.
+final class FireStove: @unchecked Sendable {
+    static let shared = FireStove()
+    struct Ready { let fire: FireRenderer; var level: Int }
+
+    private let turn = NSCondition()
+    private var ready: Ready?
+    /// `up`: this app is the one in front.
+    private var making = false, up = false, out = 0, wanted = 0
+    static let detail = "yule.detail.2", trying = "yule.trying.2"
+
+    /// Gets it all ready in the background.
+    func warm(widest: Int) {
+        turn.withLock {
+            up = true
+            guard ready == nil, !making, out == 0 else { return }
+            making = true
+            let t = Thread { [self] in
+                let made = autoreleasepool { () -> Ready? in
+                    do { return try make(widest) } catch { NSLog("Yule log: not ready ahead: %@", "\(error)"); return nil }
+                }
+                turn.withLock {
+                    making = false
+                    if up { ready = made }
+                    turn.broadcast()
+                }
+            }
+            t.name = "yule-log-warm"
+            t.qualityOfService = .userInitiated
+            t.stackSize = 1 << 20
+            t.start()
+        }
+    }
+
+    /// What is ready, or being made ready; made here and now if there is neither.
+    func take(widest: Int) throws -> Ready {
+        let had = turn.withLock { () -> Ready? in
+            // The screen that has just been left may still be handing it back.
+            let until = Date(timeIntervalSinceNow: 0.7)
+            wanted += 1
+            defer { wanted -= 1 }
+            while making || (ready == nil && out > 0) { if making { turn.wait() } else if !turn.wait(until: until) { break } }
+            out += 1
+            defer { ready = nil }
+            return ready
+        }
+        if let had { return had }
+        do { return try make(widest) } catch { turn.withLock { out -= 1; turn.broadcast() }; throw error }
+    }
+
+    /// Handed back by the screen that had it; nothing if it is of no more use.
+    func give(_ back: Ready?) {
+        turn.withLock {
+            out -= 1
+            if let back, back.fire.isWell, ready == nil, up { ready = back }
+            turn.broadcast()
+        }
+    }
+
+    /// Lets go of it: another app is in front (`away`), or memory is short.
+    func drop(away: Bool) { turn.withLock { ready = nil; if away { up = false } } }
+
+    private static func picture(_ name: String) throws -> CGImage {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "jpg"), let s = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let i = CGImageSourceCreateImageAtIndex(s, 0, nil) else { throw FireRenderer.Unfit.graphics(name) }
+        return i
+    }
+
+    private func make(_ widest: Int) throws -> Ready {
+        guard let device = MTLCreateSystemDefaultDevice(), let words = Bundle.main.url(forResource: "fire-shaders", withExtension: "json") else { throw FireRenderer.Unfit.graphics("none") }
+        // Should the graphics bring the whole app down, twice running, they aren't tried again.
+        let tries = UserDefaults.standard.integer(forKey: Self.trying)
+        guard tries < 2 else { throw FireRenderer.Unfit.graphics("tried") }
+        UserDefaults.standard.set(tries + 1, forKey: Self.trying)
+        let level = min(FireDetail.all.count - 1, max(0, UserDefaults.standard.object(forKey: Self.detail) as? Int ?? 2))
+        let fire = try FireRenderer(device: device, shaders: words, compiled: Bundle.main.url(forResource: "fire", withExtension: "metallib"),
+                                    widest: widest, start: FireDetail.all[level], picture: Self.picture)
+        // Lets it catch before it is first seen.
+        let show = Hearth.shared.take(fresh: false)
+        Hearth.shared.keep(show)
+        try fire.kindle(show, frames: 24)
+        fire.ready(show) { [self] in turn.withLock { wanted > 0 } }
+        UserDefaults.standard.removeObject(forKey: Self.trying)
+        return Ready(fire: fire, level: level)
+    }
+}
+
 /// Watches whether the Apple TV keeps up, over hours if need be: one that gets warm and slows down is given a lighter
 /// picture rather than a jerky one. It only ever goes down, so it can't swing back and forth.
 struct Pace {
@@ -52,8 +140,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
     private var pace = Pace()
     private var level = 0
     private var before = 0.0
-    private var lit = false, sounding = false, drawn = 0
-    private static let trying = "yule.trying.1"
+    private var lit = false, sounding = false, broken = false, drawn = 0
     private let room = DispatchSemaphore(value: 2)
     private let cost = Shared()
 
@@ -93,7 +180,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         // Silent from this moment, whatever the thread that draws is in the middle of.
         sound.stop(forGood: true)
         // Left early is not the same as brought down.
-        UserDefaults.standard.removeObject(forKey: Self.trying)
+        UserDefaults.standard.removeObject(forKey: FireStove.trying)
         wake()
     }
 
@@ -109,44 +196,34 @@ private final class FireWorker: NSObject, @unchecked Sendable {
 
     private var isGoing: Bool { lock.withLock { going } }
 
-    private static func picture(_ name: String) throws -> CGImage {
-        guard let url = Bundle.main.url(forResource: name, withExtension: "jpg"), let s = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let i = CGImageSourceCreateImageAtIndex(s, 0, nil) else { throw FireRenderer.Unfit.graphics(name) }
-        return i
-    }
-
     private func work() {
         lock.withLock { loop = CFRunLoopGetCurrent() }
         do {
-            guard let device = MTLCreateSystemDefaultDevice(), let words = Bundle.main.url(forResource: "fire-shaders", withExtension: "json") else { throw FireRenderer.Unfit.graphics("none") }
-            layer.device = device
-            // Should the graphics bring the whole app down, twice running, they aren't tried again.
-            let tries = UserDefaults.standard.integer(forKey: Self.trying)
-            guard tries < 2 else { throw FireRenderer.Unfit.graphics("tried") }
-            UserDefaults.standard.set(tries + 1, forKey: Self.trying)
-            let saved = UserDefaults.standard.object(forKey: "yule.detail") as? Int
-            let last = FireDetail.all.count - 1
-            level = min(last, max(0, saved ?? 2))
-            fire = try FireRenderer(device: device, shaders: Data(contentsOf: words), widest: native, start: FireDetail.all[level], picture: Self.picture)
+            let ready = try FireStove.shared.take(widest: native)
+            fire = ready.fire
+            level = ready.level
+            layer.device = fire.device
             show = Hearth.shared.take(fresh: fresh)
             Hearth.shared.keep(show)
-            guard isGoing else { return }
-            let probe = try target()
-            if saved == nil {
+            guard isGoing else { return FireStove.shared.give(ready) }
+            UserDefaults.standard.set(UserDefaults.standard.integer(forKey: FireStove.trying) + 1, forKey: FireStove.trying)
+            if UserDefaults.standard.object(forKey: FireStove.detail) == nil {
                 // Up while there is time to spare, down while there isn't.
-                var time = try measure(probe), best = level
-                let w = FireDetail.all
+                let w = FireDetail.all, last = w.count - 1
+                var time = try fire.measure(show), best = level
                 while best > 0, time * w[best - 1].weight / w[best].weight < 0.62 / w[best - 1].fps { time *= w[best - 1].weight / w[best].weight; best -= 1 }
                 while best < last, time > 0.72 / w[best].fps { time *= w[best + 1].weight / w[best].weight; best += 1 }
-                level = best
-                try fire.use(FireDetail.all[level])
-                UserDefaults.standard.set(level, forKey: "yule.detail")
+                if best != level {
+                    level = best
+                    try fire.use(FireDetail.all[level])
+                }
+                UserDefaults.standard.set(level, forKey: FireStove.detail)
             }
-            // Lets it catch before it is first seen.
-            for _ in 0..<18 where isGoing { _ = frame(1.0 / 30, 0, probe) }
             let s = fire.size(of: fire.detail)
             layer.drawableSize = CGSize(width: s.x, height: s.y)
         } catch {
+            NSLog("Yule log: can't be drawn: %@", "\(error)")
+            if fire != nil { FireStove.shared.give(nil) }
             if isGoing { onUnfit() }
             return
         }
@@ -157,33 +234,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         while isGoing { RunLoop.current.run(mode: .default, before: .distantFuture) }
         link?.invalidate()
         Hearth.shared.keep(show)
-    }
-
-    private func target() throws -> MTLTexture {
-        let s = fire.size(of: fire.detail)
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: s.x, height: s.y, mipmapped: false)
-        d.usage = .renderTarget
-        d.storageMode = .private
-        guard let t = fire.device.makeTexture(descriptor: d) else { throw FireRenderer.Unfit.graphics("memory") }
-        return t
-    }
-
-    /// The graphics chip's time for one frame at the detail in use.
-    private func measure(_ to: MTLTexture) throws -> Double {
-        for _ in 0..<4 { _ = frame(1.0 / 60, 0, to) }
-        var all: [Double] = []
-        for _ in 0..<8 { if let t = frame(1.0 / 60, 0, to, tend: false) { all.append(t) } }
-        return all.sorted()[safe: all.count / 2] ?? 1
-    }
-
-    /// One frame drawn out of sight, and how long it took the graphics chip.
-    private func frame(_ dt: Double, _ wall: Double, _ to: MTLTexture, tend: Bool = true) -> Double? {
-        guard let cmd = fire.queue.makeCommandBuffer() else { return nil }
-        if tend { fire.tend(show, brand: lock.withLock { brand }, budget: 0.006, cmd) }
-        fire.draw(show, dt: dt, wall: wall, to: to, cmd)
-        cmd.commit()
-        cmd.waitUntilCompleted()
-        return cmd.gpuEndTime - cmd.gpuStartTime
+        FireStove.shared.give(broken ? nil : FireStove.Ready(fire: fire, level: level))
     }
 
     /// Starts or stops the clock, by whether anyone is watching.
@@ -223,7 +274,15 @@ private final class FireWorker: NSObject, @unchecked Sendable {
             let f = Float(FireDetail.all[level].fps)
             link.preferredFrameRateRange = CAFrameRateRange(minimum: f, maximum: f, preferred: f)
         }
+        guard let able = try? fire.canMove() else {
+            broken = true
+            link.invalidate()
+            self.link = nil
+            return onUnfit()
+        }
         let (slow, marked, asked) = lock.withLock { () -> (Bool, Bool, [Move]) in
+            // A log thrown in the first moment waits until it can be drawn.
+            guard able else { return (half, brand, []) }
             defer { moves.removeAll() }
             return (half, brand, moves)
         }
@@ -258,7 +317,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         handed = true
         cmd.commit()
         drawn += 1
-        if drawn == 120 { UserDefaults.standard.removeObject(forKey: Self.trying) }
+        if drawn == 120 { UserDefaults.standard.removeObject(forKey: FireStove.trying) }
         if !lit { lit = true; onLit() }
     }
 }
@@ -281,6 +340,7 @@ final class FireUIView: UIView {
     private var worker: FireWorker?
     private let reader = TossReader()
     private var watchers: [NSObjectProtocol] = []
+    private var awake: Timer?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -339,12 +399,27 @@ final class FireUIView: UIView {
         end()
     }
 
+    private static func stayAwake() {
+        UIApplication.shared.isIdleTimerDisabled = false
+        UIApplication.shared.isIdleTimerDisabled = true
+    }
+
     private var listening = false
     private func tell() {
         worker?.set(watched: watched, half: half, brand: brand)
         let on = worker != nil && watched
         guard on != listening else { return }
         listening = on
+        awake?.invalidate()
+        awake = nil
+        if on {
+            // The Apple TV's screen saver never comes on while the log is up. It is told again and again, as something else
+            // may have told it otherwise.
+            Self.stayAwake()
+            let t = Timer(timeInterval: 20, repeats: true) { _ in MainActor.assumeIsolated { Self.stayAwake() } }
+            RunLoop.main.add(t, forMode: .common)
+            awake = t
+        }
         if on { reader.start { [weak self] move in
             guard let self else { return }
             if case .poke = move, !pokes { return }

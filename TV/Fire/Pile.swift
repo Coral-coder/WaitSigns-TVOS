@@ -93,7 +93,9 @@ struct Pile {
     /// Seconds since anything last landed or broke.
     private var rest = 9.0
     private var rng: Chance
-    private var made = 0
+    private var made = 0, touched = false
+    /// Still just as it began.
+    var isNew: Bool { made == 1 && !touched && logs.count == 1 && logs[0].age < 0.13 }
 
     /// Each log's own number. The half it falls in says which brand it would carry, turn and turn about.
     private mutating func number() -> Double {
@@ -101,10 +103,17 @@ struct Pile {
         return (rng.next() + Double(1 - made % 2)) / 2
     }
 
+    /// The logs a fire can begin with, by their number. The picture of each comes with the app, ready drawn (Art/Fire/opening.py).
+    static let openings = [0.07, 0.23, 0.41]
+    /// The one this fire began with.
+    let first: Double
+
     init(seed: UInt64) {
         rng = Chance(seed)
+        first = Self.openings[Int(seed % UInt64(Self.openings.count))]
+        _ = number()
         // It begins with one log that has already caught.
-        logs.append(Log(seed: number(), yaw: 0.24, at: SIMD3(0, 0.02, Self.grate + 0.088), age: 0.12))
+        logs.append(Log(seed: first, yaw: 0.24, at: SIMD3(0, 0.02, Self.grate + 0.088), age: 0.12))
     }
 
     /// How many logs are still burning, or on their way in.
@@ -160,6 +169,7 @@ struct Pile {
 
     /// A shove from the poker: every log moves at `v` metres a second and turns, the one it touches (by its seed) the most.
     mutating func shove(_ first: Double?, _ v: SIMD3<Double>, turn: Double) {
+        touched = true
         for i in logs.indices where logs[i].down {
             let s = first == nil || logs[i].seed == first ? 1.0 : 0.35
             for k in 0..<4 { logs[i].o[k] = logs[i].p[k] - v * s * Self.h }

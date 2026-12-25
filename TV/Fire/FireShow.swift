@@ -49,6 +49,9 @@ struct FireShow {
     private var told: Set<Double> = []
     private var count = 0
 
+    /// Which fire this is: no two are the same one.
+    let born = UInt64.random(in: 1...UInt64.max)
+
     init(seed: UInt64) {
         rng = Chance(seed ^ 0x5DEECE66D)
         pile = Pile(seed: seed)
