@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Turns the yule log's shaders (AndroidTV/app/src/main/assets/fire) into Metal for the Apple TV app, so both
 draw the very same fire. Needs glslangValidator and spirv-cross.  python3 Art/Fire/metal.py"""
-import os, re, subprocess, tempfile
+import json, os, re, subprocess, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SRC, OUT = f"{ROOT}/AndroidTV/app/src/main/assets/fire", f"{ROOT}/TV/Fire/Shaders"
+SRC, OUT = f"{ROOT}/AndroidTV/app/src/main/assets/fire", f"{ROOT}/TV/Fire/Art/fire-shaders.json"
 PASSES = "push swell press settle burn glow blur light scene spark room wood copy keep".split()
 read = lambda n: open(f"{SRC}/{n}").read()
-places = {}
+places, made = {}, {}
 
 def vulkan(name):
     s = read(name)
@@ -31,11 +31,9 @@ def metal(name, entry, flip=False):
         cmd = ["spirv-cross", f"{d}/a.spv", "--msl", "--msl-version", "20300", "--msl-decoration-binding", "--rename-entry-point", "main", entry, stage]
         if flip: cmd.append("--flip-vert-y")
         out = subprocess.run(cmd, check=True, stdout=subprocess.PIPE, text=True).stdout
-    open(f"{OUT}/{entry}.metal", "w").write(f"// Made by Art/Fire/metal.py from {name}. Change that, not this.\n" + out)
+    made[entry] = out
 
 if __name__ == "__main__":
-    os.makedirs(OUT, exist_ok=True)
-    for f in os.listdir(OUT): os.remove(f"{OUT}/{f}")
     # Metal counts a picture's rows from the top. Turning everything drawn off screen over keeps the sums the same as on Android.
     metal("full.vert", "fire_full", True); metal("full.vert", "fire_screen"); metal("spark.vert", "fire_sparks")
     for p in PASSES: metal(f"{p}.frag", f"fire_{p}")
@@ -43,4 +41,6 @@ if __name__ == "__main__":
         f.write("// Made by Art/Fire/metal.py: where each pass looks for its pictures.\nenum FirePlaces {\n    static let of: [String: [String: Int]] = [\n")
         for p in PASSES: f.write(f'        "{p}": [' + (", ".join(f'"{k}": {v}' for k, v in places[p].items()) or ":") + "],\n")
         f.write("    ]\n}\n")
-    print(len(os.listdir(OUT)), "shaders")
+    # As words, not compiled here: the build Mac has no Metal compiler, so the Apple TV compiles them as the log is lit.
+    json.dump(made, open(OUT, "w"), indent=0)
+    print(len(made), "shaders")

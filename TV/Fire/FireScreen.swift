@@ -51,8 +51,9 @@ private final class FireWorker: NSObject, @unchecked Sendable {
     private var link: CADisplayLink?
     private var pace = Pace()
     private var level = 0
-    private var before = 0.0, began = 0.0
-    private var lit = false, sounding = false
+    private var before = 0.0
+    private var lit = false, sounding = false, drawn = 0
+    private static let trying = "yule.trying.1"
     private let room = DispatchSemaphore(value: 2)
     private let cost = Shared()
 
@@ -89,6 +90,8 @@ private final class FireWorker: NSObject, @unchecked Sendable {
 
     func finish() {
         lock.withLock { going = false }
+        // Left early is not the same as brought down.
+        UserDefaults.standard.removeObject(forKey: Self.trying)
         wake()
     }
 
@@ -109,12 +112,16 @@ private final class FireWorker: NSObject, @unchecked Sendable {
     private func work() {
         lock.withLock { loop = CFRunLoopGetCurrent() }
         do {
-            guard let device = MTLCreateSystemDefaultDevice(), let library = device.makeDefaultLibrary() else { throw FireRenderer.Unfit.graphics("none") }
+            guard let device = MTLCreateSystemDefaultDevice(), let words = Bundle.main.url(forResource: "fire-shaders", withExtension: "json") else { throw FireRenderer.Unfit.graphics("none") }
             layer.device = device
+            // Should the graphics bring the whole app down, twice running, they aren't tried again.
+            let tries = UserDefaults.standard.integer(forKey: Self.trying)
+            guard tries < 2 else { throw FireRenderer.Unfit.graphics("tried") }
+            UserDefaults.standard.set(tries + 1, forKey: Self.trying)
             let saved = UserDefaults.standard.object(forKey: "yule.detail") as? Int
             let last = FireDetail.all.count - 1
             level = min(last, max(0, saved ?? 2))
-            fire = try FireRenderer(device: device, library: library, widest: native, start: FireDetail.all[level], picture: Self.picture)
+            fire = try FireRenderer(device: device, shaders: Data(contentsOf: words), widest: native, start: FireDetail.all[level], picture: Self.picture)
             show = Hearth.shared.take(fresh: fresh)
             Hearth.shared.keep(show)
             guard isGoing else { return }
@@ -216,7 +223,6 @@ private final class FireWorker: NSObject, @unchecked Sendable {
             return (half, brand, tosses)
         }
         guard let drawable = layer.nextDrawable(), let cmd = fire.queue.makeCommandBuffer() else { return }
-        if before == 0 { began = began == 0 ? at : began + (at - began) }
         before = at
         if !sounding { sounding = true; sound.start() }
 
@@ -240,6 +246,8 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         }
         handed = true
         cmd.commit()
+        drawn += 1
+        if drawn == 120 { UserDefaults.standard.removeObject(forKey: Self.trying) }
         if !lit { lit = true; onLit() }
     }
 }
@@ -254,6 +262,8 @@ final class FireUIView: UIView {
     var fresh = false
     var half = false { didSet { tell() } }
     var brand = false { didSet { tell() } }
+    /// False while it is out of sight: it is made ready, then waits.
+    var watched = true { didSet { if watched != oldValue { tell() } } }
     var onUnfit: (() -> Void)?
     private var worker: FireWorker?
     private let reader = TossReader()
@@ -302,13 +312,12 @@ final class FireUIView: UIView {
             DispatchQueue.main.async { self?.onUnfit?() }
         })
         tell()
-        reader.start { [weak self] power in self?.worker?.toss(power) }
     }
 
     private func end() {
-        reader.stop()
         worker?.finish()
         worker = nil
+        tell()
     }
 
     private func close() {
@@ -317,11 +326,19 @@ final class FireUIView: UIView {
         end()
     }
 
-    private func tell() { worker?.set(watched: true, half: half, brand: brand) }
+    private var listening = false
+    private func tell() {
+        worker?.set(watched: watched, half: half, brand: brand)
+        let on = worker != nil && watched
+        guard on != listening else { return }
+        listening = on
+        if on { reader.start { [weak self] power in self?.worker?.toss(power) } } else { reader.stop() }
+    }
 }
 
 private struct FireLayer: UIViewRepresentable {
     let fresh: Bool
+    let watched: Bool
     let half: Bool
     let brand: Bool
     let onUnfit: () -> Void
@@ -329,6 +346,7 @@ private struct FireLayer: UIViewRepresentable {
     func makeUIView(context: Context) -> FireUIView {
         let v = FireUIView()
         v.fresh = fresh
+        v.watched = watched
         v.half = half
         v.brand = brand
         v.onUnfit = onUnfit
@@ -338,6 +356,7 @@ private struct FireLayer: UIViewRepresentable {
     func updateUIView(_ v: FireUIView, context: Context) {
         if v.half != half { v.half = half }
         if v.brand != brand { v.brand = brand }
+        v.watched = watched
     }
 }
 
@@ -345,6 +364,8 @@ private struct FireLayer: UIViewRepresentable {
 /// the last fire has burnt out. An Apple TV that can't draw it gets the painted one that came before.
 struct HearthView: View {
     var fresh = false
+    /// False while it is only being made ready for its turn.
+    var watched = true
     @AppStorage(YuleChoice.half) private var half = false
     @AppStorage(YuleChoice.brand) private var brand = false
     @State private var unfit = false
@@ -353,9 +374,9 @@ struct HearthView: View {
         ZStack {
             Color.black
             if unfit {
-                YuleLogView()
+                if watched { YuleLogView() }
             } else {
-                FireLayer(fresh: fresh, half: half, brand: brand) { unfit = true }
+                FireLayer(fresh: fresh, watched: watched, half: half, brand: brand) { unfit = true }
             }
         }
         .ignoresSafeArea()

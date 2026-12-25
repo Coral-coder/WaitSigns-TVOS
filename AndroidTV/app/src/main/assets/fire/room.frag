@@ -35,6 +35,8 @@ float lampOn(vec3 p, vec3 n, vec3 l, float size, float power) {
     return power * c / (r2 + size * size) * shade(p + n * 0.003, l, size);
 }
 
+float brokenAt(Spot s, int i) { float k = segR[i].w; return (s.along < 0.0 ? (k == 1.0 || k == 3.0) : k >= 2.0) ? 1.0 : 0.0; }
+
 void main() {
     // Each time round looks from a slightly different spot in the pixel; together they make clean edges.
     vec2 s = (uv + grid.xy * grid.zw) * 2.0 - 1.0;
@@ -101,7 +103,12 @@ void main() {
         float below = smoothstep(0.35, -0.75, n.z);
         glow = reach * (crack * (0.22 + 0.80 * below) + 0.85 * below * smoothstep(0.38, 0.66, rel.b)) * (1.0 - 0.75 * ash);
         glow += reach * smoothstep(0.55, 1.0, age) * 0.30 * smoothstep(0.40, 0.70, 1.0 - rel.b);
-        if (jag && capped) glow += hot * (0.25 + 0.75 * crack) * smoothstep(0.35, 0.65, rel.b) * 0.8;
+        // Where it burnt through, the heart still glows, deep in and unevenly.
+        float torn = brokenAt(sp, at) * smoothstep(0.045, 0.004, sp.half_ - abs(sp.along));
+        glow = mix(glow, hot * smoothstep(0.42, 0.75, fbm(vec2(sp.along * 90.0, sp.v * 22.0) + num * 9.0) + 0.25 * (1.0 - sp.out_ / segA[at].w)) * (0.35 + 0.65 * crack), torn);
+        // Flakes of ash and dead char lie over the embers, so no glow is ever even.
+        float flake = fbm(vec2(sp.u * 62.0, sp.v * 27.0) + num * 31.0) * 0.6 + vnoise(vec2(sp.u * 210.0, sp.v * 95.0)) * 0.4;
+        glow *= mix(1.0, 0.10 + 1.25 * smoothstep(0.34, 0.66, flake), 0.85 * smoothstep(0.10, 0.35, b));
         open = mix(0.45, 1.0, smoothstep(0.25, 0.75, mix(rel.r, rel.g, ch)));
     } else if (near == dg) {
         float rust = fbm(p.xy * 26.0 + p.z * 31.0);
@@ -114,7 +121,8 @@ void main() {
         vec3 cinder = mix(vec3(0.010, 0.009, 0.009), vec3(0.030), k.g);
         vec3 ash = mix(vec3(0.115, 0.108, 0.103), vec3(0.36, 0.348, 0.335), grain * 0.6 + 0.4 * k.b);
         c = mix(cinder, ash, mix(1.0, grey, smoothstep(0.02, 0.25, h)));
-        float warm = bed.z * smoothstep(0.10, 0.55, h);
+        float mott = fbm(p.xy * 75.0 + p.z * 60.0);
+        float warm = bed.z * smoothstep(0.10, 0.55, h) * (0.22 + 1.25 * smoothstep(0.30, 0.68, mott));
         glow = warm * (smoothstep(0.30, 0.85, k.g) * (0.55 + 0.45 * k.r) * (1.0 - 0.8 * grey) + 0.85 * smoothstep(0.24, 0.04, k.r) * smoothstep(0.25, 0.7, h) + 0.20 * smoothstep(0.5, -0.2, n.z));
         open = mix(0.35, 1.0, smoothstep(0.0, 0.5, k.r + 1.0 - smoothstep(0.05, 0.3, h)));
     } else {

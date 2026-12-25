@@ -42,7 +42,7 @@ vec3 glowOf(vec2 f) {
     vec3 c = mix(vec3(1.0, 0.105, 0.007), vec3(1.0, 0.200, 0.013), smoothstep(0.12, 0.50, t));
     c = mix(c, vec3(1.0, 0.335, 0.030), smoothstep(0.42, 0.95, t));
     c.gb *= mix(0.45, 1.0, soot);   // thin wisps are redder than the thick of it
-    c = mix(c, vec3(1.0, 0.52, 0.15), smoothstep(0.80, 1.15, t));
+    c = mix(c, vec3(1.0, 0.50, 0.11), smoothstep(0.82, 1.20, t));
     float power = (0.08 + 6.4 * t * t * t * t) * (0.16 + 0.84 * smoothstep(0.05, 0.95, f.x));
     vec3 blue = vec3(0.03, 0.09, 0.42) * smoothstep(0.03, 0.18, t) * (1.0 - smoothstep(0.18, 0.45, t)) * smoothstep(0.55, 1.0, f.x);
     return c * power * soot + blue * 0.35;

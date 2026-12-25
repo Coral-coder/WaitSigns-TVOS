@@ -103,6 +103,7 @@ class FireView(context: Context, private val fresh: Boolean, private val unfit: 
         private var began = 0L
         private var asked = false
         private var sounding = false
+        private var drawn = 0
         private val pace = Pace()
         private val previous = newest
 
@@ -112,6 +113,8 @@ class FireView(context: Context, private val fresh: Boolean, private val unfit: 
 
         fun finish() {
             going = false
+            // Left early is not the same as brought down.
+            context.getSharedPreferences("yulelog", Context.MODE_PRIVATE).edit().remove(TRYING).apply()
             handler?.post { looper?.quit() }
         }
 
@@ -206,6 +209,10 @@ class FireView(context: Context, private val fresh: Boolean, private val unfit: 
         private fun choose() {
             // Starts in the middle; one that turns out to have time to spare moves up.
             val saved = context.getSharedPreferences("yulelog", Context.MODE_PRIVATE)
+            // Should this TV's graphics bring the whole app down, twice running, it isn't tried again.
+            val tries = saved.getInt(TRYING, 0)
+            if (tries >= 2) throw FireRenderer.Unfit("tried")
+            saved.edit().putInt(TRYING, tries + 1).commit()
             level = saved.getInt("detail", FIRST).coerceIn(0, Detail.ALL.size - 1)
             small = level >= 4 || (context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
             aim(Detail.ALL[level].outW, Detail.ALL[level].outH)
@@ -274,6 +281,8 @@ class FireView(context: Context, private val fresh: Boolean, private val unfit: 
                 fail()
                 return
             }
+            drawn += 1
+            if (drawn == 90) context.getSharedPreferences("yulelog", Context.MODE_PRIVATE).edit().remove(TRYING).apply()
             if (!lit) {
                 lit = true
                 main.post { onLit?.invoke() }
@@ -319,6 +328,7 @@ class FireView(context: Context, private val fresh: Boolean, private val unfit: 
 
     companion object {
         private const val FIRST = 2
+        private const val TRYING = "trying.1"
         private var newest: Thread? = null
         private const val SCREEN_DELAY = 45_000_000L
     }

@@ -78,7 +78,7 @@ final class FireRenderer {
 
     // MARK: Setting up
 
-    init(device: MTLDevice, library: MTLLibrary, widest: Int, start: FireDetail, screen: MTLPixelFormat = .bgra8Unorm,
+    init(device: MTLDevice, shaders: Data, widest: Int, start: FireDetail, screen: MTLPixelFormat = .bgra8Unorm,
          picture: (String) throws -> CGImage) throws {
         self.device = device
         self.widest = widest
@@ -98,9 +98,15 @@ final class FireRenderer {
         smooth = try sampler(.clampToEdge, false)
         tiled = try sampler(.repeat, true)
 
+        let options = MTLCompileOptions()
+        options.languageVersion = .version2_3
+        var functions: [String: MTLFunction] = [:]
+        for (name, words) in try JSONDecoder().decode([String: String].self, from: shaders) {
+            functions[name] = try device.makeLibrary(source: words, options: options).makeFunction(name: name)
+        }
         func pipe(_ vertex: String, _ fragment: String, _ formats: [MTLPixelFormat], blend: (MTLBlendFactor, MTLBlendFactor)? = nil) throws -> MTLRenderPipelineState {
             let d = MTLRenderPipelineDescriptor()
-            guard let v = library.makeFunction(name: vertex), let f = library.makeFunction(name: fragment) else { throw Unfit.graphics(fragment) }
+            guard let v = functions[vertex], let f = functions[fragment] else { throw Unfit.graphics(fragment) }
             d.vertexFunction = v
             d.fragmentFunction = f
             for (i, form) in formats.enumerated() {
