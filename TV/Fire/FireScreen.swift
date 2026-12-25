@@ -750,7 +750,8 @@ struct YuleLogScreen: View {
     @FocusState private var focused: Bool
     @State private var leaving = false
     @State private var lag: String?
-    @State private var failed = false, told = false
+    @State private var failed = false
+    @State private var told = false
 
     var body: some View {
         // Quiet as soon as it is left, not once it has faded away.

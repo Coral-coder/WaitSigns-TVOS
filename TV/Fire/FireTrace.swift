@@ -42,7 +42,9 @@ final class FireTrace: @unchecked Sendable {
     /// All there is to tell, for the pop-up: what went wrong, then the steps that took the longest.
     var report: String {
         let (f, s) = lock.withLock { (faults, steps) }
-        let long = s.sorted { ($0.took ?? 1e9) > ($1.took ?? 1e9) }.prefix(5).map { $0.took.map { t in "\($0.name) \(String(format: "%.1f", t)) s" } ?? "\($0.name) not finished" }
+        let long = s.sorted { ($0.took ?? 1e9) > ($1.took ?? 1e9) }.prefix(5).map { step in
+            step.took.map { String(format: "%@ %.1f s", step.name, $0) } ?? "\(step.name) not finished"
+        }
         return (f.isEmpty ? ["No error was given."] : f).joined(separator: "\n") + "\n\n" + long.joined(separator: ", ") + "\n" + Self.box
     }
 
