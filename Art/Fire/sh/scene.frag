@@ -94,6 +94,8 @@ void main() {
     float coalsNear = max(dot(k.xy, n.xz) - n.y * k.z * 0.6, 0.0) + 0.03 * k.z;
     near *= mix(0.35, 1.0, c4.a); coalsNear *= mix(0.35, 1.0, c4.a);
     vec3 seen = tint * (fire * (lit * FAR + near * NEAR) + vec3(1.0, 0.20, 0.028) * (c.g * bed * 1.5 * mood.w + coalsNear * breath * EMBER));
+    // Before the fire has caught there is a little dusk from the room, over your left shoulder.
+    seen += tint * vec3(1.0, 0.93, 0.86) * (mood.x * (0.25 + 0.9 * max(dot(n, vec3(-0.4511, -0.7018, 0.5514)), 0.0)) * c4.a);
     // Embers glow by their heat: dull red, then orange, then nearly yellow.
     float heat = c.b * (breath + spot * 2.5);
     seen += vec3(1.0, 0.055 + 0.30 * heat, 0.003 + 0.050 * heat * heat) * (heat * 1.5 + heat * heat * 4.0);

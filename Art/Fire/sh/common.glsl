@@ -6,7 +6,7 @@ layout(std140) uniform Frame {
     vec4 grid;     // 1 / air grid, 1 / flame grid
     vec4 now;      // seconds, step, this sheet of flame (0 back, 1 middle, 2 front), a number for this run
     vec4 view;     // slow wander of the picture (x, y), its scale, screen width / height
-    vec4 mood;     // vigour, how bright a fire the eye is used to, how many pops, how hot the coals are
+    vec4 mood;     // vigour (in scene.frag: the dusk in the room before the fire has caught), how bright a fire the eye is used to, how many pops, how hot the coals are
 };
 
 // The flames live in a box in front of the bricks, wider and taller than the logs.

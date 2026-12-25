@@ -25,6 +25,18 @@ const float GRATE = 0.115;
 // across: toward you, and up, once it has come to rest.
 struct Spot { float u, v, out_, along, half_, under; vec2 across; };
 
+// No log is a pipe. This is how one is bowed, in metres off a straight line, `x` along it from -1 to 1; and how thick it is
+// there and on that side, beside what it is on the whole: thicker at one end, not quite round, swollen here and hollow there.
+vec2 bowAt(float x, float k) {
+    float w = k * 47.0;
+    return vec2(cos(w), sin(w)) * (0.024 + 0.014 * fract(k * 9.1)) * (0.36 - x * x) + vec2(sin(w * 1.7), cos(w * 1.3)) * 0.007 * sin(x * 5.2 + w);
+}
+float girthAt(float u, float a, float k) {
+    float g = 1.0 + 0.24 * (fract(k * 13.7) < 0.5 ? u : -u) + 0.055 * sin(u * 10.0 + k * 21.0) + 0.030 * sin(u * 19.0 - k * 33.0);
+    g += (0.070 + 0.035 * sin(u * 5.0 + k * 12.0)) * sin(a * 2.0 + k * 9.0 + u * 2.5) + 0.045 * sin(a * 3.0 - k * 5.0 + u * 8.0) + 0.022 * sin(a * 5.0 + k * 17.0 - u * 13.0);
+    return g;
+}
+
 Spot spotOn(vec3 p, int i) {
     vec3 a = segA[i].xyz, b = segB[i].xyz, d = b - a;
     float len = max(length(d), 1e-4); d /= len;
@@ -34,9 +46,9 @@ Spot spotOn(vec3 p, int i) {
     float y = dot(o, side), z = dot(o, top), c = segR[i].x, s = segR[i].y;
     Spot r;
     r.u = mix(segU[i].x, segU[i].y, t / len);
-    r.across = vec2(-(y * c - z * s), y * s + z * c);
+    r.across = vec2(-(y * c - z * s), y * s + z * c) - bowAt(r.u / 0.44, segU[i].w);
     r.v = atan(r.across.y, -r.across.x) / TAU + 0.5;
-    r.out_ = length(vec2(y, z));
+    r.out_ = length(r.across);
     r.along = t - 0.5 * len;
     r.half_ = 0.5 * len;
     r.under = -o.z / max(length(o), 1e-4);
@@ -86,20 +98,23 @@ float logShape(vec3 p, int i) {
     if (left <= 0.0) return 9.0;
     // Most points are nowhere near it, and that is quick to tell.
     vec3 d_ = segB[i].xyz - segA[i].xyz; float len_ = max(length(d_), 1e-4); d_ /= len_;
-    float t_ = dot(p - segA[i].xyz, d_), far = max(length(p - segA[i].xyz - d_ * t_) - r0 * 1.15, abs(t_ - 0.5 * len_) - 0.5 * len_ - 0.05);
+    float t_ = dot(p - segA[i].xyz, d_), far = max(length(p - segA[i].xyz - d_ * t_) - r0 * 1.62, abs(t_ - 0.5 * len_) - 0.5 * len_ - 0.05);
     if (far > 0.05) return far;
     Spot s = spotOn(p, i);
-    float rough = max(s.out_ - r0 * 1.15, abs(s.along) - s.half_ - 0.05);
+    float rough = max(s.out_ - r0 * 1.42, abs(s.along) - s.half_ - 0.05);
     if (rough > 0.05) return rough;
     vec3 rel = textureLod(reliefTex, skinAt(s, i), view_.x).rgb;
     float b = burntAt(s, i, rel.b);
     float ch = charOf(b);
     float a = s.v * TAU, k = segU[i].w;
-    // No log is a pipe: it swells, bends in and out, and carries a knot or two.
-    float r = r0 * (1.0 + 0.045 * sin(a * 2.0 + k * 9.0) + 0.030 * sin(a * 3.0 - k * 5.0 + s.u * 6.0) - 0.16 * b * smoothstep(0.42, 0.62, rel.b) + 0.040 * sin(s.u * 9.0 + k * 21.0) + 0.022 * sin(s.u * 23.0 + a + k * 3.0));
+    float r = r0 * (girthAt(s.u, a, k) - 0.16 * b * smoothstep(0.42, 0.62, rel.b) + 0.022 * sin(s.u * 23.0 + a + k * 3.0));
     vec2 kn = vec2((s.u - 0.22 * sin(k * 33.0)) / 0.050, sin((a - k * 17.0) * 0.5) * 2.0 * r0 / 0.045);
     float kd = dot(kn, kn);
     r += r0 * (0.16 * exp(-kd) - 0.10 * exp(-kd * 6.0)) * (1.0 - b);
+    // Where a branch was sawn off, a stub is left, with the bark swollen round it.
+    vec2 st = vec2((s.u - 0.27 * cos(k * 61.0)) / 0.034, sin((a - k * 29.0 - 0.6) * 0.5) * 2.0 * r0 / 0.034);
+    float sd = dot(st, st);
+    r += r0 * (0.34 * exp(-sd * sd * 0.5) + 0.10 * exp(-sd * 0.25)) * (1.0 - 0.6 * b);
     r *= mix(1.0, left / r0, 1.0) * (1.0 - 0.34 * smoothstep(0.20, 1.0, b));
     r += mix(0.0175 * (rel.r - 0.58), 0.0125 * (rel.g - 0.78) * (1.0 + 0.8 * b), ch);
     float broken = segR[i].w, cap;
@@ -192,7 +207,11 @@ float logPlain(vec3 p, int i) {
     vec3 d = segB[i].xyz - segA[i].xyz; float len = max(length(d), 1e-4); d /= len;
     float t = dot(p - segA[i].xyz, d), u = mix(segU[i].x, segU[i].y, clamp(t / len, 0.0, 1.0)), age = segU[i].z;
     float b = clamp(sinceAt(u, 0.3, i, 0.5) * 1.55, 0.0, 1.0);
-    vec2 q = vec2(length(p - segA[i].xyz - d * t) - left * 0.955 * (1.0 - 0.34 * smoothstep(0.20, 1.0, b)), abs(t - 0.5 * len) - 0.5 * len + 0.004);
+    vec3 side = normalize(cross(vec3(0, 0, 1), d)), top = cross(d, side); vec2 bow = bowAt(u / 0.44, segU[i].w);
+    float c = segR[i].x, s = segR[i].y;
+    // The other way about from spotOn: from the log's own sides back to the room's.
+    vec3 mid = segA[i].xyz + d * t + side * (-bow.x * c + bow.y * s) + top * (bow.x * s + bow.y * c);
+    vec2 q = vec2(length(p - mid) - left * 0.90 * girthAt(u, 0.0, segU[i].w) * (1.0 - 0.34 * smoothstep(0.20, 1.0, b)), abs(t - 0.5 * len) - 0.5 * len + 0.004);
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0));
 }
 
