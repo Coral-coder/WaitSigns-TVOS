@@ -17,6 +17,7 @@ import com.lightwave.wait.ui.ShowPlayerView
 import com.lightwave.wait.ui.SignView
 import com.lightwave.wait.ui.StreamPlayerView
 import com.lightwave.wait.ui.Tint
+import com.lightwave.wait.ui.YuleLogView
 import java.io.File
 
 /** The one screen: it shows whichever of the sign, the menu or a player the app is on. */
@@ -85,6 +86,7 @@ class MainActivity : Activity() {
                 menuChristmas = Tint.christmas
             }
             Route.Multiview -> MultiviewView(this, model)
+            Route.YuleLog -> YuleLogView(this, model)
             is Route.Show -> ShowPlayerView(this, model, route.id)
             is Route.Stream -> StreamPlayerView(this, model, route.id)
         }

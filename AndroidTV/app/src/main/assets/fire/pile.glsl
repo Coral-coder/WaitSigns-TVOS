@@ -1,0 +1,171 @@
+// The fireplace as solid shapes: up to three logs (each one piece, or two once it has burnt through), the
+// iron grate, the bed of coals and ash, and the brick walls. Metres; x across, y away from you, z up.
+layout(std140) uniform Pile {
+    vec4 segA[6];    // one end of a piece (x, y, z) and its radius left, 0 when there is no such piece
+    vec4 segB[6];    // the other end, and the radius the log had when it was new
+    vec4 segU[6];    // where the piece lay along its log, from and to; how far burnt 0...1; its own number
+    vec4 segR[6];    // how it is turned about its length (cos, sin); how hot; which ends are broken (1, 2, 3)
+    vec4 bed;        // height of the coals, of the ash, how hot, how finely to look (steps)
+    vec4 view_;      // how fine the pictures of bark, ends, brick and coal should be read (log2 of texels to a pixel)
+    vec4 extra;      // whether the logs carry a brand
+};
+
+uniform sampler2D barkTex;
+uniform sampler2D reliefTex;    // bark's depth, burnt wood's depth, patches
+uniform sampler2D endTex;       // a sawn end: its colour; then its grain, its splits and the brand
+uniform sampler2D brickTex;
+uniform sampler2D brickReliefTex;
+uniform sampler2D coalTex;      // lumps' height, which lump, ash
+
+const float TAU = 6.2831853;
+const float GRATE = 0.115;
+
+// Where a point is on a piece of log: along it, around it, and how far out from its heart.
+// across: toward you, and up, once it has come to rest.
+struct Spot { float u, v, out_, along, half_, under; vec2 across; };
+
+Spot spotOn(vec3 p, int i) {
+    vec3 a = segA[i].xyz, b = segB[i].xyz, d = b - a;
+    float len = max(length(d), 1e-4); d /= len;
+    float t = dot(p - a, d);
+    vec3 o = p - a - d * t;
+    vec3 side = normalize(cross(vec3(0, 0, 1), d)), top = cross(d, side);
+    float y = dot(o, side), z = dot(o, top), c = segR[i].x, s = segR[i].y;
+    Spot r;
+    r.u = mix(segU[i].x, segU[i].y, t / len);
+    r.across = vec2(-(y * c - z * s), y * s + z * c);
+    r.v = atan(r.across.y, -r.across.x) / TAU + 0.5;
+    r.out_ = length(vec2(y, z));
+    r.along = t - 0.5 * len;
+    r.half_ = 0.5 * len;
+    r.under = -o.z / max(length(o), 1e-4);
+    return r;
+}
+
+// Each log shows its own side of the bark, and some lie the other way round.
+vec2 skinAt(Spot s, int i) { return vec2((fract(segU[i].w * 5.3) < 0.5 ? s.u : -s.u) / 0.96 + 0.5, s.v + segU[i].w * 0.61); }
+
+// How far this spot has burnt: from the middle and the underside outward, ragged at the edge.
+float burntAt(Spot s, int i, float wild) {
+    float age = segU[i].z;
+    float mid = 0.05 * sin(segU[i].w * 40.0);
+    return clamp(age * 1.80 - 0.02 - 0.62 * abs(s.u - mid) / 0.45 * (1.15 - age) + (wild - 0.5) * 0.42 + 0.13 * s.under * (1.0 - age), 0.0, 1.0);
+}
+
+// The saw cut the ends at a slant that faces you. How far out from the cut a point is, and where on it.
+const vec2 CUT = vec2(0.8988, 0.4384);
+float cutAt(Spot s) { return (abs(s.along) - s.half_) * CUT.x + s.across.x * CUT.y; }
+vec2 faceAt(Spot s) { return vec2((s.along < 0.0 ? s.across.x : -s.across.x) / CUT.x, -s.across.y) / 0.24 + 0.5; }
+
+float logShape(vec3 p, int i) {
+    float r0 = segB[i].w, left = segA[i].w;
+    if (left <= 0.0) return 9.0;
+    // Most points are nowhere near it, and that is quick to tell.
+    vec3 d_ = segB[i].xyz - segA[i].xyz; float len_ = max(length(d_), 1e-4); d_ /= len_;
+    float t_ = dot(p - segA[i].xyz, d_), far = max(length(p - segA[i].xyz - d_ * t_) - r0 * 1.15, abs(t_ - 0.5 * len_) - 0.5 * len_ - 0.05);
+    if (far > 0.05) return far;
+    Spot s = spotOn(p, i);
+    float rough = max(s.out_ - r0 * 1.15, abs(s.along) - s.half_ - 0.05);
+    if (rough > 0.05) return rough;
+    vec3 rel = textureLod(reliefTex, skinAt(s, i), view_.x).rgb;
+    float b = burntAt(s, i, rel.b);
+    float ch = smoothstep(0.03, 0.14, b);
+    float a = s.v * TAU, k = segU[i].w;
+    // No log is a pipe: it swells, bends in and out, and carries a knot or two.
+    float r = r0 * (1.0 + 0.045 * sin(a * 2.0 + k * 9.0) + 0.030 * sin(a * 3.0 - k * 5.0 + s.u * 6.0) - 0.16 * b * smoothstep(0.42, 0.62, rel.b) + 0.040 * sin(s.u * 9.0 + k * 21.0) + 0.022 * sin(s.u * 23.0 + a + k * 3.0));
+    vec2 kn = vec2((s.u - 0.22 * sin(k * 33.0)) / 0.050, sin((a - k * 17.0) * 0.5) * 2.0 * r0 / 0.045);
+    float kd = dot(kn, kn);
+    r += r0 * (0.16 * exp(-kd) - 0.10 * exp(-kd * 6.0)) * (1.0 - b);
+    r *= mix(1.0, left / r0, 1.0) * (1.0 - 0.34 * smoothstep(0.20, 1.0, b));
+    r += mix(0.0175 * (rel.r - 0.58), 0.0125 * (rel.g - 0.78) * (1.0 + 0.8 * b), ch);
+    float broken = segR[i].w, cap;
+    bool jag = s.along < 0.0 ? (broken == 1.0 || broken == 3.0) : broken >= 2.0;
+    if (jag) {
+        cap = abs(s.along) - s.half_ - (rel.b - 0.62) * 0.17 - (rel.g - 0.6) * 0.03 - 0.022 * sin(a * 2.0 + k * 7.0) + 0.02;
+    } else {
+        vec2 f = faceAt(s);
+        vec3 e = textureLod(endTex, vec2(0.5 + clamp(f.x, 0.002, 0.998) * 0.5, clamp(f.y, 0.002, 0.998)), view_.y).rgb;
+        cap = cutAt(s) + 0.0016 * (1.0 - e.g) + 0.0032 * extra.x * smoothstep(0.15, 0.7, e.b) * (1.0 - burntAt(s, i, 0.5)) + 0.02 * smoothstep(0.3, 1.0, burntAt(s, i, 0.5)) + 0.010 * burntAt(s, i, 0.5) * (fbm(f * 7.0 + k * 40.0) - 0.45);
+    }
+    // Edges worn round, more so once burnt.
+    float w = 0.006 + 0.016 * b;
+    vec2 q = vec2(s.out_ - r, cap) + w;
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - w;
+}
+
+float stick(vec3 p, vec3 a, vec3 b, float r) {
+    vec3 d = b - a;
+    return length(p - a - d * clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0)) - r;
+}
+
+float grateShape(vec3 p) {
+    if (p.z > 0.24 || abs(p.x) > 0.56) return max(p.z - 0.18, abs(p.x) - 0.50);
+    float n = clamp(floor(p.x / 0.1333 + 0.5), -3.0, 3.0);
+    vec3 q = vec3(p.x - n * 0.1333, p.yz);
+    float d = min(stick(q, vec3(0, -0.190, GRATE - 0.014), vec3(0, 0.245, GRATE - 0.014), 0.0105), stick(q, vec3(0, -0.192, GRATE - 0.012), vec3(0, -0.208, GRATE + 0.052), 0.0105));
+    d = min(d, stick(q, vec3(0, 0.245, GRATE - 0.014), vec3(0, 0.262, GRATE + 0.060), 0.0105));
+    vec3 r = vec3(abs(p.x), p.yz);
+    float y = p.y < 0.025 ? -0.13 : 0.18;
+    d = min(d, stick(r, vec3(0, y, GRATE - 0.036), vec3(0.47, y, GRATE - 0.036), 0.0115));
+    d = min(d, stick(r, vec3(0.42, y, GRATE - 0.036), vec3(0.435, y, -0.01), 0.0115));
+    return d - 0.0012 * vnoise(p.xy * 140.0 + p.z * 90.0);
+}
+
+float heap(vec2 p) {
+    vec2 q = vec2(p.x / 0.30, (p.y - 0.02) / 0.135);
+    return exp(-dot(q, q));
+}
+
+float bedHeight(vec2 p) {
+    vec3 c = textureLod(coalTex, p * 2.0, view_.w).rgb;
+    float h = heap(p), wide = exp(-dot(p * vec2(1.9, 3.2), p * vec2(1.9, 3.2)));
+    float lumps = c.r * (0.026 * smoothstep(0.02, 0.35, h) * min(1.0, bed.x * 16.0) + 0.008 * wide);
+    return bed.x * h * 1.0 + bed.y * wide * (0.65 + 0.7 * c.b) + lumps + 0.004 * c.b;
+}
+
+float bedShape(vec3 p) {
+    if (p.z > 0.14) return p.z - 0.12;
+    return (p.z - bedHeight(p.xy)) * 0.55;
+}
+
+// Bricks: x and z on the wall in metres, and how far in front of it p is.
+const vec2 SPLAY = vec2(0.46483, -0.88539);     // the side walls run out and toward you
+vec3 wallAt(vec3 p) {
+    vec3 r = vec3(p.x + 1.2, p.z + 0.05, 0.36 - p.y);
+    vec2 q = vec2(abs(p.x) - 0.60, p.y - 0.36);
+    float s = -(q.x * -SPLAY.y + q.y * SPLAY.x);
+    if (s < r.z) r = vec3(dot(q, SPLAY) + (p.x > 0.0 ? 1.83 : 0.33), p.z + 0.05, s);
+    return r;
+}
+
+float wallShape(vec3 p) {
+    vec3 w = wallAt(p);
+    if (w.z > 0.03) return w.z - 0.012;
+    return (w.z - 0.0105 * textureLod(brickReliefTex, w.xy / vec2(2.4, 1.2), view_.z).r) * 0.8;
+}
+
+float logsShape(vec3 p) {
+    float d = 9.0;
+    for (int i = 0; i < 6; i++) d = min(d, logShape(p, i));
+    return d;
+}
+
+float shape(vec3 p) { return min(min(logsShape(p) * 0.72, grateShape(p)), min(bedShape(p), wallShape(p))); }
+
+// A log as a shadow sees it: its girth and length and how thin it has burnt, without its bark.
+float logPlain(vec3 p, int i) {
+    float left = segA[i].w;
+    if (left <= 0.0) return 9.0;
+    vec3 d = segB[i].xyz - segA[i].xyz; float len = max(length(d), 1e-4); d /= len;
+    float t = dot(p - segA[i].xyz, d), u = mix(segU[i].x, segU[i].y, clamp(t / len, 0.0, 1.0)), age = segU[i].z;
+    float b = clamp(age * 1.80 - 0.02 - 0.62 * abs(u - 0.05 * sin(segU[i].w * 40.0)) / 0.45 * (1.15 - age), 0.0, 1.0);
+    vec2 q = vec2(length(p - segA[i].xyz - d * t) - left * 0.955 * (1.0 - 0.34 * smoothstep(0.20, 1.0, b)), abs(t - 0.5 * len) - 0.5 * len + 0.004);
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0));
+}
+
+// What throws shadows and hides light: everything but the walls, which only catch it.
+float blocks(vec3 p) {
+    float d = min(grateShape(p), bedShape(p));
+    for (int i = 0; i < 6; i++) d = min(d, logPlain(p, i));
+    return d;
+}
