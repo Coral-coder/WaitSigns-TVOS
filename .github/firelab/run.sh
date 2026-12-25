@@ -36,10 +36,10 @@ shot() { lim 40 xcrun simctl io "$udid" screenshot --type=jpeg "$out/$1.jpg" > /
 ask() { note "$1: $(lim 10 curl -s -m 8 --retry 8 --retry-delay 1 --retry-connrefused -X POST -H 'X-Pin: 1234' "http://127.0.0.1:8080/api/screen?name=$1" | head -c 60)"; }
 hear() { local p=$(pgrep -f 'ParkWait.app/ParkWait' | head -1); note "$1: alive $p, memory $(ps -o rss= -p $p | awk '{print int($1/1024)}') MB"; lim 45 sample "$p" 1 -mayDie > /tmp/s.txt 2>/dev/null < /dev/null; note "$1: fires burning $(grep -c 'yule-log$' /tmp/s.txt), engines $(grep -c 'FireMixer.mix\|FireSound.open' /tmp/s.txt), sound threads $(grep -ci 'Thread_.*audio.IOThread' /tmp/s.txt)"; }
 run() { lim 60 env "$@" xcrun simctl launch --terminate-running-process "$udid" com.lightwave.wait -settings.v1 "<$hex>" < /dev/null > /dev/null; note "launched with $1 $2: $?"; }
-lim 120 xcrun simctl install "$udid" "$app" < /dev/null; note "installed $?"
+lim 120 xcrun simctl install "$udid" "$app" < /dev/null; note "installed $?"; save
 rec() { xcrun simctl io "$udid" recordVideo --codec h264 --force $out/$1.mp4 > /dev/null 2>&1 & echo $! > /tmp/rec; sleep 1.5; }
-cut_() { kill -INT $(cat /tmp/rec); sleep 2; note "recorded $1 $(stat -f %z $out/$1.mp4)"; }
-run SIMCTL_CHILD_SLOW=0 A=1; sleep 14; rec ready; ask yulelog; sleep 9; hear "log falling or fallen"; sleep 14; hear "fire up"; cut_ ready; save
+cut_() { kill -INT $(cat /tmp/rec); sleep 3; kill -TERM $(cat /tmp/rec) 2>/dev/null; note "recorded $1 $(stat -f %z $out/$1.mp4)"; }
+run SIMCTL_CHILD_SLOW=0 A=1; sleep 14; rec ready; save; ask yulelog; for i in 0 1 2 3 4 5; do shot seq-$i; sleep 1.2; done; save; hear "log falling or fallen"; sleep 14; hear "fire up"; cut_ ready; save
 ask menu; sleep 2; hear menu; ask yulelog; shot again-0; sleep 3; shot again-1; ask sign; sleep 2; hear sign
 run SIMCTL_CHILD_SLOW=32 A=1; sleep 1; rec slow; ask yulelog; sleep 45; hear "after the long wait"; cut_ slow; save
 run SIMCTL_CHILD_NOGPU=1 A=1; sleep 5; ask yulelog; sleep 24; shot nogpu-0; hear "film only"; ask menu; sleep 1; hear "menu after film only"
