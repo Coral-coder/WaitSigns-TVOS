@@ -46,7 +46,7 @@ sealed class SignSlide {
         override val screen get() = SignScreen.PHOTOS
     }
 
-    /** Christmas Day only. */
+    /** December 18 through 28 only. */
     object YuleLog : SignSlide() {
         override val id = "yule-log"
         override val screen: SignScreen? = null
@@ -130,7 +130,7 @@ object SignLogic {
         photos: List<String>,
         photoCursor: Int,
         now: Long,
-        christmas: Boolean = false,
+        yuleLog: Boolean = false,
     ): List<SignSlide> {
         val out = ArrayList<SignSlide>()
         for (screen in settings.screens) {
@@ -159,7 +159,7 @@ object SignLogic {
                 }
             }
         }
-        if (christmas) out.add(SignSlide.YuleLog)
+        if (yuleLog) out.add(SignSlide.YuleLog)
         return out
     }
 

@@ -25,8 +25,8 @@ object Tint {
         orange = rgb(1.0, 0.6, 0.3), violet = rgb(0.62, 0.52, 1.0),
     )
 
-    /** Christmas Day: evergreen, holly red and candle gold. */
-    private val christmasDay = Look(
+    /** December: evergreen, holly red and candle gold. */
+    private val december = Look(
         night = rgb(0.02, 0.10, 0.11), deep = rgb(0.01, 0.05, 0.05), card = rgb(0.03, 0.16, 0.13),
         line = rgb(0.62, 0.17, 0.18), gold = rgb(1.00, 0.83, 0.42), teal = rgb(0.42, 0.90, 0.54),
         rose = rgb(1.00, 0.42, 0.40), dim = rgb(0.76, 0.87, 0.80), glow = rgb(0.07, 0.19, 0.18),
@@ -35,7 +35,7 @@ object Tint {
 
     /** Which look is on. The sign sets this from the TV's date; nothing about it is saved. */
     var christmas = false
-    private val look: Look get() = if (christmas) christmasDay else everyDay
+    private val look: Look get() = if (christmas) december else everyDay
 
     val night: Int get() = look.night
     val deep: Int get() = look.deep

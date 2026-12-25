@@ -17,7 +17,7 @@ import com.lightwave.wait.core.SeededRandom
 import kotlin.math.floor
 import kotlin.math.sin
 
-/** Pictures for Christmas Day, drawn by Art/christmas_art.py and kept in the app. */
+/** Pictures for the Christmas look and the yule log, drawn by Art/christmas_art.py and kept in the app. */
 object ChristmasArt {
     /** Null when the picture can't be opened (a TV short of memory, say); the caller draws without it. */
     fun load(assets: AssetManager, name: String): Bitmap? = try {

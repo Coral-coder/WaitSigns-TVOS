@@ -5,16 +5,23 @@ import java.util.GregorianCalendar
 import java.util.TimeZone
 
 /**
- * Christmas Day on the sign. Nothing is saved and no setting is touched: every second the sign asks
- * whether it is December 25 on this TV, so the look comes on at midnight and is gone at the next one.
+ * Christmas on the sign: the look all December, the yule log from December 18 through December 28,
+ * every year. Nothing is saved and no setting is touched: every second the sign asks what day it is on
+ * this TV, so each comes on at its first midnight and is gone after its last.
  */
 object Christmas {
-    /** December 25 by the TV's own date and time zone. */
-    fun isOn(now: Long, zone: TimeZone = TimeZone.getDefault()): Boolean {
+    /** The day of December by the TV's own date and time zone; 0 in any other month. */
+    private fun decemberDay(now: Long, zone: TimeZone): Int {
         val cal = GregorianCalendar(zone)
         cal.timeInMillis = now
-        return cal.get(Calendar.MONTH) == Calendar.DECEMBER && cal.get(Calendar.DAY_OF_MONTH) == 25
+        return if (cal.get(Calendar.MONTH) == Calendar.DECEMBER) cal.get(Calendar.DAY_OF_MONTH) else 0
     }
+
+    /** The Christmas look: all of December. */
+    fun lookIsOn(now: Long, zone: TimeZone = TimeZone.getDefault()): Boolean = decemberDay(now, zone) > 0
+
+    /** The yule log: the week before Christmas through three days after. */
+    fun logIsOn(now: Long, zone: TimeZone = TimeZone.getDefault()): Boolean = decemberDay(now, zone) in 18..28
 
     /**
      * True once every park on the sign has closed for the day (or hasn't opened yet): the yule log then
