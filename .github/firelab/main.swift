@@ -51,16 +51,51 @@ for speed in [1.0, 0.5] {
 }
 // The thumb.
 do {
-    func swipe(_ from: Double, _ to: Double, _ time: Double, _ dx: Double = 0) -> Double? {
-        var f = FlickSense(); var got: Double?; let n = max(2, Int(time * 60))
-        for i in 0...n { let q = Double(i) / Double(n); if let p = f.touch(0.1 + dx * q, from + (to - from) * q + 0.001, at: 10 + time * q) { got = p } }
-        _ = f.touch(0, 0, at: 11); return got
+    func path(_ p: [(Double, Double, Double)], lift: Bool = true) -> [Move] {
+        var f = FlickSense(); var got: [Move] = []; var t = 10.0
+        for k in 1..<p.count { let a = p[k - 1], b = p[k], n = max(1, Int(b.2 * 60)); for i in (k == 1 ? 0 : 1)...n { let q = Double(i) / Double(n); if let m = f.touch(a.0 + (b.0 - a.0) * q + 0.001, a.1 + (b.1 - a.1) * q + 0.001, at: t + b.2 * q) { got.append(m) } }; t += b.2 }
+        if lift, let m = f.touch(0, 0, at: t + 0.01) { got.append(m) }; return got
     }
-    print("flicks: quick \(String(describing: swipe(-0.6, 0.7, 0.10))) medium \(String(describing: swipe(-0.5, 0.5, 0.15))) slow \(String(describing: swipe(-0.8, 0.8, 0.5))) brush \(String(describing: swipe(-0.1, 0.25, 0.08))) down \(String(describing: swipe(0.7, -0.7, 0.1))) side \(String(describing: swipe(-0.3, 0.3, 0.1, 1.2)))")
-    check(swipe(-0.6, 0.7, 0.10) != nil && swipe(-0.5, 0.5, 0.15) != nil, "flick"); check(swipe(-0.8, 0.8, 0.5) == nil && swipe(-0.1, 0.25, 0.08) == nil && swipe(0.7, -0.7, 0.1) == nil && swipe(-0.3, 0.3, 0.1, 1.2) == nil, "not a flick")
+    func kinds(_ m: [Move]) -> String { m.map { switch $0 { case .toss: "up"; case .poke(let w): w < 0 ? "left" : "right"; case .settle: "down" } }.joined(separator: "+") }
+    let tries: [(String, [(Double, Double, Double)], String)] = [
+        ("quick flick up", [(0.1, -0.6, 0), (0.1, 0.7, 0.10)], "up"), ("flick up", [(0.1, -0.5, 0), (0.1, 0.5, 0.15)], "up"), ("flick up on a slant", [(-0.2, -0.6, 0), (0.3, 0.7, 0.10)], "up"),
+        ("slow slide up", [(0.1, -0.8, 0), (0.1, 0.8, 0.5)], ""), ("brush", [(0.1, -0.1, 0), (0.1, 0.25, 0.08)], ""),
+        ("swipe right", [(-0.6, 0, 0), (0.6, 0.1, 0.12)], "right"), ("swipe left", [(0.6, 0.1, 0), (-0.6, -0.1, 0.12)], "left"), ("slow slide sideways", [(-0.8, 0, 0), (0.8, 0, 0.6)], ""),
+        ("swipe down", [(0, 0.7, 0), (0, -0.7, 0.12)], "down"), ("slow slide down", [(0, 0.8, 0), (0, -0.8, 0.6)], ""),
+        ("wound up down, then flicked up", [(0, 0.6, 0), (0, -0.7, 0.10), (0, 0.7, 0.10)], "up"), ("up and back down", [(0, -0.6, 0), (0, 0.7, 0.10), (0, -0.7, 0.10)], "up"),
+        ("right and back", [(-0.6, 0, 0), (0.6, 0, 0.12), (-0.6, 0, 0.12)], "right"), ("corner to corner", [(-0.6, -0.6, 0), (0.6, 0.6, 0.12)], ""),
+    ]
+    for (name, p, want) in tries { let got = kinds(path(p)); print("thumb, \(name): \(got.isEmpty ? "nothing" : got)"); check(got == want, "\(name) gave \(got), not \(want)") }
     func swing(_ peak: Double, _ time: Double) -> Double? { var s = SwingSense(); var got: Double?; for i in 0..<60 { let t = Double(i) / 60; let a = t < time ? peak * sin(.pi * t / time) : (t < 2 * time ? -peak * sin(.pi * (t - time) / time) : 0); if let p = s.move(a, at: t) { got = p } }; return got }
     print("swings: hard \(String(describing: swing(3, 0.15))) lift \(String(describing: swing(0.4, 0.4))) put down \(String(describing: swing(-0.8, 0.2)))")
     check(swing(3, 0.15) != nil && swing(0.4, 0.4) == nil && swing(-0.8, 0.2) == nil, "swing")
+}
+// The poker, and where the pops come from.
+do {
+    for seed in UInt64(0)..<30 {
+        var s = FireShow(seed: seed); for _ in 0..<60 { s.advance(1.0 / 60, speed: 1) }
+        _ = s.toss(0.5, speed: 1); for _ in 0..<200 { s.advance(1.0 / 60, speed: 1) }; _ = s.toss(0.5, speed: 1); for _ in 0..<200 { s.advance(1.0 / 60, speed: 1) }
+        s.cues.removeAll(); check(s.pile.moving == 0, "still before the poke")
+        let before = s.pile.logs.map { $0.p[1] }
+        for k in 0..<3 {
+            check(k == 2 ? s.settle() : s.poke(k == 0 ? -1 : 1), "poker takes it"); check(!s.poke(1) && !s.settle(), "one thing at a time")
+            var n = 0; for _ in 0..<420 { s.advance(1.0 / 60, speed: 1); n += s.cues.count; s.cues.removeAll() }
+            check(n >= 9, "seed \(seed) crackles \(n)"); check(s.pile.moving == 0, "seed \(seed) at rest after \(k)")
+            for l in s.pile.logs { for q in l.p { check(abs(q.x) < 0.62 && q.y > -0.27 && q.y < 0.28 && q.z > 0.15 && q.z < 0.60, "seed \(seed) after \(k) at \(q)") } }
+        }
+        let moved = zip(before, s.pile.logs.map { $0.p[1] }).map { simd_length($0 - $1) }; if seed < 4 { print("poked left, right and settled: moved \(moved.map { Int($0 * 1000) }) mm") }
+    }
+    // A fresh log makes no pops of its own until it has caught.
+    var s = FireShow(seed: 3); s.advance(1, speed: 1); _ = s.toss(0.5, speed: 1); var t = 0.0; var from: [Double] = []
+    while t < 900 { s.advance(0.05, speed: 1); s.cues.removeAll(); t += 0.05; if from.isEmpty, let l = s.pile.logs.last, Pile.since(l, 0, 1) > 0.006 { from.append(t) } }
+    print("a log on a burning one first pops after \(from.first ?? -1) s")
+    // All burnt away: ash over the embers, then the poker.
+    s = FireShow(seed: 6); s.advance(3700, speed: 1); s.advance(300, speed: 1); s.cues.removeAll(); let c = s.pile.cover, h = s.pile.heat
+    check(s.pile.logs.isEmpty && c == 1, "ash over the embers \(c)"); check(!s.poke(1), "nothing to poke"); check(s.settle(), "rakes")
+    for _ in 0..<300 { s.advance(1.0 / 60, speed: 1) }
+    print("raked: ash \(c) to \(s.pile.cover), heat \(h) to \(s.pile.heat), heaped \(s.pile.heaped)"); check(s.pile.cover < 0.05 && s.pile.heaped > 0.95 && s.pile.heat > 0.6, "raked")
+    _ = s.toss(0.4, speed: 1); t = 0; var caught = -1.0; while t < 900 { s.advance(0.1, speed: 1); s.cues.removeAll(); t += 0.1; if caught < 0, Pile.since(s.pile.logs[0], 0, 1) > 0 { caught = t } }
+    print("a log on the embers catches after \(caught) s; at 15 minutes it is \(s.pile.logs[0].age) through"); check(caught > 10 && caught < 120, "slowly")
 }
 // The sound.
 do {
@@ -101,12 +136,13 @@ func save(_ name: String) {
     try! NSBitmapImageRep(cgImage: g.makeImage()!).representation(using: .jpeg, properties: [.compressionFactor: 0.9])!.write(to: URL(fileURLWithPath: name + ".jpg"))
 }
 func say(_ w: String) { let s = times.sorted(); print("\(w): middle \(s[s.count / 2] * 1000) ms, worst \(s.last! * 1000) ms, line \(fire.lineCost * 1e6) us, strength \(fire.strength), logs \(show.pile.logs.map { ($0.age * 100).rounded() / 100 })"); times = [] }
-run(120); say("one log"); settle(); save("1-one")
-_ = show.toss(0.6, speed: 1); run(24); save("2-flying"); run(10); save("3-landed"); say("throwing"); run(110)
-_ = show.toss(0.9, speed: 1); run(90); say("three logs"); settle(); save("4-three")
-run(24) { i in if i % 4 == 0 { save("5-motion-\(i / 4)") } }
-for (name, minutes) in [("6-quarter", 15.0), ("7-half", 18.0), ("8-late", 14.0), ("9-coals", 16.0)] { show.advance(minutes * 60, speed: 1); show.cues.removeAll(); run(60); say(name); settle(); save(name) }
-show = FireShow(seed: 8); run(60, brand: true); say("brand"); settle(brand: true); save("a-brand")
-for k in [0, 5] { try fire.use(FireDetail.all[k]); to = canvas(.private); run(90); say("level \(k)"); settle(); save("b-level-\(k)") }
+run(60); settle(); save("1-start"); say("one log")
+_ = show.toss(0.6, speed: 1); run(24); save("2-flying"); run(100); show.poke(-1); run(28); save("3-poke"); run(60)
+_ = show.toss(0.9, speed: 1); run(90); settle(); save("4-three-new"); show.advance(420, speed: 1); show.cues.removeAll(); settle(); run(60); save("5-three-burning"); say("three logs")
+show.settle(); run(30); save("6-settle"); run(60)
+for (name, minutes) in [("7-half", 18.0), ("8-late", 14.0)] { show.advance(minutes * 60, speed: 1); show.cues.removeAll(); settle(); run(40); save(name) }
+show.advance(3000, speed: 1); show.cues.removeAll(); settle(); save("9-ash"); show.settle(); run(100); save("a-rake"); run(170); save("b-heap")
+_ = show.toss(0.4, speed: 1); run(100); settle(); save("c-fresh-on-embers"); show.advance(60, speed: 1); show.cues.removeAll(); settle(); run(40); save("d-catching"); show.advance(400, speed: 1); show.cues.removeAll(); settle(); run(40); save("e-caught")
+try fire.use(FireDetail.all[0]); to = canvas(.private); settle(); save("f-4k"); say("4K")
 
 print("done")

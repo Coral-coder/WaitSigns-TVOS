@@ -8,8 +8,11 @@ import AVFoundation
 final class FireSound: @unchecked Sendable {
     private var mixer = FireMixer()
     private var engine: AVAudioEngine?
-    private let work = DispatchQueue(label: "yule-log-sound")
-    private var wanted = false
+    /// One line for every fire there is, so one that is going out can't take the sound from one just lit.
+    private static let work = DispatchQueue(label: "yule-log-sound")
+    nonisolated(unsafe) private static var playing = 0
+    private var work: DispatchQueue { Self.work }
+    private var wanted = false, ended = false
     private let guardLock = NSLock()
     private var late = 0.1
     private var watchers: [NSObjectProtocol] = []
@@ -19,8 +22,9 @@ final class FireSound: @unchecked Sendable {
 
     func start() {
         work.async { [self] in
-            guard !wanted else { return }
+            guard !wanted, !ended else { return }
             wanted = true
+            Self.playing += 1
             open()
             guard watchers.isEmpty else { return }
             // Set up again after the TV's sound goes elsewhere (headphones, a speaker, another app's call).
@@ -33,10 +37,13 @@ final class FireSound: @unchecked Sendable {
         }
     }
 
-    func stop() {
+    /// Stops it, for good if this fire has left the screen: nothing can start it again after that.
+    func stop(forGood: Bool = false) {
         work.async { [self] in
+            if forGood { ended = true }
             guard wanted else { return }
             wanted = false
+            Self.playing -= 1
             for w in watchers { NotificationCenter.default.removeObserver(w) }
             watchers = []
             // Fades out rather than stopping dead.
@@ -44,6 +51,7 @@ final class FireSound: @unchecked Sendable {
             work.asyncAfter(deadline: .now() + 0.12) { [self] in
                 guard !wanted else { return }
                 shut()
+                guard Self.playing == 0 else { return }
                 // Back to how the app was, for its own videos.
                 let s = AVAudioSession.sharedInstance()
                 try? s.setActive(false)

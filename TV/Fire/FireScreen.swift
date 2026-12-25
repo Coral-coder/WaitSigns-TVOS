@@ -41,7 +41,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
     private let onLit: @Sendable () -> Void
     private let onUnfit: @Sendable () -> Void
     private let lock = NSLock()
-    private var going = true, watched = false, half = false, brand = false, tosses: [Double] = []
+    private var going = true, watched = false, half = false, brand = false, moves: [Move] = []
     private var loop: CFRunLoop?
 
     // Only touched on the worker's thread.
@@ -86,10 +86,12 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         wake()
     }
 
-    func toss(_ power: Double) { lock.withLock { if watched, tosses.count < 3 { tosses.append(power) } } }
+    func make(_ move: Move) { lock.withLock { if watched, moves.count < 3 { moves.append(move) } } }
 
     func finish() {
         lock.withLock { going = false }
+        // Silent from this moment, whatever the thread that draws is in the middle of.
+        sound.stop(forGood: true)
         // Left early is not the same as brought down.
         UserDefaults.standard.removeObject(forKey: Self.trying)
         wake()
@@ -97,7 +99,11 @@ private final class FireWorker: NSObject, @unchecked Sendable {
 
     private func wake() {
         guard let loop = lock.withLock({ loop }) else { return }
-        CFRunLoopPerformBlock(loop, CFRunLoopMode.defaultMode.rawValue) { [weak self] in self?.look() }
+        CFRunLoopPerformBlock(loop, CFRunLoopMode.defaultMode.rawValue) { [weak self] in
+            self?.look()
+            // A block alone doesn't make the loop come round, and the thread would wait there for ever.
+            if self?.isGoing != true { CFRunLoopStop(CFRunLoopGetCurrent()) }
+        }
         CFRunLoopWakeUp(loop)
     }
 
@@ -137,7 +143,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
                 UserDefaults.standard.set(level, forKey: "yule.detail")
             }
             // Lets it catch before it is first seen.
-            for _ in 0..<40 where isGoing { _ = frame(1.0 / 40, 0, probe) }
+            for _ in 0..<26 where isGoing { _ = frame(1.0 / 30, 0, probe) }
             let s = fire.size(of: fire.detail)
             layer.drawableSize = CGSize(width: s.x, height: s.y)
         } catch {
@@ -150,7 +156,6 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         look()
         while isGoing { RunLoop.current.run(mode: .default, before: .distantFuture) }
         link?.invalidate()
-        sound.stop()
         Hearth.shared.keep(show)
     }
 
@@ -218,9 +223,9 @@ private final class FireWorker: NSObject, @unchecked Sendable {
             let f = Float(FireDetail.all[level].fps)
             link.preferredFrameRateRange = CAFrameRateRange(minimum: f, maximum: f, preferred: f)
         }
-        let (slow, marked, thrown) = lock.withLock { () -> (Bool, Bool, [Double]) in
-            defer { tosses.removeAll() }
-            return (half, brand, tosses)
+        let (slow, marked, asked) = lock.withLock { () -> (Bool, Bool, [Move]) in
+            defer { moves.removeAll() }
+            return (half, brand, moves)
         }
         guard let drawable = layer.nextDrawable(), let cmd = fire.queue.makeCommandBuffer() else { return }
         before = at
@@ -230,7 +235,13 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         // What is drawn now is on the screen about a beat after this one.
         let seen = at + link.duration
         show.lead = max(0.25, sound.delay + 0.12)
-        for p in thrown { _ = show.toss(p, speed: speed) }
+        for m in asked {
+            switch m {
+            case .toss(let power): _ = show.toss(power, speed: speed)
+            case .poke(let way): show.poke(way)
+            case .settle: show.settle()
+            }
+        }
         show.advance(dt, speed: speed)
         for c in show.cues { sound.play(c, at: seen + c.wait) }
         show.cues.removeAll()
@@ -264,6 +275,8 @@ final class FireUIView: UIView {
     var brand = false { didSet { tell() } }
     /// False while it is out of sight: it is made ready, then waits.
     var watched = true { didSet { if watched != oldValue { tell() } } }
+    /// Whether a sideways swipe pokes the logs. In the sign it goes to the next screen instead.
+    var pokes = false
     var onUnfit: (() -> Void)?
     private var worker: FireWorker?
     private let reader = TossReader()
@@ -332,7 +345,11 @@ final class FireUIView: UIView {
         let on = worker != nil && watched
         guard on != listening else { return }
         listening = on
-        if on { reader.start { [weak self] power in self?.worker?.toss(power) } } else { reader.stop() }
+        if on { reader.start { [weak self] move in
+            guard let self else { return }
+            if case .poke = move, !pokes { return }
+            worker?.make(move)
+        } } else { reader.stop() }
     }
 }
 
@@ -346,6 +363,7 @@ private struct FireLayer: UIViewRepresentable {
     func makeUIView(context: Context) -> FireUIView {
         let v = FireUIView()
         v.fresh = fresh
+        v.pokes = fresh
         v.watched = watched
         v.half = half
         v.brand = brand
@@ -360,8 +378,8 @@ private struct FireLayer: UIViewRepresentable {
     }
 }
 
-/// The yule log, full screen: real logs, a simulated fire, its crackle, and the remote's flick. `fresh` lights a log if
-/// the last fire has burnt out. An Apple TV that can't draw it gets the painted one that came before.
+/// The yule log, full screen: real logs, a simulated fire, its crackle, and the remote's flicks and swipes. `fresh` is
+/// for its own screen: it lights a log if the last fire has burnt out, and a sideways swipe pokes the logs. An Apple TV that can't draw it gets the painted one that came before.
 struct HearthView: View {
     var fresh = false
     /// False while it is only being made ready for its turn.
@@ -393,14 +411,16 @@ enum YuleChoice {
 struct YuleLogScreen: View {
     @Environment(AppModel.self) private var model
     @FocusState private var focused: Bool
+    @State private var leaving = false
 
     var body: some View {
-        HearthView(fresh: true)
+        // Quiet as soon as it is left, not once it has faded away.
+        HearthView(fresh: true, watched: !leaving && model.route == .yuleLog)
             .focusable()
             .focused($focused)
             .onAppear { focused = true }
-            // A flick throws a log; nothing else a thumb does moves anything here.
+            // The remote's flicks and swipes are read by the fire itself; they move nothing else here.
             .onMoveCommand { _ in }
-            .onExitCommand { model.route = .menu }
+            .onExitCommand { leaving = true; model.route = .menu }
     }
 }

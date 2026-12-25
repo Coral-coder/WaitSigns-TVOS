@@ -30,10 +30,84 @@ struct FireDetail {
     }
 }
 
+/// The fire's shaders, made ready for this Apple TV. That takes a while, so it is done once, all of them side by side, and
+/// can be done ahead of time.
+final class FireKit: @unchecked Sendable {
+    static let shared = FireKit()
+    private let lock = NSLock()
+    private var made: [MTLPixelFormat: [String: MTLRenderPipelineState]] = [:]
+
+    /// Makes them ready in the background, before the yule log is asked for.
+    static func warm() {
+        DispatchQueue.global(qos: .utility).async {
+            guard let device = MTLCreateSystemDefaultDevice(), let words = Bundle.main.url(forResource: "fire-shaders", withExtension: "json"),
+                  let data = try? Data(contentsOf: words) else { return }
+            _ = try? shared.pipes(device, .bgra8Unorm, data)
+        }
+    }
+
+    /// Whoever asks second waits for what the first is already making.
+    func pipes(_ device: MTLDevice, _ screen: MTLPixelFormat, _ shaders: Data) throws -> [String: MTLRenderPipelineState] {
+        lock.lock()
+        defer { lock.unlock() }
+        if let had = made[screen], had.values.first?.device === device { return had }
+
+        let options = MTLCompileOptions()
+        options.languageVersion = .version2_3
+        let words = Array(try JSONDecoder().decode([String: String].self, from: shaders))
+        let functions = try Self.each(words) { try device.makeLibrary(source: $0.value, options: options).makeFunction(name: $0.key) }
+
+        typealias Blend = (MTLBlendFactor, MTLBlendFactor)
+        let four = [MTLPixelFormat](repeating: .rgba8Unorm, count: 4), over: Blend = (.blendAlpha, .oneMinusBlendAlpha)
+        var jobs: [(key: String, value: (vertex: String, formats: [MTLPixelFormat], blend: Blend?))] = []
+        for n in ["push", "swell", "press", "settle", "burn", "copy"] { jobs.append((n, ("fire_full", [.rg16Float], nil))) }
+        for n in ["glow", "blur", "light", "ember", "field"] { jobs.append((n, ("fire_full", [.rgba16Float], nil))) }
+        jobs.append(("wood", ("fire_full", [.rgba8Unorm], nil)))
+        jobs.append(("room", ("fire_full", four, over)))
+        jobs.append(("keep", ("fire_full", four, over)))
+        jobs.append(("scene", ("fire_screen", [screen], nil)))
+        jobs.append(("spark", ("fire_sparks", [screen], (.one, .oneMinusSourceColor))))
+        let all = try Self.each(jobs) { job -> MTLRenderPipelineState? in
+            let d = MTLRenderPipelineDescriptor(), (vertex, formats, blend) = job.value
+            guard let v = functions[vertex], let f = functions["fire_\(job.key)"] else { throw FireRenderer.Unfit.graphics(job.key) }
+            d.vertexFunction = v
+            d.fragmentFunction = f
+            for (i, form) in formats.enumerated() {
+                let c = d.colorAttachments[i]!
+                c.pixelFormat = form
+                if let blend {
+                    c.isBlendingEnabled = true
+                    c.sourceRGBBlendFactor = blend.0
+                    c.sourceAlphaBlendFactor = blend.0
+                    c.destinationRGBBlendFactor = blend.1
+                    c.destinationAlphaBlendFactor = blend.1
+                }
+            }
+            return try device.makeRenderPipelineState(descriptor: d)
+        }
+        made[screen] = all
+        return all
+    }
+
+    /// Does `work` on every one of `list` at once, as far as there are cores for it.
+    private static func each<V, R>(_ list: [(key: String, value: V)], _ work: (_ of: (key: String, value: V)) throws -> R?) throws -> [String: R] {
+        let lock = NSLock()
+        var out: [String: R] = [:], wrong: Error?
+        DispatchQueue.concurrentPerform(iterations: list.count) { i in
+            do {
+                let r = try work(list[i])
+                lock.withLock { out[list[i].key] = r }
+            } catch { lock.withLock { wrong = error } }
+        }
+        if let wrong { throw wrong }
+        return out
+    }
+}
+
 /// Draws the yule log with Metal. The flames are a real simulation of burning gas in three sheets, one behind, one
 /// between and one before the logs. The logs, bricks and coals are solid shapes looked at ray by ray; that is slow, so
 /// it is done a strip at a time and kept, along with how each part of the fire would light it, and every frame is lit
-/// afresh from the flames of that moment. The Android app's FireRenderer.kt draws the same with the same shaders.
+/// afresh from the flames of that moment.
 ///
 /// Every call must come from one thread.
 final class FireRenderer {
@@ -58,6 +132,8 @@ final class FireRenderer {
     private var swell: MTLTexture!
     private var glow: Two, blur: Two, light: Two
     private let wood: MTLTexture
+    /// Where the embers glow, small; and which way the light of the flames, and of the embers, comes at each place.
+    private let ember: MTLTexture, near: MTLTexture, low: MTLTexture
 
     /// The room as it is shown, and the one being drawn: colour, two of light, what stands in front.
     private var shown: [MTLTexture] = [], next: [MTLTexture] = []
@@ -65,8 +141,10 @@ final class FireRenderer {
 
     private var seconds = 0.0
     private let seed: Float = 3.7
-    private var pops = [SIMD4<Float>](repeating: .zero, count: FireShow.most * 2)
+    private var pops = [SIMD4<Float>](repeating: .zero, count: FireShow.numbers)
     private var popCount = 0
+    /// How hot the coals are, and how bright a fire the eye has got used to.
+    private var coals: Float = 1, eye: Float = 0.4
     private var pileNumbers = [SIMD4<Float>](repeating: .zero, count: 27)
 
     private let ears: [MTLBuffer]
@@ -98,49 +176,21 @@ final class FireRenderer {
         smooth = try sampler(.clampToEdge, false)
         tiled = try sampler(.repeat, true)
 
-        let options = MTLCompileOptions()
-        options.languageVersion = .version2_3
-        var functions: [String: MTLFunction] = [:]
-        for (name, words) in try JSONDecoder().decode([String: String].self, from: shaders) {
-            functions[name] = try device.makeLibrary(source: words, options: options).makeFunction(name: name)
-        }
-        func pipe(_ vertex: String, _ fragment: String, _ formats: [MTLPixelFormat], blend: (MTLBlendFactor, MTLBlendFactor)? = nil) throws -> MTLRenderPipelineState {
-            let d = MTLRenderPipelineDescriptor()
-            guard let v = functions[vertex], let f = functions[fragment] else { throw Unfit.graphics(fragment) }
-            d.vertexFunction = v
-            d.fragmentFunction = f
-            for (i, form) in formats.enumerated() {
-                let c = d.colorAttachments[i]!
-                c.pixelFormat = form
-                if let blend {
-                    c.isBlendingEnabled = true
-                    c.sourceRGBBlendFactor = blend.0
-                    c.sourceAlphaBlendFactor = blend.0
-                    c.destinationRGBBlendFactor = blend.1
-                    c.destinationAlphaBlendFactor = blend.1
-                }
-            }
-            return try device.makeRenderPipelineState(descriptor: d)
-        }
-        for n in ["push", "swell", "press", "settle", "burn", "copy"] { pipes[n] = try pipe("fire_full", "fire_\(n)", [.rg16Float]) }
-        for n in ["glow", "blur", "light"] { pipes[n] = try pipe("fire_full", "fire_\(n)", [.rgba16Float]) }
-        pipes["wood"] = try pipe("fire_full", "fire_wood", [.rgba8Unorm])
-        let four = [MTLPixelFormat](repeating: .rgba8Unorm, count: 4)
-        pipes["room"] = try pipe("fire_full", "fire_room", four, blend: (.blendAlpha, .oneMinusBlendAlpha))
-        pipes["keep"] = try pipe("fire_full", "fire_keep", four, blend: (.blendAlpha, .oneMinusBlendAlpha))
-        pipes["scene"] = try pipe("fire_screen", "fire_scene", [screen])
-        pipes["spark"] = try pipe("fire_sparks", "fire_spark", [screen], blend: (.one, .oneMinusSourceColor))
+        pipes = try FireKit.shared.pipes(device, screen, shaders)
 
         func two(_ w: Int, _ h: Int, _ f: MTLPixelFormat) throws -> Two { Two(a: try Self.canvas(device, w, h, f), b: try Self.canvas(device, w, h, f)) }
         glow = try two(160, 120, .rgba16Float)
         blur = try two(160, 120, .rgba16Float)
         light = try two(4, 1, .rgba16Float)
         wood = try Self.canvas(device, 320, 240, .rgba8Unorm)
+        ember = try Self.canvas(device, 160, 120, .rgba16Float)
+        near = try Self.canvas(device, 96, 56, .rgba16Float)
+        low = try Self.canvas(device, 96, 56, .rgba16Float)
         ears = (0..<3).compactMap { _ in device.makeBuffer(length: 256, options: .storageModeShared) }
         guard ears.count == 3 else { throw Unfit.graphics("memory") }
 
         guard let setup = queue.makeCommandBuffer() else { throw Unfit.graphics("commands") }
-        for t in [glow.a, glow.b, blur.a, blur.b, light.a, light.b, wood] { clear(t, setup) }
+        for t in [glow.a, glow.b, blur.a, blur.b, light.a, light.b, wood, ember, near, low] { clear(t, setup) }
         for (name, file) in [("barkTex", "bark"), ("reliefTex", "relief"), ("endTex", "end"), ("brickTex", "brick"), ("brickReliefTex", "brickrelief"), ("coalTex", "coal")] {
             surfaces[name] = try upload(try picture(file), setup)
         }
@@ -234,7 +284,7 @@ final class FireRenderer {
         frame.grid = grid
         frame.now = SIMD4(Float(seconds), Float(dt), Float(sheet), seed)
         frame.view = SIMD4(view.x, view.y, view.z, Float(roomW) / Float(max(1, roomH)))
-        frame.mood = SIMD4(1, 1, Float(popCount), 1)
+        frame.mood = SIMD4(1, eye, Float(popCount), coals)
     }
 
     private func fit(_ e: MTLRenderCommandEncoder, _ pass: String, _ textures: [String: MTLTexture]) {
@@ -284,7 +334,11 @@ final class FireRenderer {
     /// wall, for the slow drift that keeps anything bright off one spot of the panel.
     func draw(_ show: FireShow, dt: Double, wall: Double, to: MTLTexture, _ cmd: MTLCommandBuffer) {
         (pops, popCount) = show.fill()
-        for _ in 0..<detail.parts { step(dt / Double(detail.parts), cmd) }
+        coals = Float(show.pile.heat * (1 - 0.75 * show.pile.cover))
+        eye += (strength - eye) * Float(1 - exp(-dt / 1.6))
+        // After a hitch the flames take more, smaller steps, and rather fall behind than break up.
+        let n = dt > 0.030 * Double(detail.parts) ? detail.parts + 1 : detail.parts
+        for _ in 0..<n { step(min(1.0 / 30, dt / Double(n)), cmd) }
         let f = ["flame0Tex": flame[0].a, "flame1Tex": flame[1].a, "flame2Tex": flame[2].a]
         set(SIMD4(1 / 160, 1 / 120, 0, 0), dt: dt)
         run("glow", glow.b, cmd, f.merging(["lastTex": glow.a]) { a, _ in a }); glow.flip()
@@ -294,6 +348,9 @@ final class FireRenderer {
             set(SIMD4(0, Float(i) / 120, 0, 0)); run("blur", blur.a, cmd, ["srcTex": blur.b])
             from = blur.a
         }
+        set(SIMD4(1 / 160, 1 / 120, 0, 0)); run("ember", ember, cmd, ["litBTex": shown[2]])
+        set(SIMD4(0.09, 0.5, 0, 0)); run("field", near, cmd, ["srcTex": from])
+        set(SIMD4(0.04, 0, 0, 0)); run("field", low, cmd, ["srcTex": ember])
         set(.zero, dt: dt)
         run("light", light.b, cmd, ["glowTex": glow.a, "lastTex": light.a]); light.flip()
         listen(cmd)
@@ -305,7 +362,7 @@ final class FireRenderer {
         d.colorAttachments[0].loadAction = .dontCare
         d.colorAttachments[0].storeAction = .store
         guard let e = cmd.makeRenderCommandEncoder(descriptor: d) else { return }
-        fit(e, "scene", f.merging(["tintTex": shown[0], "litATex": shown[1], "litBTex": shown[2], "frontTex": shown[3], "glowTex": from, "lightTex": light.a]) { a, _ in a })
+        fit(e, "scene", f.merging(["tintTex": shown[0], "litATex": shown[1], "litBTex": shown[2], "frontTex": shown[3], "glowTex": from, "lightTex": light.a, "fieldTex": near, "emberTex": low]) { a, _ in a })
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         if popCount > 0 {
             fit(e, "spark", [:])
@@ -336,6 +393,8 @@ final class FireRenderer {
     private static let looks = 6
     /// Seconds over which a new picture of the room takes the old one's place, in frames.
     private static let fadeFrames = 14
+    /// How fine the very first picture is.
+    private static let first = 0.6
     /// Seconds of burning before the logs are drawn again.
     private static let again = 6.0
 
@@ -397,25 +456,29 @@ final class FireRenderer {
     /// before `draw`.
     func tend(_ show: FireShow, brand: Bool, budget: Double, _ cmd: MTLCommandBuffer) {
         if drawnAt < -1e8 {
-            // The first picture: all of it, timed, so later strips can be cut to fit.
-            sendPile(show, brand, look: detail.look, shrink: 1)
-            let strip = max(8, roomH / 24)
+            // The first picture: all of it, timed, so later strips can be cut to fit. A little coarse, so that it is up
+            // sooner; the first whole look takes its place while the fire burns.
+            let shrink = Self.first, wide = Int(Double(roomW) * shrink), high = Int(Double(roomH) * shrink)
+            sendPile(show, brand, look: detail.look, shrink: Float(shrink))
+            let strip = max(8, high / 16)
             var took: [Double] = [], y = 0
-            while y < roomH {
+            while y < high {
                 guard let c = queue.makeCommandBuffer() else { return }
-                roomPass(0, SIMD4(0, y, roomW, min(strip, roomH - y)), roomW, roomH, c)
+                roomPass(-1, SIMD4(0, y, wide, min(strip, high - y)), wide, high, c)
                 c.commit()
                 c.waitUntilCompleted()
-                took.append((c.gpuEndTime - c.gpuStartTime) / Double(strip))
+                took.append((c.gpuEndTime - c.gpuStartTime) / Double(strip) / shrink)
                 y += strip
             }
             // One strip can have had to wait for something else, so the slowest but one stands for the slowest.
             lineCost = took.sorted().dropLast().last ?? 0.001
-            keep(1, whole, .one, cmd)
+            keep(1, whole, SIMD2(Float(wide) / Float(roomW), Float(high) / Float(roomH)), cmd)
+            sendPile(show, brand, look: detail.look, shrink: 1)
             run("wood", wood, cmd, surfaces)
             drawnAt = show.time
             drawnBrand = brand
-            round = 1; row = 0; idle = false; fade = 0
+            round = 0; row = 0; idle = false; fade = 0
+            rough = true
             return
         }
         if show.pile.moving > 0 {
