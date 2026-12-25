@@ -10,7 +10,7 @@ enum SignSlide: Identifiable, Equatable {
     case countdown
     case photo(String)
     #if os(tvOS)
-    /// Christmas Day on Apple TV only.
+    /// December 18 through 28, on Apple TV only.
     case yuleLog
     #endif
 
@@ -56,8 +56,10 @@ protocol SignHost: AnyObject {
     var jumpRequest: (screen: SignScreen, stamp: Int)? { get }
     func signExit()
     #if os(tvOS)
-    /// True while it is December 25 on this Apple TV.
+    /// True all December on this Apple TV: the Christmas look.
     var christmas: Bool { get }
+    /// True from December 18 through 28 on this Apple TV: the yule log takes its turns.
+    var yuleLog: Bool { get }
     #endif
 }
 
@@ -207,7 +209,7 @@ struct SignView: View {
     /// Where the yule log is while every park on the sign has closed: the sign goes there and stays. The
     /// remote and the phone can still bring up another screen, which has its turn before the log is back.
     private func logToHold(_ slides: [SignSlide]) -> Int? {
-        guard host.christmas, Christmas.allParksClosed(host.parks.boards) else { return nil }
+        guard host.yuleLog, Christmas.allParksClosed(host.parks.boards) else { return nil }
         return slides.firstIndex(of: .yuleLog)
     }
     #endif
@@ -318,7 +320,7 @@ struct SignView: View {
             }
         }
         #if os(tvOS)
-        if host.christmas { out.append(.yuleLog) }
+        if host.yuleLog { out.append(.yuleLog) }
         #endif
         return out
     }

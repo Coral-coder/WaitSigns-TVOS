@@ -21,18 +21,30 @@ class ChristmasTest {
     private val ny = TimeZone.getTimeZone("America/New_York")
     private fun at(text: String) = Iso.parse(text)!!
 
-    @Test fun onlyDecember25InTheTvsOwnZone() {
-        assertFalse(Christmas.isOn(at("2026-12-24T23:59:59.999-05:00"), ny))
-        assertTrue(Christmas.isOn(at("2026-12-25T00:00:00-05:00"), ny))
-        assertTrue(Christmas.isOn(at("2026-12-25T23:59:59.999-05:00"), ny))
-        assertFalse(Christmas.isOn(at("2026-12-26T00:00:00-05:00"), ny))
-        // The same moment is already Christmas in Tokyo and not yet in New York.
-        val eve = at("2026-12-24T18:00:00-05:00")
-        assertTrue(Christmas.isOn(eve, TimeZone.getTimeZone("Asia/Tokyo")))
-        assertFalse(Christmas.isOn(eve, ny))
-        // Every year, and no other 25th.
-        assertTrue(Christmas.isOn(at("2027-12-25T12:00:00-05:00"), ny))
-        for (m in 1..11) assertFalse(Christmas.isOn(at(String.format("2027-%02d-25T12:00:00-05:00", m)), ny))
+    /** What is on at the last moment of one day and the first of the next, in New York. */
+    private fun edge(last: String, next: String): String {
+        fun on(ms: Long) = (if (Christmas.lookIsOn(ms, ny)) "look" else "-") + (if (Christmas.logIsOn(ms, ny)) "+log" else "")
+        return on(at("${last}T23:59:59.999-05:00")) + " > " + on(at("${next}T00:00:00-05:00"))
+    }
+
+    @Test fun lookAllDecemberAndLogFromThe18thThroughThe28th() {
+        for (y in listOf(2026, 2027, 2028)) {
+            assertEquals("- > look", edge("$y-11-30", "$y-12-01"))
+            assertEquals("look > look+log", edge("$y-12-17", "$y-12-18"))
+            assertEquals("look+log > look+log", edge("$y-12-24", "$y-12-25"))
+            assertEquals("look+log > look+log", edge("$y-12-25", "$y-12-26"))
+            assertEquals("look+log > look", edge("$y-12-28", "$y-12-29"))
+            assertEquals("look > -", edge("$y-12-31", "${y + 1}-01-01"))
+            for (m in 1..11) for (d in listOf(1, 18, 25, 28)) {
+                val noon = at(String.format("%d-%02d-%02dT12:00:00-05:00", y, m, d))
+                assertFalse(Christmas.lookIsOn(noon, ny))
+                assertFalse(Christmas.logIsOn(noon, ny))
+            }
+        }
+        // By the TV's own zone: the same moment is already December in Tokyo and not yet in New York.
+        val eve = at("2026-11-30T18:00:00-05:00")
+        assertTrue(Christmas.lookIsOn(eve, TimeZone.getTimeZone("Asia/Tokyo")))
+        assertFalse(Christmas.lookIsOn(eve, ny))
     }
 
     private fun ride(wait: Int?, status: RideStatus = RideStatus.OPERATING) = RideWait("r", "Ride", status, wait, null, null)
@@ -47,7 +59,7 @@ class ChristmasTest {
         val boards = listOf(board(listOf(ride(20))))
         val now = at("2026-12-25T12:00:00-05:00")
         val plain = SignLogic.buildSlides(s, boards, emptyMap(), emptyList(), 0, now)
-        val festive = SignLogic.buildSlides(s, boards, emptyMap(), emptyList(), 0, now, christmas = true)
+        val festive = SignLogic.buildSlides(s, boards, emptyMap(), emptyList(), 0, now, yuleLog = true)
         assertEquals(plain + SignSlide.YuleLog, festive)
         assertFalse(plain.contains(SignSlide.YuleLog))
         // Nothing of it reaches the settings the phone page and the TV save.

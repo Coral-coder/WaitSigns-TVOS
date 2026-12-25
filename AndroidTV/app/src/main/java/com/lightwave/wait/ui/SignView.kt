@@ -88,7 +88,7 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
     private var running = false
     private val started = SystemClock.uptimeMillis()
 
-    // Christmas Day only.
+    // December only.
     private var christmas = false
     /** Every park on the sign has closed: the yule log stays up instead of taking turns. */
     private var parksClosed = false
@@ -166,11 +166,12 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
 
     private fun rebuild(nowUp: Long, now: Long) {
         lastBuild = nowUp
-        dress(Christmas.isOn(now))
+        dress(Christmas.lookIsOn(now))
         val s = model.settings
         val boards = model.parks.boards
-        parksClosed = christmas && Christmas.allParksClosed(boards, now)
-        val list = SignLogic.buildSlides(s, boards, model.parks.places, model.media.photos, photoCursor, now, christmas)
+        val logIsOn = Christmas.logIsOn(now)
+        parksClosed = logIsOn && Christmas.allParksClosed(boards, now)
+        val list = SignLogic.buildSlides(s, boards, model.parks.places, model.media.photos, photoCursor, now, logIsOn)
         var i = currentId?.let { id -> list.indexOfFirst { it.id == id } } ?: -1
         if (i < 0) {
             // The slide on screen is gone (or this is the first build): show what took its place.
@@ -768,7 +769,7 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
         stroke.strokeCap = Paint.Cap.BUTT
     }
 
-    // Christmas Day
+    // Christmas
 
     private val flake: Bitmap by lazy { softDot(32) }
     private val softDotPaint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -818,13 +819,17 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
      */
     private fun garland(c: Canvas, t: Double): Boolean {
         val picture = garland ?: return false
-        rect.set(0f, 0f, W, 150f)
+        // It hangs there all December, so it slides a little from side to side, very slowly: no bulb or
+        // bow sits on the same spot of the panel for the month.
+        val left = (sin(t / 41) * 14 - 16).toFloat()
+        val wide = W + 32
+        rect.set(left, 0f, left + wide, 150f)
         c.drawBitmap(picture, null, rect, bitmapPaint)
         // The bulbs hang where Art/christmas_art.py drew them: 4 swags, 6 bulbs on each.
         for (i in 0 until 4) {
             for (n in 1..6) {
                 val q = n / 7.0
-                val x = (i + q) * W / 4
+                val x = left + (i + q) * wide / 4
                 val y = 6 + 200 * q * (1 - q) + 25
                 val beat = 0.5 + 0.5 * sin(t * 1.4 + (n + i) % 4 * PI / 2 + i * 0.7)
                 val paint = bulbPaints[(n + i) % 4]
