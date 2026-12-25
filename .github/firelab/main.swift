@@ -142,6 +142,7 @@ print(bad == 0 ? "CHECKS PASS" : "\(bad) WRONG")
 
 guard let device = MTLCreateSystemDefaultDevice() else { print("no graphics here"); exit(0) }
 print("graphics: \(device.name)")
+for n in ["26", "27"] { let all = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: URL(fileURLWithPath: art + "/../../../.github/firelab/trees/\(n).json"))); var no = 0; for (name, words) in all { do { _ = try device.makeLibrary(source: words, options: nil) } catch { no += 1; print("WRONG: \(n) \(name) \(error)") } }; print("\(n): \(all.count) shaders, \(no) that don't compile") }
 func picture(_ n: String) throws -> CGImage { let s = CGImageSourceCreateWithURL(URL(fileURLWithPath: "\(art)/\(n).jpg") as CFURL, nil)!; return CGImageSourceCreateImageAtIndex(s, 0, nil)! }
 var t = Date(); let fire = try FireRenderer(device: device, shaders: Data(contentsOf: URL(fileURLWithPath: art + "/fire-shaders.json")), widest: 3840, start: FireDetail.all[2], picture: picture); print("ready in \(Date().timeIntervalSince(t)) s")
 var show = FireShow(seed: 5), wall = 0.0
@@ -163,7 +164,7 @@ func save(_ name: String) {
 }
 func say(_ w: String) { let s = times.sorted(); print("\(w): middle \(s[s.count / 2] * 1000) ms, worst \(s.last! * 1000) ms, line \(fire.lineCost * 1e6) us, strength \(fire.strength), logs \(show.pile.logs.map { ($0.age * 100).rounded() / 100 })"); times = [] }
 run(60); settle(); save("1-start"); say("one log")
-_ = show.toss(0.6, speed: 1); run(24); save("2-flying"); say("in flight"); var falls = 0; while show.pile.moving > 0 { run(1, budget: 0.0035); falls += 1 }; var sharp = 0; while fire.isBusy, sharp < 900 { run(1, budget: 0.0035); sharp += 1 }; print("landed after \(falls) frames, sharp again \(sharp) frames later"); save("2-landed"); times = []; show.poke(-1); run(28); save("3-poke"); run(60)
+_ = show.toss(0.6, speed: 1); run(24); save("2-flying"); say("in flight"); var falls = 0; while show.pile.moving > 0 { run(1, budget: 0.0035); falls += 1 }; var sharp = 0; while fire.isBusy, sharp < 900 { run(1, budget: 0.0035); sharp += 1 }; print("landed after \(falls) frames, sharp again \(sharp) frames later"); save("2-landed"); say("getting sharp"); show.poke(-1); run(28); save("3-poke"); run(60)
 _ = show.toss(0.9, speed: 1); run(90); settle(); save("4-three-new"); show.advance(420, speed: 1); show.cues.removeAll(); settle(); run(60); save("5-three-burning"); say("three logs")
 show.settle(); run(30); save("6-settle"); run(60)
 for (name, minutes) in [("7-half", 18.0), ("8-late", 14.0)] { show.advance(minutes * 60, speed: 1); show.cues.removeAll(); settle(); run(40); save(name) }
