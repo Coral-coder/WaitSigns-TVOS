@@ -8,6 +8,8 @@ enum Route: Equatable {
     case show(UUID)
     case stream(UUID)
     case multiview
+    /// The yule log, opened from the menu.
+    case yuleLog
 }
 
 /// Holds every service and answers the phone page's requests.
@@ -237,6 +239,7 @@ final class AppModel {
             case "sign": route = .sign
             case "menu": route = .menu
             case "multiview": route = .multiview
+            case "yulelog": route = .yuleLog
             case let name:
                 guard let screen = SignScreen(rawValue: name) else { return .error(400, "Unknown screen") }
                 jump(to: screen)
@@ -286,6 +289,7 @@ final class AppModel {
         case .sign: out["route"] = "sign"
         case .menu: out["route"] = "menu"
         case .multiview: out["route"] = "multiview"
+        case .yuleLog: out["route"] = "yulelog"
         case .show(let id): out["route"] = "show"; out["playing"] = id.uuidString
         case .stream(let id): out["route"] = "stream"; out["playing"] = id.uuidString
         }

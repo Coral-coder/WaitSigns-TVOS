@@ -28,6 +28,8 @@ struct MenuView: View {
 
 private struct WatchTab: View {
     @Environment(AppModel.self) private var model
+    @AppStorage(YuleChoice.half) private var half = false
+    @AppStorage(YuleChoice.brand) private var brand = false
 
     var body: some View {
         ScrollView {
@@ -36,6 +38,12 @@ private struct WatchTab: View {
                     BigButton(title: "Sign", symbol: "rectangle.grid.2x2.fill") { model.route = .sign }
                     BigButton(title: "Multiview", symbol: "square.grid.2x2") { model.route = .multiview }
                         .disabled(model.settings.multiview.isEmpty)
+                    BigButton(title: "Yule log", subtitle: "Flick up to throw on a log", symbol: "flame.fill") { model.route = .yuleLog }
+                    VStack(spacing: 20) {
+                        Toggle("Half speed", isOn: $half)
+                        Toggle("Brand on the logs", isOn: $brand)
+                    }
+                    .frame(width: 480)
                 }
 
                 Text("Shows").font(.title2).foregroundStyle(Theme.gold)
