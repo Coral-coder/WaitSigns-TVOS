@@ -90,6 +90,8 @@ private final class FireWorker: NSObject, @unchecked Sendable {
 
     func finish() {
         lock.withLock { going = false }
+        // Silent from this moment, whatever the thread that draws is in the middle of.
+        sound.stop(forGood: true)
         // Left early is not the same as brought down.
         UserDefaults.standard.removeObject(forKey: Self.trying)
         wake()
@@ -97,7 +99,11 @@ private final class FireWorker: NSObject, @unchecked Sendable {
 
     private func wake() {
         guard let loop = lock.withLock({ loop }) else { return }
-        CFRunLoopPerformBlock(loop, CFRunLoopMode.defaultMode.rawValue) { [weak self] in self?.look() }
+        CFRunLoopPerformBlock(loop, CFRunLoopMode.defaultMode.rawValue) { [weak self] in
+            self?.look()
+            // A block alone doesn't make the loop come round, and the thread would wait there for ever.
+            if self?.isGoing != true { CFRunLoopStop(CFRunLoopGetCurrent()) }
+        }
         CFRunLoopWakeUp(loop)
     }
 
@@ -150,7 +156,6 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         look()
         while isGoing { RunLoop.current.run(mode: .default, before: .distantFuture) }
         link?.invalidate()
-        sound.stop()
         Hearth.shared.keep(show)
     }
 
@@ -393,14 +398,16 @@ enum YuleChoice {
 struct YuleLogScreen: View {
     @Environment(AppModel.self) private var model
     @FocusState private var focused: Bool
+    @State private var leaving = false
 
     var body: some View {
-        HearthView(fresh: true)
+        // Quiet as soon as it is left, not once it has faded away.
+        HearthView(fresh: true, watched: !leaving && model.route == .yuleLog)
             .focusable()
             .focused($focused)
             .onAppear { focused = true }
             // A flick throws a log; nothing else a thumb does moves anything here.
             .onMoveCommand { _ in }
-            .onExitCommand { model.route = .menu }
+            .onExitCommand { leaving = true; model.route = .menu }
     }
 }
