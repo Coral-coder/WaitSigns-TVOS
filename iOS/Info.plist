@@ -55,7 +55,7 @@
 		<string>_parkwait._tcp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Park Pulse copies the wait times your Apple TV has recorded so it can learn from them, and sends your yule log stamp to it.</string>
+	<string>Park Pulse copies the wait times your Apple TV has recorded so it can learn from them.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Park Pulse notices when you arrive at or leave a park, even when it's closed, so it switches to that park and sends rain and park hop alerts only while you're there. In a park it keeps track of where you are with Park Pulse closed, to mark the rides you ride and tell you what to ride next.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>

@@ -1,9 +1,9 @@
 import AppKit
 import Metal
-#if OLD
+#if FORTY
 let plain = false
 #else
-let plain = YuleMark.none
+let plain = false
 #endif
 // How long the fire takes to be ready, and what a frame costs: the same for the old one and the new.
 let art = CommandLine.arguments[1], device = MTLCreateSystemDefaultDevice()!
@@ -21,7 +21,7 @@ var show = FireShow(seed: 5), wall = 0.0
 let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 1920, height: 1080, mipmapped: false); d.usage = [.renderTarget]; d.storageMode = .private; let to = device.makeTexture(descriptor: d)!
 func one(_ dt: Double, _ budget: Double) -> Double { show.advance(dt, speed: 1); show.cues.removeAll(); wall += dt; let c = fire.queue.makeCommandBuffer()!
     fire.tend(show, brand: plain, budget: budget, c); fire.draw(show, dt: dt, wall: wall, to: to, c); c.commit(); c.waitUntilCompleted(); return (c.gpuEndTime - c.gpuStartTime) * 1000 }
-#if OLD
+#if FORTY
 for i in 0..<40 { _ = one(1.0 / 40, 0.006); if i == 0 { print("first picture \(ms()) ms, line \(Int(fire.lineCost * 1e6)) us") } }
 #else
 for i in 0..<18 { _ = one(1.0 / 30, 0.006); if i == 0 { print("first picture \(ms()) ms, line \(Int(fire.lineCost * 1e6)) us") } }

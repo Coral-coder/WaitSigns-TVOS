@@ -1,5 +1,6 @@
 package com.lightwave.wait.fire
 
+import android.annotation.TargetApi
 import android.opengl.GLES30 as GL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -40,9 +41,10 @@ class Pixels(val w: Int, val h: Int, val rgb: ByteBuffer)
  * ray; that is slow, so it is done a strip at a time and kept, along with how each part of the fire would
  * light it, and every frame is lit afresh from the flames of that moment.
  *
- * Every call must come from the one thread that holds the drawing surface.
+ * Every call must come from the one thread that holds the drawing surface. [listens] is whether this Android can
+ * hand back how bright the flames are without stopping to wait for it (7.0 and later).
  */
-class FireRenderer(private val source: (String) -> String, private val picture: (String) -> Pixels) {
+class FireRenderer(private val source: (String) -> String, private val picture: (String) -> Pixels, private val listens: Boolean) {
     /** Thrown when this TV's graphics can't do it. */
     class Unfit(what: String) : Exception(what)
 
@@ -336,7 +338,7 @@ class FireRenderer(private val source: (String) -> String, private val picture: 
             from = blur.a
         }
         run("light", light.b, "glowTex", glow.a, "lastTex", light.a); light.flip()
-        listen()
+        if (listens) listen() else strength = (0.05 + 0.32 * show.pile.logs.sumOf { it.hot * (1 - 0.6 * it.age) }).toFloat()
 
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, fbo)
         GL.glViewport(0, 0, w, h)
@@ -355,6 +357,7 @@ class FireRenderer(private val source: (String) -> String, private val picture: 
     }
 
     /** Reads how bright the fire is without making the graphics chip wait. */
+    @TargetApi(24)
     private fun listen() {
         if (readSync != 0L) {
             val got = GL.glClientWaitSync(readSync, 0, 0)
@@ -457,17 +460,18 @@ class FireRenderer(private val source: (String) -> String, private val picture: 
             sendPile(show, brand, detail.look, 1f)
             GL.glFinish()
             val strip = max(8, roomH / 24)
-            var worst = 0.0
+            val took = ArrayList<Double>()
             var y = 0
             while (y < roomH) {
                 val t = System.nanoTime()
                 roomPass(next, 0, 0, y, roomW, min(strip, roomH - y), roomW, roomH)
                 GL.glFinish()
                 // The first strip also pays for getting the shader ready.
-                if (y > 0) worst = max(worst, (System.nanoTime() - t) / 1e9 / strip)
+                if (y > 0) took += (System.nanoTime() - t) / 1e9 / strip
                 y += strip
             }
-            lineCost = worst
+            // One strip can have had to wait for something else, so the slowest but one stands for the slowest.
+            lineCost = took.sorted().dropLast(1).last()
             keep(1f, 0, 0, roomW, roomH, 1f)
             drawWood()
             drawnAt = show.time
@@ -478,6 +482,7 @@ class FireRenderer(private val source: (String) -> String, private val picture: 
         if (show.pile.moving > 0) {
             follow(show, brand, budget)
             wasMoving = true
+            rough = true
             return
         }
         if (wasMoving || brand != drawnBrand || (idle && kotlin.math.abs(show.time - drawnAt) > AGAIN)) {
@@ -492,19 +497,22 @@ class FireRenderer(private val source: (String) -> String, private val picture: 
         if (fade > 0) {
             keep(1f / fade, 0, 0, roomW, roomH, 1f)
             fade -= 1
-            if (fade == 0) idle = true
+            if (fade == 0) { if (rough) rough = false else idle = true }
             return
         }
-        val lines = min(roomH - row, max(4, (budget / max(lineCost, 1e-7)).toInt()))
+        val lines = min(roomH - row, max(2, (budget / max(lineCost, 1e-7)).toInt()))
         roomPass(next, round, 0, row, roomW, lines, roomW, roomH)
         row += lines
         if (row >= roomH) {
             row = 0
             round += 1
+            // What was drawn in a hurry while a log was moving gives way to the first whole look.
+            if (round == 1 && rough) fade = FADE / 2
             if (round == LOOKS) fade = FADE
         }
     }
 
+    private var rough = false
     private var lastBox = intArrayOf(0, 0, 0, 0)
     private val at = FloatArray(2)
 

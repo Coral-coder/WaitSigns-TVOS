@@ -142,7 +142,6 @@ struct PlannerSettingsView: View {
                     if let r = model.tvSync.lastResult { Text(r).font(.footnote).foregroundStyle(.secondary) }
                 }
                 #if os(iOS)
-                if YuleSeason.isOn() { YuleStampSection(stamp: model.tvSync.stamp) }
                 Section {
                     @Bindable var m = model
                     Toggle("Switch to the park I'm in", isOn: $m.followLocation)
@@ -353,32 +352,3 @@ struct QueueTimesCredit: View {
             .font(.footnote)
     }
 }
-
-#if os(iOS)
-/// Your own silhouette on the yule log's logs, from Thanksgiving Day through December 31.
-struct YuleStampSection: View {
-    let stamp: StampSender
-    @State private var item: PhotosPickerItem?
-
-    var body: some View {
-        Section("Yule log stamp") {
-            if let d = stamp.picture, let image = UIImage(data: d) {
-                Image(uiImage: image).resizable().scaledToFit()
-                    .frame(maxWidth: .infinity).frame(height: 180)
-                    .accessibilityLabel("Your silhouette")
-            }
-            PhotosPicker(selection: $item, matching: .images, preferredItemEncoding: .current) {
-                Label(stamp.picture == nil ? "Upload your silhouette" : "Change your silhouette", systemImage: "square.and.arrow.up")
-            }
-            .disabled(stamp.busy)
-            if stamp.picture != nil { Button("Take it off the logs", role: .destructive) { stamp.remove() } }
-            if let note = stamp.note { Text(note).font(.footnote).foregroundStyle(stamp.problem ? Theme.rose : .secondary) }
-        }
-        .onChange(of: item) { _, new in
-            guard let new else { return }
-            item = nil
-            Task { await stamp.use(try? await new.loadTransferable(type: Data.self)) }
-        }
-    }
-}
-#endif

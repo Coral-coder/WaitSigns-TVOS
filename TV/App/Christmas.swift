@@ -21,7 +21,14 @@ enum Christmas {
     static func lookIsOn(_ date: Date) -> Bool { decemberDay(date) > 0 }
 
     /// The yule log: from Thanksgiving Day, the fourth Thursday of November, through December 31.
-    static func logIsOn(_ date: Date) -> Bool { YuleSeason.isOn(date) }
+    static func logIsOn(_ date: Date) -> Bool {
+        let c = calendar, day = c.dateComponents([.year, .month, .day], from: date)
+        guard day.month == 11 else { return day.month == 12 }
+        guard let first = c.date(from: DateComponents(year: day.year, month: 11, day: 1)) else { return false }
+        // Thursday is the fifth day of the week.
+        let thanksgiving = 22 + (5 - c.component(.weekday, from: first) + 7) % 7
+        return (day.day ?? 0) >= thanksgiving
+    }
 
     static func secondsToMidnight(from date: Date) -> Double {
         let c = calendar
