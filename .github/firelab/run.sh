@@ -42,6 +42,11 @@ go() { lim 30 xcrun simctl terminate "$udid" com.lightwave.wait 2>/dev/null; lim
 ask() { note "$1: $(lim 10 curl -s -m 8 -X "$2" -H 'X-Pin: 1234' "http://127.0.0.1:8080$3" | head -c 300)"; }
 # Which of the fire's threads are alive, and whether the app is putting out sound.
 hear() { local p=$(pgrep -f 'ParkWait.app/ParkWait' | head -1); lim 45 sample "$p" 1 -mayDie > /tmp/s.txt 2>/dev/null < /dev/null; note "$1: fires burning $(grep -c 'Thread_.*yule-log$\|Thread_.*: yule-log' /tmp/s.txt), sound threads $(grep -ci 'Thread_.*audio.IOThread\|Thread_.*AURemoteIO\|Thread_.*AUHAL\|Thread_.*com.apple.audio.*IO' /tmp/s.txt)"; grep -A14 'Thread_.*audio.IOThread' /tmp/s.txt | cut -c1-170 > $out/threads-$2.txt; note "$1: sound being made $(grep -c 'FireSound\|FireMixer' /tmp/s.txt)"; }
+mkdir -p /tmp/send; cp $L/send.swift /tmp/send/main.swift; lim 200 xcrun swiftc -swift-version 5 -target arm64-apple-macos14.0 -o /tmp/lab-send Apple/Services/HTTPFetch.swift Apple/Services/StampSender.swift Apple/Services/Silhouette.swift Shared/Model/YuleSeason.swift /tmp/send/main.swift > $out/build-send.txt 2>&1; note "send built $?"
+go menu; sleep 6; stamp() { note "$1: $(lim 10 curl -s -m 8 -H 'X-Park-Pulse: stamp' "http://127.0.0.1:8080/api/stamp" | head -c 200)"; }; stamp "no stamp"; note "without the header: $(lim 10 curl -s -m 8 "http://127.0.0.1:8080/api/stamp" | head -c 200)"
+pic=$out/$(cd $out; ls shape-photo-*-from.jpg shape-clear.png 2>/dev/null | head -1); (lim 60 /tmp/lab-send "$pic") > $out/send.txt 2>&1 < /dev/null; note "sent $?"; stamp "after sending"; ask yulelog POST "/api/screen?name=yulelog"; sleep 7; shot stamp-on-log; go again; sleep 5; stamp "after a restart"
+(lim 60 /tmp/lab-send "$pic" remove) > $out/unsend.txt 2>&1 < /dev/null; stamp "after taking it off"
+lim 60 curl -s -m 20 -X POST -H 'X-Park-Pulse: stamp' --data-binary @"$out/shape-clear.png" "http://127.0.0.1:8080/api/stamp" > $out/curl.txt 2>&1; stamp "sent straight"; save
 go menu; sleep 5; hear warm w; sleep 2; shot menu-0; hear "menu before" 0; ask state GET /api/state; ask yulelog POST "/api/screen?name=yulelog"
 for k in 1 2 3 4; do sleep 1; shot menu-$k; done; sleep 6; shot menu-5; hear "yule log open" 1
 ask menu POST "/api/screen?name=menu"; sleep 2; hear "back in the menu" 2; ask again POST "/api/screen?name=yulelog"; sleep 5; hear "yule log again" 3
