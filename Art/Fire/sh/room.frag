@@ -15,9 +15,9 @@ const float GLASS = 0.022, LOGS_AT = -0.03;      // half as wide as the lens, me
 float shade(vec3 p, vec3 l, float size) {
     vec3 d = l - p; float far = length(d); d /= far;
     float t = 0.010, lit = 1.0;
-    int steps = int(bed.w * 0.45);
+    int steps = int(bed.w * 0.45), of = nearTo(p, d, far, 0.17);
     for (int i = 0; i < steps; i++) {
-        float h = blocks(p + d * t);
+        float h = blocks(p + d * t, of);
         lit = min(lit, 0.5 + 0.5 * h * far / (size * t + 1e-4));
         if (lit < 0.02) return 0.0;
         t += clamp(h, 0.006, 0.22);
@@ -58,10 +58,10 @@ void main() {
     // much longer over it, and on an old Apple TV that is minutes. First along the line of sight until something is there, then
     // once right there, then at four points round it, for the way it faces.
     float t = 1.55; vec3 p = eye + dir * t, n = vec3(0.0), hit = p;
-    int most = int(bed.w * 2.2), kind = 3, at = 0, turnOf = -1; float reach_ = 0.0;
+    int of = nearTo(eye, dir, 4.0, 0.08), most = int(bed.w * 2.2), kind = 3, at = 0, turnOf = -1; float reach_ = 0.0;
     for (int i = 0; i < most + 6; i++) {
         vec4 d = vec4(9.0, grateShape(p), bedShape(p), wallShape(p)); int who = 0;
-        for (int k = 0; k < 14; k++) { if (segA[k].w <= 0.0) break; float h = logShape(p, k); if (h < d.x) { d.x = h; who = k; } }
+        for (int k = 0; k < 14; k++) { if (segA[k].w <= 0.0) break; if ((of >> k & 1) == 0) continue; float h = logShape(p, k); if (h < d.x) { d.x = h; who = k; } }
         d.x *= 0.72;
         float h = min(min(d.x, d.y), min(d.z, d.w));
         if (turnOf < 0) {
@@ -189,8 +189,8 @@ void main() {
     }
 
     // How open to the room it is: crevices stay dark.
-    float ao = 0.0, q = 1.0;
-    for (int i = 1; i <= 4; i++) { float h = 0.012 * float(i * i); ao += q * max(h - min(blocks(p + n * h), wallShape(p + n * h)) * 1.15, 0.0); q *= 0.45; }
+    float ao = 0.0, q = 1.0; int by = nearTo(p, n, 0.20, 0.20);
+    for (int i = 1; i <= 4; i++) { float h = 0.012 * float(i * i); ao += q * max(h - min(blocks(p + n * h, by), wallShape(p + n * h)) * 1.15, 0.0); q *= 0.45; }
     open *= clamp(1.0 - 9.0 * ao, 0.05, 1.0);
 
     vec4 a = vec4(0.0); vec2 g = vec2(0.0);

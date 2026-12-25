@@ -228,8 +228,9 @@ struct Pile {
     }
 
     /// Whether `l` is on the move just now, however little.
-    static func stirs(_ l: Log) -> Bool {
-        l.racing || !l.down || abs(l.spin) > 0.05 || zip(l.p, l.o).contains { length_squared($0 - $1) > 4e-7 }
+    static func stirs(_ l: Log) -> Bool { l.racing || flies(l) }
+    static func flies(_ l: Log) -> Bool {
+        !l.down || abs(l.spin) > 0.05 || zip(l.p, l.o).contains { length_squared($0 - $1) > 4e-7 }
     }
 
     /// How long ago a spot of a log caught, as a share of the log's life; below zero, it has yet to. The same as sinceAt in

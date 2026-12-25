@@ -16,7 +16,7 @@ final class YuleTests: XCTestCase {
         note("hold"); r.press(.select, forDuration: 4); note("let go"); shot("half"); sleep(3); shot("half-later")
         r.press(.select, forDuration: 7); note("held again"); shot("through"); sleep(2)
         for i in 0..<8 { r.press(.up); note("up \(i)"); sleep(3) }
-        shot("seven"); sleep(6); shot("seven-later")
+        shot("seven"); sleep(10); shot("seven-later"); sleep(30); shot("seven-40"); sleep(60); shot("seven-100")
         r.press(.menu); sleep(3); shot("back")
         note("state \(app.state.rawValue)")
     }
