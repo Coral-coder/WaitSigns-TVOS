@@ -19,6 +19,7 @@ lib sim appletvsimulator air64-apple-tvos17.0-simulator ios-metal2.3; cp $out/fi
 # Only here: loading held up by SLOW seconds.
 sed -i '' -e 's/^        let level = min(FireDetail.all.count - 1, max(0, UserDefaults/        if let n = ProcessInfo.processInfo.environment["SLOW"].flatMap(UInt32.init) { sleep(n) }; if ProcessInfo.processInfo.environment["NOGPU"] != nil { throw FireRenderer.Unfit.graphics("lab") }\
 &/' $F/FireScreen.swift; note "held up: $(grep -c 'environment\["' $F/FireScreen.swift)"
+python3 .github/firelab/hear.py $F/FireSound.swift; note "sound told: $(grep -c "Yule log sound" $F/FireSound.swift)"
 xcodegen generate > /dev/null; lim 700 xcodebuild -project ParkWait.xcodeproj -scheme ParkWait-tvOS -configuration Release -destination "generic/platform=tvOS Simulator" -derivedDataPath /tmp/dd ARCHS=arm64 CODE_SIGNING_ALLOWED=NO ENABLE_PREVIEWS=NO build > /tmp/dd.log 2>&1; note "app built $?"; grep -E ': error: ' /tmp/dd.log | sort -u | head -20 > $out/app-errors.txt
 app=$(find /tmp/dd/Build/Products -maxdepth 2 -name "ParkWait.app" -path "*appletvsimulator*" | head -1); ls "$app" > $out/app.txt; save; wait $boot
 json='{"screens":["welcome","waits","hours"],"seenScreens":["welcome","waits","greetings","map","hours","countdown","photos"],"parkIds":["75ea578a-adc8-4116-a54d-dccb60765ef9"],"secondsPerScreen":6,"autoConnectTransmitter":false,"pin":"1234"}'; hex=$(printf '%s' "$json" | xxd -p | tr -d '\n')
@@ -29,10 +30,8 @@ run() { lim 20 xcrun simctl terminate "$udid" com.lightwave.wait > /dev/null 2>&
 lim 120 xcrun simctl install "$udid" "$app" < /dev/null; note "installed $?"; save
 rec() { xcrun simctl io "$udid" recordVideo --codec h264 --force /tmp/$1.mov > /dev/null 2>&1 & echo $! > /tmp/rec; sleep 1.5; }
 cut_() { kill -INT $(cat /tmp/rec); sleep 3; kill -TERM $(cat /tmp/rec) 2>/dev/null; lim 120 avconvert -s /tmp/$1.mov -o $out/$1.mp4 -p Preset960x540 --replace > $out/convert.txt 2>&1 < /dev/null; note "recorded $1 $(stat -f %z /tmp/$1.mov) $(stat -f %z $out/$1.mp4)"; }
-run SIMCTL_CHILD_SLOW=32 A=1; sleep 1; ask yulelog; for i in 0 1 2 3 4 5 6 7 8 9 a b c d e; do shot slow-$i; sleep 1; done; hear "after the long wait"; shot slow-f; save
-run SIMCTL_CHILD_NOGPU=1 A=1; sleep 5; ask yulelog; sleep 24; shot nogpu-0; hear "film only"; shot nogpu-1; save; ask menu; sleep 1; hear "menu after film only"
-run SIMCTL_CHILD_SLOW=1 A=1; sleep 12; ask yulelog; sleep 5; shot left-0; ask menu; sleep 2; hear "left while the log fell"; ask yulelog; sleep 1; shot left-1; sleep 9; shot left-2; save
-run SIMCTL_CHILD_SLOW=7 A=1; sleep 11; ask yulelog; sleep 22; shot old-0; ask menu; sleep 1; xcrun simctl launch "$udid" com.apple.TVSettings > /dev/null 2>&1; sleep 3; shot elsewhere; xcrun simctl launch "$udid" com.lightwave.wait > /dev/null; ask yulelog; shot old-1; shot old-2; sleep 9; shot old-3; hear "old fire"
-lim 60 xcrun simctl spawn "$udid" log show --last 6m --predicate 'process == "ParkWait" AND (eventMessage CONTAINS "Yule log" OR messageType == fault)' --style compact 2>&1 < /dev/null | cut -c1-400 | tail -40 > $out/log-a.txt
+run A=1 B=1; sleep 9; ask yulelog; sleep 30; note "fresh, 30 s"; ask menu; sleep 6; note "in the menu 6 s"; ask yulelog; sleep 8; note "again, 8 s"; xcrun simctl launch "$udid" com.apple.TVSettings > /dev/null 2>&1; sleep 8; note "elsewhere 8 s"; xcrun simctl launch "$udid" com.lightwave.wait > /dev/null; sleep 15; note "back 15 s"; shot back; ask menu; sleep 5; note "menu 5 s"
+run SIMCTL_CHILD_NOGPU=1 A=1; sleep 5; ask yulelog; sleep 26; note "film only, 26 s"; ask menu; sleep 4
+lim 60 xcrun simctl spawn "$udid" log show --last 6m --predicate 'process == "ParkWait" AND (eventMessage CONTAINS "Yule log" OR messageType == fault)' --style compact 2>&1 < /dev/null | cut -c1-400 | tail -160 > $out/log-a.txt
 ls ~/Library/Logs/DiagnosticReports/ | grep -i parkwait > $out/crashes.txt 2>/dev/null; for f in ~/Library/Logs/DiagnosticReports/ParkWait*; do [ -f "$f" ] && cp "$f" $out/; done; save
 note done; save
