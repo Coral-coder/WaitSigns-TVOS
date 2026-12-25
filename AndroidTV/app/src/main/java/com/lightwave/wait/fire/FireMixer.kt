@@ -59,7 +59,7 @@ class FireMixer(seed: Long = 7) {
         if (g[0] == last && all.size > 1) i = (i + 1) % all.size
         last = all[i][0]
         val loud = when (cue.noise) {
-            Noise.TICK -> 0.10f + 0.9f * cue.strength
+            Noise.TICK -> 0.14f + 1.0f * cue.strength
             Noise.POP -> 0.26f + 0.55f * cue.strength
             Noise.SNAP -> 0.55f + 0.40f * cue.strength
             Noise.LAND -> 0.95f * cue.strength

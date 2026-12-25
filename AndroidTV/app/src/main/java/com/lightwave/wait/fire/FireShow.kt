@@ -118,11 +118,11 @@ class FireShow(seed: Long) {
 
     /** Pops a second: green wood and more logs crackle more, coals only tick. */
     fun rate(): Double = 0.30 + pile.logs.sumOf { l ->
-        if (l.down) 1.5 * ease(0.0, 0.03, l.age) * (1 + 0.5 * (1 - ease(0.05, 0.30, l.age))) * (1 - 0.85 * ease(0.70, 1.0, l.age)) else 0.0
+        if (l.down) 2.2 * ease(0.0, 0.03, l.age) * (1 + 0.5 * (1 - ease(0.05, 0.30, l.age))) * (1 - 0.85 * ease(0.70, 1.0, l.age)) else 0.0
     }
 
     private fun burst(at: Double, speed: Double) {
-        val s = 0.03 + 0.97 * rng.nextDouble().pow(9.0)
+        val s = 0.03 + 0.97 * rng.nextDouble().pow(8.0)
         val alight = pile.logs.filter { it.down && it.age > 0.004 && it.age < 1 }
         val total = alight.sumOf { it.hot * (1 - 0.7 * it.age) }
         var pick = rng.nextDouble() * (total + 0.15)

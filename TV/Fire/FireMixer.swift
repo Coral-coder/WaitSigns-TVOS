@@ -62,7 +62,7 @@ final class FireMixer: @unchecked Sendable {
             last = all[i].0
             let base: Float
             switch cue.noise {
-            case .tick: base = 0.10 + 0.9 * cue.strength
+            case .tick: base = 0.14 + 1.0 * cue.strength
             case .pop: base = 0.26 + 0.55 * cue.strength
             case .snap: base = 0.55 + 0.40 * cue.strength
             case .land: base = 0.95 * cue.strength

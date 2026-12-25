@@ -52,7 +52,8 @@ private final class FireWorker: NSObject, @unchecked Sendable {
     private var pace = Pace()
     private var level = 0
     private var before = 0.0, began = 0.0
-    private var lit = false, sounding = false
+    private var lit = false, sounding = false, drawn = 0
+    private static let trying = "yule.trying.1"
     private let room = DispatchSemaphore(value: 2)
     private let cost = Shared()
 
@@ -89,6 +90,8 @@ private final class FireWorker: NSObject, @unchecked Sendable {
 
     func finish() {
         lock.withLock { going = false }
+        // Left early is not the same as brought down.
+        UserDefaults.standard.removeObject(forKey: Self.trying)
         wake()
     }
 
@@ -111,6 +114,10 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         do {
             guard let device = MTLCreateSystemDefaultDevice(), let library = device.makeDefaultLibrary() else { throw FireRenderer.Unfit.graphics("none") }
             layer.device = device
+            // Should the graphics bring the whole app down, twice running, they aren't tried again.
+            let tries = UserDefaults.standard.integer(forKey: Self.trying)
+            guard tries < 2 else { throw FireRenderer.Unfit.graphics("tried") }
+            UserDefaults.standard.set(tries + 1, forKey: Self.trying)
             let saved = UserDefaults.standard.object(forKey: "yule.detail") as? Int
             let last = FireDetail.all.count - 1
             level = min(last, max(0, saved ?? 2))
@@ -240,6 +247,8 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         }
         handed = true
         cmd.commit()
+        drawn += 1
+        if drawn == 120 { UserDefaults.standard.removeObject(forKey: Self.trying) }
         if !lit { lit = true; onLit() }
     }
 }

@@ -128,12 +128,12 @@ struct FireShow {
     /// Pops a second: green wood and more logs crackle more, coals only tick.
     var rate: Double {
         0.30 + pile.logs.reduce(0) { sum, l in
-            sum + (l.down ? 1.5 * ease(0, 0.03, l.age) * (1 + 0.5 * (1 - ease(0.05, 0.30, l.age))) * (1 - 0.85 * ease(0.70, 1, l.age)) : 0)
+            sum + (l.down ? 2.2 * ease(0, 0.03, l.age) * (1 + 0.5 * (1 - ease(0.05, 0.30, l.age))) * (1 - 0.85 * ease(0.70, 1, l.age)) : 0)
         }
     }
 
     private mutating func burst(_ at: Double) {
-        let s = 0.03 + 0.97 * pow(rng.next(), 9)
+        let s = 0.03 + 0.97 * pow(rng.next(), 8)
         let alight = pile.logs.filter { $0.down && $0.age > 0.004 && $0.age < 1 }
         var pick = rng.next() * (alight.reduce(0) { $0 + $1.hot * (1 - 0.7 * $1.age) } + 0.15)
         guard let l = alight.first(where: { pick -= $0.hot * (1 - 0.7 * $0.age); return pick <= 0 }) else {
