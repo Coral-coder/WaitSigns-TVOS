@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the still pictures behind Park Pulse's Christmas Day look on the TV apps.
+"""Draws the still pictures behind Park Pulse's Christmas look on the TV apps.
 
 Everything here is made from maths and noise: no photos, no outside artwork.
   hearth.jpg   the inside of a brick fireplace, lit by the fire
