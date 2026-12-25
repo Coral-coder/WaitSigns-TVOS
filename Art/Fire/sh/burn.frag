@@ -48,7 +48,9 @@ void main() {
     heat = mix(heat, 0.74 - 0.34 * jets, blend);
 
     // A pop lets out a puff of its own.
-    for (int i = 0; i < 12; i++) {
+    // As many times round as there are pops, never a fixed 12: written out twelve times over, the compiler for the first Apple TV 4K's
+    // chip takes minutes over this one loop, and nothing of the fire shows until it is done.
+    for (int i = 0; i < int(mood.z); i++) {
         float s_ = popAt[i].w;
         if (s_ <= 0.0 || popAge(i) > 0.1) break;
         if (popAge(i) > 0.09 || abs(popHow[i].y - now.z) > 0.5) continue;
