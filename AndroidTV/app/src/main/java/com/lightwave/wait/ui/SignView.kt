@@ -90,6 +90,8 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
 
     // Christmas Day only.
     private var christmas = false
+    /** Every park on the sign has closed: the yule log stays up instead of taking turns. */
+    private var parksClosed = false
     private var garland: Bitmap? = null
     private val log = YuleLog(context.assets) { postInvalidate() }
 
@@ -167,6 +169,7 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
         dress(Christmas.isOn(now))
         val s = model.settings
         val boards = model.parks.boards
+        parksClosed = christmas && Christmas.allParksClosed(boards, now)
         val list = SignLogic.buildSlides(s, boards, model.parks.places, model.media.photos, photoCursor, now, christmas)
         var i = currentId?.let { id -> list.indexOfFirst { it.id == id } } ?: -1
         if (i < 0) {
@@ -241,7 +244,10 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
         }
         // One screen alone still steps: that is what moves a photos-only sign on to its next photo.
         if (!paused && slides.isNotEmpty() && nowUp - shownAt >= (model.settings.secondsPerScreen * 1000).toLong()) {
-            step(1, nowUp)
+            // Once the parks have closed the sign goes to the yule log and stays there. The remote and the
+            // phone can still bring up another screen, which has its turn before the log is back.
+            val log = if (parksClosed) slides.indexOf(SignSlide.YuleLog) else -1
+            if (log < 0) step(1, nowUp) else if (log != index) show(log, nowUp)
         }
         if (index >= slides.size) index = maxOf(0, slides.size - 1)
     }
@@ -308,7 +314,7 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
         }
         // Lit one screen early, so it is already burning when its turn comes.
         val next = if (slides.isEmpty()) null else slides[(index + 1) % slides.size]
-        log.burn(running && (show > 0f || next == SignSlide.YuleLog))
+        log.burn(running && (show > 0f || next == SignSlide.YuleLog || parksClosed))
         if (show <= 0f) return false
         if (show >= 1f) {
             log.draw(c, W, H, t)
