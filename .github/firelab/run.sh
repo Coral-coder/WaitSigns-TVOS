@@ -17,8 +17,9 @@ lib mac macosx air64-apple-macos14.0 macos-metal2.3 & a=$!; lib sim appletvsimul
 cp $out/fire-mac.metallib $F/Art/
 lim 280 xcrun -sdk appletvos swiftc -typecheck -swift-version 5 -target arm64-apple-tvos17.0 $(find TV Shared -name "*.swift") > $out/types.txt 2>&1 & ty=$!
 for v in film timenew main; do mkdir -p /tmp/s$v/r; cp $L/$v.swift /tmp/s$v/main.swift; cp $F/FireRenderer.swift /tmp/s$v/r/; [ $v = timenew ] && sed -i '' 's/private var shown:/var shown:/' /tmp/s$v/r/FireRenderer.swift; done
-b=(); for v in film timenew main; do lim 280 xcrun swiftc -O -swift-version 5 -target arm64-apple-macos14.0 -o /tmp/lab-$v $F/Pile.swift $F/FireShow.swift $F/FireMixer.swift $F/FirePlaces.swift /tmp/s$v/r/FireRenderer.swift $F/TossReader.swift /tmp/s$v/main.swift > $out/build-$v.txt 2>&1 & b+=($!); done; wait "${b[@]}"; note "built $(ls /tmp/lab-film /tmp/lab-timenew /tmp/lab-main | wc -l) of 3"
+b=(); for v in film timenew main; do lim 280 xcrun swiftc -O -swift-version 5 -target arm64-apple-macos15.0 -o /tmp/lab-$v $F/Pile.swift $F/FireShow.swift $F/FireMixer.swift $F/FirePlaces.swift /tmp/s$v/r/FireRenderer.swift $F/TossReader.swift /tmp/s$v/main.swift > $out/build-$v.txt 2>&1 & b+=($!); done; wait "${b[@]}"; note "built $(ls /tmp/lab-film /tmp/lab-timenew /tmp/lab-main | wc -l) of 3"
 lim 400 /tmp/lab-film $ART $out > $out/film.txt 2>&1 < /dev/null; note "filmed $?"; save
+[ -s $out/film-2.mp4 ] || { note "no film, stopping"; save; exit 0; }
 wait $ty; note "types $(grep -c ': error: ' $out/types.txt)"
 if [ ! -f $F/Art/film-0.mp4 ]; then cp $out/film-*.mp4 $out/film-*.jpg $F/Art/; fi
 lim 160 /tmp/lab-timenew $ART > $out/time.txt 2>&1 < /dev/null; note timed
