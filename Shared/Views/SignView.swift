@@ -129,8 +129,7 @@ struct SignView: View {
             #if os(tvOS)
             // Over everything, edge to edge.
             if !slides.isEmpty, slides[min(index, slides.count - 1)] == .yuleLog {
-                YuleLogView()
-                    .ignoresSafeArea()
+                HearthView()
                     .allowsHitTesting(false)
                     .transition(.opacity)
             }

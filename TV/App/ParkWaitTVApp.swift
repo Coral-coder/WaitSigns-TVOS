@@ -40,6 +40,7 @@ struct RootView: View {
             case .show(let id): ShowPlayerView(showId: id).id(id)
             case .stream(let id): StreamPlayerView(streamId: id).id(id)
             case .multiview: MultiviewView()
+            case .yuleLog: YuleLogScreen()
             }
         }
         .animation(.easeInOut(duration: 0.4), value: model.route)
