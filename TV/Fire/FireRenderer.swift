@@ -32,15 +32,23 @@ struct FireDetail {
 
 /// The fire's shaders, made ready for this Apple TV once and kept. They come already compiled, in fire.metallib; the words
 /// they were made from are only compiled here should that not load. The one that draws the logs and the bricks takes by far
-/// the longest, so it is made on the side: the fire is up, with the picture it opens on, before that one is needed.
+/// the longest, so it is made on the side, once the fire is up with the picture it opens on.
 final class FireKit: @unchecked Sendable {
     static let shared = FireKit()
     private let lock = NSLock(), side = NSLock()
     private var made: [MTLPixelFormat: [String: MTLRenderPipelineState]] = [:]
     private var last: Result<MTLRenderPipelineState, Error>?
 
-    /// The one for the logs and the bricks: nothing while it is still being made.
-    func room() throws -> MTLRenderPipelineState? { try side.withLock { try last?.get() } }
+    private var start: (() -> Void)?
+
+    /// The one for the logs and the bricks, which starts being made when it is first asked for: nothing until it is there.
+    func room() throws -> MTLRenderPipelineState? {
+        try side.withLock {
+            start?()
+            start = nil
+            return try last?.get()
+        }
+    }
 
     /// Whoever asks second waits for what the first is already making.
     func pipes(_ device: MTLDevice, _ screen: MTLPixelFormat, _ shaders: URL, _ compiled: URL?) throws -> [String: MTLRenderPipelineState] {
@@ -67,14 +75,19 @@ final class FireKit: @unchecked Sendable {
         }
         made[screen] = got
         let source = from!
-        DispatchQueue.global(qos: .userInitiated).async { [self] in
-            let r = Result {
-                do { return try source.pipe(Self.room) } catch {
-                    guard source.ready != nil else { throw error }
-                    return try spelled().pipe(Self.room)
+        side.withLock {
+            guard last == nil else { return }
+            start = { [self] in
+                DispatchQueue.global(qos: .userInitiated).async { [self] in
+                    let r = Result {
+                        do { return try source.pipe(Self.room) } catch {
+                            guard source.ready != nil else { throw error }
+                            return try spelled().pipe(Self.room)
+                        }
+                    }
+                    side.withLock { last = r }
                 }
             }
-            side.withLock { last = r }
         }
         return got!
     }
@@ -340,9 +353,10 @@ final class FireRenderer {
     private(set) var isWell = true
 
     /// Draws the first `frames` frames of `show` out of sight, so that the flames have caught by the time it is seen.
-    func kindle(_ show: FireShow, frames: Int) throws {
+    func kindle(_ show: FireShow, frames: Int, hurry: () -> Bool = { false }) throws {
         let to = try unseen()
-        for _ in 0..<frames { _ = frame(show, 1.0 / 30, to) }
+        if show.isUnlit { lay() }
+        for i in 0..<frames where i < 2 || !hurry() { _ = frame(show, 1.0 / 30, to) }
         guard isWell else { throw Unfit.graphics("kindle") }
     }
 
@@ -363,6 +377,27 @@ final class FireRenderer {
         return t
     }
 
+    /// How the fire looks at this moment, half the size; nothing if it can't be drawn now.
+    func picture(_ show: FireShow) -> CGImage? {
+        let w = 960, h = 540
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+        d.usage = .renderTarget
+        d.storageMode = .private
+        guard isWell, let t = device.makeTexture(descriptor: d), let out = device.makeBuffer(length: w * h * 4, options: .storageModeShared),
+              let cmd = queue.makeCommandBuffer() else { return nil }
+        draw(show, dt: 1.0 / 60, wall: 0, to: t, cmd)
+        guard let blit = cmd.makeBlitCommandEncoder() else { return nil }
+        blit.copy(from: t, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0), sourceSize: MTLSize(width: w, height: h, depth: 1),
+                  to: out, destinationOffset: 0, destinationBytesPerRow: w * 4, destinationBytesPerImage: w * h * 4)
+        blit.endEncoding()
+        cmd.commit()
+        cmd.waitUntilCompleted()
+        guard cmd.status == .completed, let data = CGDataProvider(data: Data(bytes: out.contents(), count: w * h * 4) as CFData), let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: space,
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+                       provider: data, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+
     /// One frame drawn out of sight, and how long it took the graphics chip.
     private func frame(_ show: FireShow, _ dt: Double, _ to: MTLTexture) -> Double? {
         guard let cmd = queue.makeCommandBuffer() else { return nil }
@@ -372,6 +407,43 @@ final class FireRenderer {
         cmd.waitUntilCompleted()
         if cmd.status == .error { isWell = false }
         return cmd.gpuEndTime - cmd.gpuStartTime
+    }
+
+    // MARK: A new fire catching
+
+    /// Seconds a new fire takes to catch.
+    private static let rise = 11.0
+    /// Seconds since a new fire's flames were let come; nil once it burns as it will.
+    private var rising: Double?
+    private var vigour: Float = 1, dusk: Float = 0
+    /// A new fire lies there in the dusk, with only its embers, until this is off.
+    var held = true
+    var isRising: Bool { rising != nil }
+    /// There is fire enough for the wood to burn away and to crackle.
+    var isAlight: Bool { (rising ?? Self.rise) > 4 }
+
+    /// Burns as it will from the next frame on: it has been seen to catch already.
+    func burnUp() { rising = Self.rise }
+
+    /// Back to how a new fire starts: the log on the rack, embers at its bottom, not a flame yet.
+    func lay() {
+        guard let cmd = queue.makeCommandBuffer() else { return }
+        for t in (air + push + flame).flatMap({ [$0.a, $0.b] }) + [swell!, glow.a, glow.b, blur.a, blur.b, light.a, light.b] { clear(t, cmd) }
+        cmd.commit()
+        rising = 0
+        held = true
+        eye = 0
+    }
+
+    /// The first flames are small and come from under the middle of the log; they grow, and creep out along it.
+    private func catchOn(_ show: FireShow, _ dt: Double, _ cmd: MTLCommandBuffer) {
+        guard let s = rising else { return }
+        let t = held ? 0 : s + dt, far = pow(t / Self.rise, 1.4)
+        rising = t < Self.rise ? t : nil
+        vigour = rising == nil ? 1 : Float(ease(0, 0.8, t) * (0.25 + 0.75 * ease(0, 0.8 * Self.rise, t)))
+        dusk = rising == nil ? 0 : Float(0.25 * (1 - ease(1.5, 0.9 * Self.rise, t)))
+        sendPile(show, false, look: detail.look, shrink: 1, age: 0.013 + 0.107 * far, warm: ease(0, 0.7 * Self.rise, t))
+        run("wood", wood, cmd, surfaces)
     }
 
     // MARK: Drawing
@@ -427,6 +499,7 @@ final class FireRenderer {
             run("swell", swell, cmd, ["airTex": air[k].a, "flameTex": flame[k].a])
             for _ in 0..<detail.rounds { run("press", push[k].b, cmd, ["pressTex": push[k].a, "swellTex": swell]); push[k].flip() }
             run("settle", air[k].b, cmd, ["airTex": air[k].a, "pressTex": push[k].a]); air[k].flip()
+            frame.mood.x = vigour
             run("burn", flame[k].b, cmd, ["airTex": air[k].a, "flameTex": flame[k].a, "woodTex": wood]); flame[k].flip()
         }
     }
@@ -437,6 +510,7 @@ final class FireRenderer {
         (pops, popCount) = show.fill()
         coals = Float(show.pile.heat * (1 - 0.75 * show.pile.cover))
         eye += (strength - eye) * Float(1 - exp(-dt / 1.6))
+        catchOn(show, dt, cmd)
         // After a hitch the flames take more, smaller steps, and rather fall behind than break up.
         let n = dt > 0.030 * Double(detail.parts) ? detail.parts + 1 : detail.parts
         for _ in 0..<n { step(min(1.0 / 30, dt / Double(n)), cmd) }
@@ -458,6 +532,7 @@ final class FireRenderer {
 
         set(SIMD4(1 / Float(detail.air.x), 1 / Float(detail.air.y), 1 / Float(detail.flame.x), 1 / Float(detail.flame.y)), dt: dt,
             view: SIMD3(Float(sin(wall / 97) * 0.011), Float(sin(wall / 131 + 1) * 0.011), 1.03))
+        frame.mood.x = dusk
         let d = MTLRenderPassDescriptor()
         d.colorAttachments[0].texture = to
         d.colorAttachments[0].loadAction = .dontCare
@@ -584,10 +659,10 @@ final class FireRenderer {
     }
     private var pricing = false, priced = 0.0
 
-    private func sendPile(_ show: FireShow, _ brand: Bool, look: Float, shrink: Float) {
+    private func sendPile(_ show: FireShow, _ brand: Bool, look: Float, shrink: Float, age: Double? = nil, warm: Double = 1) {
         let px = 2.45 * 2 * 0.290323 / (Float(roomW) * shrink), w = Float(surfaces["barkTex"]!.width), b = Float(surfaces["brickTex"]!.width)
         let fine = SIMD4<Float>(log2(px * w / 0.96), log2(px * w / 3 / 0.24), log2(px * b / 2.4) + 1.2, log2(px * w))
-        pileNumbers = show.pile.fill(steps: look, fine: simd_max(fine, .zero), brand: brand)
+        pileNumbers = show.pile.fill(steps: look, fine: simd_max(fine, .zero), brand: brand, age: age, warm: warm)
     }
 
     private func four(_ to: [MTLTexture], _ cmd: MTLCommandBuffer) -> MTLRenderCommandEncoder? {
@@ -684,6 +759,8 @@ final class FireRenderer {
             startOver()
             return
         }
+        // While it catches, the picture it opens on is all it needs.
+        if rising != nil { return }
         if show.pile.moving > 0 {
             follow(show, brand, budget, cmd)
             wasMoving = true

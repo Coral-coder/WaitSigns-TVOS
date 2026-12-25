@@ -81,7 +81,7 @@ void main() {
         float b = burntAt(sp, at, rel.b), ch = charOf(b), age = segU[at].z, hot = segR[at].z, num = segU[at].w;
         float rawer = rel.b;
         bool jag, capped; { float brk = segR[at].w; jag = sp.along < 0.0 ? (brk == 1.0 || brk == 3.0) : brk >= 2.0; }
-        capped = jag ? abs(sp.along) > sp.half_ - 0.030 && sp.out_ < segA[at].w * 0.90 : cutAt(sp) > -0.009 && sp.out_ < segA[at].w * 0.985;
+        capped = jag ? abs(sp.along) > sp.half_ - 0.030 && sp.out_ < segA[at].w * 0.90 : cutAt(sp) > -0.009 && sp.out_ < segA[at].w * 0.985 * girthAt(sp.u, sp.v * TAU, num);
         if (capped && !jag) {
             // A sawn face has its own grain, not the bark's.
             vec2 f = clamp(faceAt(sp), 0.002, 0.998);
