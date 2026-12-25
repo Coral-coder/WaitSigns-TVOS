@@ -17,6 +17,7 @@ import android.graphics.Shader
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
+import android.widget.FrameLayout
 import com.lightwave.wait.core.AppModel
 import com.lightwave.wait.core.Christmas
 import com.lightwave.wait.core.ClockText
@@ -44,7 +45,12 @@ import kotlin.math.sin
 class SignView(context: Context, private val model: AppModel, tileDir: File, userAgent: String) :
     View(context), RouteView {
 
-    override val view: View get() = this
+    /** The sign, the yule log over it, and over that the mark that says the sign is held. */
+    private val stage = object : FrameLayout(context) {
+        override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
+            this@SignView.onKeyDown(keyCode, event) || super.onKeyDown(keyCode, event)
+    }
+    override val view: View get() = stage
 
     private val ink = Ink()
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -93,11 +99,22 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
     /** Every park on the sign has closed: the yule log stays up instead of taking turns. */
     private var parksClosed = false
     private var garland: Bitmap? = null
-    private val log = YuleLog(context.assets) { postInvalidate() }
+    private val hearth = HearthView(context, model.yule, fresh = false)
+    private val heldMark = object : View(context) {
+        override fun onDraw(canvas: Canvas) {
+            canvas.scale(u, u)
+            held(canvas)
+        }
+    }
 
     init {
         isFocusable = true
         isFocusableInTouchMode = true
+        val all = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        stage.addView(this, all)
+        stage.addView(hearth, FrameLayout.LayoutParams(all))
+        heldMark.visibility = View.GONE
+        stage.addView(heldMark, FrameLayout.LayoutParams(all))
         // A tap (on a TV with a touch screen or a mouse) opens the menu, like Back on the remote.
         setOnClickListener { model.route = Route.Menu }
     }
@@ -106,6 +123,7 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
 
     override fun refresh() {
         lastBuild = 0
+        hearth.refresh()
         invalidate()
     }
 
@@ -118,7 +136,7 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
 
     override fun onHidden() {
         running = false
-        log.burn(false)
+        hearth.burn(false)
     }
 
     override fun onResume() {
@@ -128,7 +146,7 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
 
     override fun onPause() {
         running = false
-        log.burn(false)
+        hearth.burn(false)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -155,7 +173,11 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
                     shownAt = now
                 }
             }
-            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> model.route = Route.Menu
+            KeyEvent.KEYCODE_DPAD_UP -> {
+                if (slides.getOrNull(index) != SignSlide.YuleLog) model.route = Route.Menu
+                else if (event.repeatCount == 0) hearth.toss(tossPower())
+            }
+            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_DPAD_DOWN -> model.route = Route.Menu
             else -> return super.onKeyDown(keyCode, event)
         }
         invalidate()
@@ -292,12 +314,15 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
         if (s.streamers && !(christmas && garland(canvas, t))) streamers(canvas, t)
         val tickerOn = s.ticker && ticker.isNotEmpty()
         if (tickerOn) tickerBar(canvas, t)
-        val logOn = yuleLog(canvas, current, if (fading) from else null, p, t)
+        val logOn = yuleLog(current, if (fading) from else null, p)
+        val mark = if (paused && logOn) View.VISIBLE else View.GONE
+        if (heldMark.visibility != mark) heldMark.post { heldMark.visibility = mark }
         if (paused) held(canvas)
         canvas.restore()
 
         if (running) {
-            if (logOn && !fading) postInvalidateDelayed(YuleLog.FRAME_MS)
+            // The log moves by itself; the sign under it only has to watch the clock.
+            if (logOn && !fading) postInvalidateDelayed(250)
             else if (s.streamers || tickerOn || fading || current is SignSlide.Countdown || christmas) postInvalidateOnAnimation()
             else postInvalidateDelayed(500)
         }
@@ -307,7 +332,7 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
      * The yule log fills the whole screen, over the garland and the moving line, and fades in and out
      * with its turn. True while any of it shows.
      */
-    private fun yuleLog(c: Canvas, current: SignSlide?, from: SignSlide?, p: Float, t: Double): Boolean {
+    private fun yuleLog(current: SignSlide?, from: SignSlide?, p: Float): Boolean {
         val show = when {
             current == SignSlide.YuleLog -> if (from == null || from == SignSlide.YuleLog) 1f else p
             from == SignSlide.YuleLog -> 1f - p
@@ -315,16 +340,13 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
         }
         // Lit one screen early, so it is already burning when its turn comes.
         val next = if (slides.isEmpty()) null else slides[(index + 1) % slides.size]
-        log.burn(running && (show > 0f || next == SignSlide.YuleLog || parksClosed))
-        if (show <= 0f) return false
-        if (show >= 1f) {
-            log.draw(c, W, H, t)
-        } else {
-            val n = c.saveLayerAlpha(0f, 0f, W, H, (show * 255).toInt())
-            log.draw(c, W, H, t)
-            c.restoreToCount(n)
+        val lit = running && (show > 0f || next == SignSlide.YuleLog || parksClosed)
+        // Not from inside the drawing: this adds and takes away views.
+        post {
+            hearth.burn(lit && running)
+            hearth.show(show)
         }
-        return true
+        return show > 0f
     }
 
     private fun drawBackdrop(canvas: Canvas) {

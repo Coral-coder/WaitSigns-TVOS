@@ -1,0 +1,155 @@
+#version 300 es
+//#common
+//#pile
+// Draws the fireplace, solid and lit, but keeps apart how much light each part of the fire would throw on
+// it. The logs burn slowly, so this is done a strip at a time and now and then; the finished picture is
+// relit from it every frame by whatever the flames are doing.
+in vec2 uv;
+layout(location = 0) out vec4 tint;      // colour of things
+layout(location = 1) out vec4 litA;      // lit from the left, middle, right, and high up
+layout(location = 2) out vec4 litB;      // lit from the front, from the coals; its own glow
+layout(location = 3) out vec4 front;     // whether it stands before the back, middle, front flames
+
+const vec3 EYE = vec3(0.0, -2.62, 0.50);
+
+float shade(vec3 p, vec3 l, float size) {
+    vec3 d = l - p; float far = length(d); d /= far;
+    float t = 0.010, lit = 1.0;
+    int steps = int(bed.w * 0.45);
+    for (int i = 0; i < steps; i++) {
+        float h = blocks(p + d * t);
+        lit = min(lit, 0.5 + 0.5 * h * far / (size * t + 1e-4));
+        if (lit < 0.02) return 0.0;
+        t += clamp(h, 0.006, 0.09);
+        if (t > far - 0.01) break;
+    }
+    lit = clamp(lit, 0.0, 1.0);
+    return lit * lit * (3.0 - 2.0 * lit);
+}
+
+float lampOn(vec3 p, vec3 n, vec3 l, float size, float power) {
+    vec3 d = l - p; float r2 = dot(d, d), c = dot(n, d) / sqrt(r2);
+    // A flame is a wide source: it wraps a little round an edge.
+    c = clamp((c + 0.18) / 1.18, 0.0, 1.0);
+    if (c <= 0.0) return 0.0;
+    return power * c / (r2 + size * size) * shade(p + n * 0.003, l, size);
+}
+
+void main() {
+    // Each time round looks from a slightly different spot in the pixel; together they make clean edges.
+    vec2 s = (uv + grid.xy * grid.zw) * 2.0 - 1.0;
+    vec3 fwd = normalize(vec3(0.0, 0.0, 0.375) - EYE), right = vec3(1, 0, 0), up = cross(right, fwd);
+    vec3 dir = normalize(fwd + right * s.x * 0.290323 + up * s.y * 0.163306);
+    float t = 1.55; vec3 p = EYE + dir * t;
+    for (int i = 0; i < int(bed.w * 2.2); i++) {
+        p = EYE + dir * t;
+        float h = shape(p);
+        if (h < 0.00035 * t || t > 3.6) break;
+        t += h * 0.92;
+    }
+    float dl = logsShape(p) * 0.72, dg = grateShape(p), db = bedShape(p), dw = wallShape(p);
+    float near = min(min(dl, dg), min(db, dw));
+    vec2 e = vec2(1, -1) * 0.00045 * t;
+    vec3 n = normalize(e.xyy * shape(p + e.xyy) + e.yyx * shape(p + e.yyx) + e.yxy * shape(p + e.yxy) + e.xxx * shape(p + e.xxx));
+
+    vec3 c = vec3(0.1); float glow = 0.0, open = 1.0;
+    if (near == dl) {
+        int at = 0; float best = 9.0;
+        for (int i = 0; i < 6; i++) { float d = logShape(p, i); if (d < best) { best = d; at = i; } }
+        Spot sp = spotOn(p, at);
+        vec2 k = skinAt(sp, at);
+        vec3 rel = textureLod(reliefTex, k, view_.x).rgb;
+        float b = burntAt(sp, at, rel.b), ch = smoothstep(0.03, 0.14, b), age = segU[at].z, hot = segR[at].z, num = segU[at].w;
+        bool jag, capped; { float brk = segR[at].w; jag = sp.along < 0.0 ? (brk == 1.0 || brk == 3.0) : brk >= 2.0; }
+        capped = jag ? abs(sp.along) > sp.half_ - 0.030 && sp.out_ < segA[at].w * 0.90 : cutAt(sp) > -0.009 && sp.out_ < segA[at].w * 0.985;
+        if (capped && !jag) {
+            // A sawn face has its own grain, not the bark's.
+            vec2 f = clamp(faceAt(sp), 0.002, 0.998);
+            vec3 er = textureLod(endTex, vec2(0.5 + f.x * 0.5, f.y), view_.y).rgb;
+            float wild = fbm(f * 6.0 + num * 40.0);
+            // Burnt, it checks into small blocks like the rest.
+            vec2 cell = f * 11.0 + 1.5 * vec2(fbm(f * 5.0), fbm(f * 5.0 + 9.0)); vec2 ce = abs(fract(cell) - 0.5);
+            rel = vec3(0.35 + 0.5 * er.r * er.g, min(er.g, 1.0 - 0.95 * smoothstep(0.42, 0.495, max(ce.x, ce.y))) * (0.75 + 0.25 * er.r), wild);
+            b = burntAt(sp, at, wild); ch = smoothstep(0.03, 0.14, b);
+        }
+        c = textureLod(barkTex, k, view_.x).rgb; c = c * c * 0.5;
+        c *= mix(vec3(0.82, 0.86, 0.88), vec3(1.10, 1.0, 0.92), fract(num * 7.7));
+        // Bark near the fire is dried and scorched before it catches.
+        c *= mix(1.0, 0.42, smoothstep(0.0, 0.05, b));
+        if (capped && !jag) {
+            vec2 f = clamp(faceAt(sp), 0.002, 0.998);
+            c = textureLod(endTex, vec2(f.x * 0.5, f.y), view_.y).rgb; c *= c;
+            c *= mix(0.55, 1.0, smoothstep(0.30, 0.62, fbm(f * 9.0 + num * 40.0)));
+            // The brand: pressed in, burnt black, the wood browned close around it.
+            float press = textureLod(endTex, vec2(0.5 + f.x * 0.5, f.y), view_.y).b, near_ = 0.0;
+            for (int i = 0; i < 6; i++) near_ += textureLod(endTex, vec2(0.5 + (f.x + 0.011 * cos(float(i) * 1.047)) * 0.5, f.y + 0.011 * sin(float(i) * 1.047)), view_.y).b / 6.0;
+            c = mix(c, c * vec3(0.42, 0.30, 0.22), extra.x * clamp(near_ * 1.2, 0.0, 1.0));
+            c = mix(c, vec3(0.009, 0.007, 0.006), extra.x * smoothstep(0.18, 0.55, press));
+            // Smoke and heat darken the cut before it burns.
+            c *= mix(1.0, 0.25, smoothstep(0.15, 0.75, age));
+        }
+        float crack = 1.0 - smoothstep(0.30, 0.78, rel.g);
+        vec3 black = mix(vec3(0.005), vec3(0.034, 0.029, 0.027), smoothstep(0.45, 0.98, rel.g)) * (0.7 + 0.6 * fract(num * 3.1));
+        // White ash gathers on the burnt, upper faces as it goes on.
+        float ash = smoothstep(0.30, 0.95, b * 0.8 + (rel.b - 0.5) * 1.3 + 0.28 * n.z) * smoothstep(0.45, 0.9, rel.g);
+        black = mix(black, vec3(0.36, 0.345, 0.33) * (0.6 + 0.5 * rel.b), ash * 0.80);
+        if (jag && capped) { black *= 0.8; crack = max(crack, 0.55 * rel.b); }
+        c = mix(c, black, ch);
+        // Heat moves about in the wood: some stretches glow, others have gone dark.
+        float patchy = smoothstep(0.36, 0.72, fbm(vec2(sp.u * 8.0, sp.v * 5.0) + num * 50.0) + 0.20 * smoothstep(0.35, -0.75, n.z) + 0.10 * (0.6 - age));
+        float reach = smoothstep(0.08, 0.34, b) * hot * patchy;
+        float below = smoothstep(0.35, -0.75, n.z);
+        glow = reach * (crack * (0.22 + 0.80 * below) + 0.85 * below * smoothstep(0.38, 0.66, rel.b)) * (1.0 - 0.75 * ash);
+        glow += reach * smoothstep(0.55, 1.0, age) * 0.30 * smoothstep(0.40, 0.70, 1.0 - rel.b);
+        if (jag && capped) glow += hot * (0.25 + 0.75 * crack) * smoothstep(0.35, 0.65, rel.b) * 0.8;
+        open = mix(0.45, 1.0, smoothstep(0.25, 0.75, mix(rel.r, rel.g, ch)));
+    } else if (near == dg) {
+        float rust = fbm(p.xy * 26.0 + p.z * 31.0);
+        c = mix(vec3(0.020, 0.019, 0.019), vec3(0.075, 0.038, 0.022), smoothstep(0.5, 0.75, rust));
+        glow = bed.z * 0.028 * (0.4 + 1.2 * rust) * smoothstep(0.16, 0.08, abs(p.x) - 0.10) * smoothstep(0.02, -0.04, p.z - GRATE);
+    } else if (near == db) {
+        vec3 k = textureLod(coalTex, p.xy * 2.0, view_.w).rgb;
+        float h = heap(p.xy), grain = fbm(p.xy * 210.0);
+        float grey = clamp(smoothstep(0.42, 0.78, k.b * 0.7 + k.g * 0.45 + 0.12 * n.z) + (1.0 - smoothstep(0.02, 0.10, k.r)), 0.0, 1.0);
+        vec3 cinder = mix(vec3(0.010, 0.009, 0.009), vec3(0.030), k.g);
+        vec3 ash = mix(vec3(0.115, 0.108, 0.103), vec3(0.36, 0.348, 0.335), grain * 0.6 + 0.4 * k.b);
+        c = mix(cinder, ash, mix(1.0, grey, smoothstep(0.02, 0.25, h)));
+        float warm = bed.z * smoothstep(0.10, 0.55, h);
+        glow = warm * (smoothstep(0.30, 0.85, k.g) * (0.55 + 0.45 * k.r) * (1.0 - 0.8 * grey) + 0.85 * smoothstep(0.24, 0.04, k.r) * smoothstep(0.25, 0.7, h) + 0.20 * smoothstep(0.5, -0.2, n.z));
+        open = mix(0.35, 1.0, smoothstep(0.0, 0.5, k.r + 1.0 - smoothstep(0.05, 0.3, h)));
+    } else {
+        vec3 w = wallAt(p);
+        vec2 k = w.xy / vec2(2.4, 1.2);
+        c = textureLod(brickTex, k, view_.z).rgb; c = c * c * 0.5;
+        vec3 rel = textureLod(brickReliefTex, k, view_.z).rgb;
+        // Years of soot: heaviest over the fire and up the back.
+        float soot = smoothstep(0.95, 0.0, abs(p.x)) * 1.05 + (rel.b - 0.5) * 1.3 + smoothstep(0.0, 0.7, p.z) * 0.22 - 0.05;
+        c *= 0.62; c = mix(c, vec3(0.012, 0.010, 0.0095), clamp(soot, 0.0, 1.0) * 0.94);
+        open = mix(0.55, 1.0, smoothstep(0.2, 0.7, rel.r));
+    }
+
+    // How open to the room it is: crevices stay dark.
+    float ao = 0.0, q = 1.0;
+    for (int i = 1; i <= 4; i++) { float h = 0.012 * float(i * i); ao += q * max(h - shape(p + n * h) * 1.15, 0.0); q *= 0.45; }
+    open *= clamp(1.0 - 9.0 * ao, 0.05, 1.0);
+
+    vec4 a; vec3 g = vec3(0.0);
+    a.x = lampOn(p, n, vec3(-0.26, 0.00, 0.43), 0.11, 0.055);
+    a.y = lampOn(p, n, vec3(0.01, 0.01, 0.47), 0.13, 0.055);
+    a.z = lampOn(p, n, vec3(0.27, 0.00, 0.43), 0.11, 0.055);
+    a.w = lampOn(p, n, vec3(0.0, 0.04, 0.74), 0.17, 0.075);
+    // The flames that lick up in front of the logs light their faces.
+    g.x = lampOn(p, n, vec3(-0.17, -0.30, 0.27), 0.10, 0.014) + lampOn(p, n, vec3(0.05, -0.32, 0.31), 0.10, 0.016) + lampOn(p, n, vec3(0.24, -0.30, 0.26), 0.10, 0.011);
+    g.y = lampOn(p, n, vec3(-0.15, 0.0, 0.085 + bed.x), 0.07, 0.010) + lampOn(p, n, vec3(0.15, 0.0, 0.085 + bed.x), 0.07, 0.010) + 0.35 * lampOn(p, n, vec3(0.0, -0.24, 0.05), 0.08, 0.010);
+    // Light that has already bounced off the bricks.
+    vec3 m = p - vec3(0.0, 0.05, 0.40); float round_ = 0.030 / (0.10 + dot(m, m)) * open * (0.65 + 0.35 * dot(n, normalize(vec3(0, -0.5, 0.6))));
+    a += round_ * vec4(0.55, 0.65, 0.55, 0.60);
+    g.xy += round_ * vec2(0.42, 0.16);
+    a *= mix(open, 1.0, 0.35); g.xy *= mix(open, 1.0, 0.35);
+
+    tint = vec4(sqrt(c), 1.0);
+    litA = sqrt(clamp(a * 0.5, 0.0, 1.0));
+    litB = vec4(sqrt(clamp(g.xy * 0.5, 0.0, 1.0)), sqrt(clamp(glow, 0.0, 1.0)), 1.0);
+    vec3 plane = vec3(0.165, 0.000, -0.185);
+    front = vec4(smoothstep(plane + 0.012, plane - 0.012, vec3(p.y)), 1.0);
+}

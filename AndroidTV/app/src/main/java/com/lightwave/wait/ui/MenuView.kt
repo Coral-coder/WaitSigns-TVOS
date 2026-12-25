@@ -222,6 +222,24 @@ class MenuView(context: Context, private val app: ParkPulseApp) : FrameLayout(co
         big.addView(multi, right)
         col.addView(big)
 
+        // The yule log, any day of the year, and its two switches.
+        val log = LinearLayout(context)
+        log.orientation = LinearLayout.HORIZONTAL
+        val open = Row("watch.yulelog", "Yule log", tall = true) { model.route = Route.YuleLog }
+        open.sub("Stays on until you leave it. Up throws on a log")
+        log.addView(open, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        val switches = LinearLayout(context)
+        switches.orientation = LinearLayout.VERTICAL
+        val half = toggle("yule.half", "Half speed", { model.yule.halfSpeed }) { model.yule.halfSpeed = it; refresh() }
+        half.id = View.generateViewId()
+        open.nextFocusRightId = half.id
+        switches.addView(half)
+        switches.add(toggle("yule.brand", "Brand on the logs", { model.yule.brand }) { model.yule.brand = it; refresh() })
+        val switchesLp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        switchesLp.leftMargin = px(24f)
+        log.addView(switches, switchesLp)
+        col.add(log, top = 24f)
+
         val lists = LinearLayout(context)
         lists.orientation = LinearLayout.HORIZONTAL
         val showsCol = LinearLayout(context)
