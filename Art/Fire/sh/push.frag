@@ -60,7 +60,9 @@ void main() {
     v *= exp(-dt * mix(2.6, 0.75, smoothstep(0.0, 0.35, heat)));
 
     // A pop shoves the air away from where the wood burst.
-    for (int i = 0; i < 12; i++) {
+    // As many times round as there are pops, never a fixed 12: written out twelve times over, the compiler for the first Apple TV 4K's
+    // chip takes minutes over this one loop, and nothing of the fire shows until it is done.
+    for (int i = 0; i < int(mood.z); i++) {
         float s_ = popAt[i].w;
         if (s_ <= 0.0 || popAge(i) > 0.1) break;
         if (popAge(i) > 0.05 || abs(popHow[i].y - now.z) > 0.5) continue;
