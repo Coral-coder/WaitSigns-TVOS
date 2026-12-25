@@ -3,6 +3,7 @@
 set -uo pipefail
 # It may have waited long for a Mac: whatever is newest by now is what gets checked.
 if [ -z "${NEWEST:-}" ]; then git fetch -q --depth 1 origin claude/fire-check && git reset -q --hard FETCH_HEAD; NEWEST=1 exec bash .github/firelab/run.sh; fi
+HEAD0=$(git rev-parse HEAD); export SECONDS0=${SECONDS0:-$(date +%s)}
 best=$(ls -d /Applications/Xcode*.app | grep -iv beta | sort -V | tail -1); sudo xcode-select -s "$best/Contents/Developer"
 out=/tmp/lab; rm -rf $out; mkdir -p $out; F=TV/Fire; L=.github/firelab; ART=$GITHUB_WORKSPACE/$F/Art
 lim() { local t=$1; shift; perl -e 'alarm shift; exec @ARGV' "$t" "$@"; }
@@ -23,37 +24,12 @@ lim 280 xcrun -sdk appletvos swiftc -typecheck -swift-version 5 -target arm64-ap
 mkdir -p /tmp/sfilm/r; cp $L/film.swift /tmp/sfilm/main.swift; cp $F/FireRenderer.swift /tmp/sfilm/r/; sed -i '' -e 's/private //' -e 's/coals = Float(/coals = emberShare * Float(/' -e 's/^    var coals: Float = 1/    var emberShare: Float = 1; var coals: Float = 1/' /tmp/sfilm/r/FireRenderer.swift
 lim 280 xcrun swiftc -O -swift-version 5 -target arm64-apple-macos15.0 -o /tmp/lab-film $F/Pile.swift $F/FireShow.swift $F/FireMixer.swift $F/FirePlaces.swift $F/FireTrace.swift /tmp/sfilm/r/FireRenderer.swift /tmp/sfilm/main.swift > $out/build-film.txt 2>&1; note "film built $?"; save
 [ "$(grep -c ': error: ' $out/types.txt)" = 0 ] || { note "types are wrong, stopping"; save; exit 0; }
-(lim 900 /tmp/lab-film $ART $out > $out/film.txt 2>&1 < /dev/null; note "filmed $?"; save) 
-[ -s $out/falls-2.mp4 ] || { note "no film, stopping"; save; exit 0; }
-cp $out/falls-*.mp4 $out/hearth-*.jpg $F/Art/; rm $F/Art/fire-mac.metallib; cp $out/fire-sim.metallib $F/Art/fire.metallib; wait $gen
+[ -f $L/film ] && (lim 900 /tmp/lab-film $ART $out > $out/film.txt 2>&1 < /dev/null; note "filmed $?"; save) 
+[ -f $L/film ] && cp $out/falls-*.mp4 $out/hearth-*.jpg $F/Art/; rm $F/Art/fire-mac.metallib; cp $out/fire-sim.metallib $F/Art/fire.metallib; wait $gen
 # Only here: loading held up by SLOW seconds.
 sed -i '' -e 's/^        let level = min(FireDetail.all.count - 1, max(0, UserDefaults/        if let n = ProcessInfo.processInfo.environment["SLOW"].flatMap(UInt32.init) { sleep(n) }; if ProcessInfo.processInfo.environment["NOGPU"] != nil { throw FireRenderer.Unfit.graphics("lab") }\
 &/' $F/FireScreen.swift; note "held up: $(grep -c 'environment\["' $F/FireScreen.swift)"
 python3 .github/firelab/hear.py $F/FireSound.swift; note "sound told: $(grep -c "Yule log sound" $F/FireSound.swift)"
-cat >> project.yml <<'Y'
-  YuleTests:
-    type: bundle.ui-testing
-    platform: tvOS
-    sources:
-      - path: .github/firelab/ui
-    dependencies:
-      - target: ParkWait-tvOS
-    settings:
-      base:
-        GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: com.lightwave.wait.uitests
-        PRODUCT_NAME: YuleTests
-        TEST_TARGET_NAME: ParkWait-tvOS
-schemes:
-  YuleTests:
-    build:
-      targets:
-        YuleTests: [test]
-        ParkWait-tvOS: [test]
-    test:
-      config: Release
-      targets: [YuleTests]
-Y
 xcodegen generate > $out/gen.txt 2>&1; wait $boot; lim 900 xcodebuild build-for-testing -project ParkWait.xcodeproj -scheme YuleTests -configuration Release -destination "id=$udid" -derivedDataPath /tmp/dd ARCHS=arm64 CODE_SIGNING_ALLOWED=NO ENABLE_PREVIEWS=NO > /tmp/dd.log 2>&1; note "app and presses built $?"; grep -E 'error: ' /tmp/dd.log | sort -u | head -20 > $out/app-errors.txt; tail -5 /tmp/dd.log >> $out/app-errors.txt
 app=$(find /tmp/dd/Build/Products -maxdepth 2 -name "ParkWait.app" -path "*appletvsimulator*" | head -1); ls "$app" > $out/app.txt; save; wait $boot
 json='{"screens":["welcome","waits","hours"],"seenScreens":["welcome","waits","greetings","map","hours","countdown","photos"],"parkIds":["75ea578a-adc8-4116-a54d-dccb60765ef9"],"secondsPerScreen":6,"autoConnectTransmitter":false,"pin":"1234"}'; hex=$(printf '%s' "$json" | xxd -p | tr -d '\n')
@@ -74,3 +50,4 @@ cp /tmp/yule-sound.txt $out/sound.txt; ls ~/Library/Logs/DiagnosticReports/ | gr
 note done; save
 lib tv appletvos air64-apple-tvos17.0 ios-metal2.3; . .github/firelab/tt.sh
 note "all done"; save
+for i in $(seq 1 24); do sleep 15; git fetch -q --depth 1 origin claude/fire-check; [ "$(git rev-parse FETCH_HEAD)" = "$HEAD0" ] || { git reset -q --hard FETCH_HEAD; exec bash .github/firelab/run.sh; }; [ $SECONDS0 -lt $(($(date +%s) - 1500)) ] && break; done
