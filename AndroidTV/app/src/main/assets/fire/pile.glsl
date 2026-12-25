@@ -60,7 +60,10 @@ vec2 faceAt(Spot s) { return vec2((s.along < 0.0 ? s.across.x : -s.across.x) / C
 float logShape(vec3 p, int i) {
     float r0 = segB[i].w, left = segA[i].w;
     if (left <= 0.0) return 9.0;
-    vec3 mid = 0.5 * (segA[i].xyz + segB[i].xyz);
+    // Most points are nowhere near it, and that is quick to tell.
+    vec3 d_ = segB[i].xyz - segA[i].xyz; float len_ = max(length(d_), 1e-4); d_ /= len_;
+    float t_ = dot(p - segA[i].xyz, d_), far = max(length(p - segA[i].xyz - d_ * t_) - r0 * 1.15, abs(t_ - 0.5 * len_) - 0.5 * len_ - 0.05);
+    if (far > 0.05) return far;
     Spot s = spotOn(p, i);
     float rough = max(s.out_ - r0 * 1.15, abs(s.along) - s.half_ - 0.05);
     if (rough > 0.05) return rough;
@@ -149,5 +152,20 @@ float logsShape(vec3 p) {
 
 float shape(vec3 p) { return min(min(logsShape(p) * 0.72, grateShape(p)), min(bedShape(p), wallShape(p))); }
 
+// A log as a shadow sees it: its girth and length and how thin it has burnt, without its bark.
+float logPlain(vec3 p, int i) {
+    float left = segA[i].w;
+    if (left <= 0.0) return 9.0;
+    vec3 d = segB[i].xyz - segA[i].xyz; float len = max(length(d), 1e-4); d /= len;
+    float t = dot(p - segA[i].xyz, d), u = mix(segU[i].x, segU[i].y, clamp(t / len, 0.0, 1.0)), age = segU[i].z;
+    float b = clamp(age * 1.80 - 0.02 - 0.62 * abs(u - 0.05 * sin(segU[i].w * 40.0)) / 0.45 * (1.15 - age), 0.0, 1.0);
+    vec2 q = vec2(length(p - segA[i].xyz - d * t) - left * 0.955 * (1.0 - 0.34 * smoothstep(0.20, 1.0, b)), abs(t - 0.5 * len) - 0.5 * len + 0.004);
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0));
+}
+
 // What throws shadows and hides light: everything but the walls, which only catch it.
-float blocks(vec3 p) { return min(min(logsShape(p) * 0.80, grateShape(p)), bedShape(p)); }
+float blocks(vec3 p) {
+    float d = min(grateShape(p), bedShape(p));
+    for (int i = 0; i < 6; i++) d = min(d, logPlain(p, i));
+    return d;
+}

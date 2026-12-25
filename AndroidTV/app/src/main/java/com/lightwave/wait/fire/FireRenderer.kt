@@ -460,17 +460,18 @@ class FireRenderer(private val source: (String) -> String, private val picture: 
             sendPile(show, brand, detail.look, 1f)
             GL.glFinish()
             val strip = max(8, roomH / 24)
-            var worst = 0.0
+            val took = ArrayList<Double>()
             var y = 0
             while (y < roomH) {
                 val t = System.nanoTime()
                 roomPass(next, 0, 0, y, roomW, min(strip, roomH - y), roomW, roomH)
                 GL.glFinish()
                 // The first strip also pays for getting the shader ready.
-                if (y > 0) worst = max(worst, (System.nanoTime() - t) / 1e9 / strip)
+                if (y > 0) took += (System.nanoTime() - t) / 1e9 / strip
                 y += strip
             }
-            lineCost = worst
+            // One strip can have had to wait for something else, so the slowest but one stands for the slowest.
+            lineCost = took.sorted().dropLast(1).last()
             keep(1f, 0, 0, roomW, roomH, 1f)
             drawWood()
             drawnAt = show.time
@@ -481,6 +482,7 @@ class FireRenderer(private val source: (String) -> String, private val picture: 
         if (show.pile.moving > 0) {
             follow(show, brand, budget)
             wasMoving = true
+            rough = true
             return
         }
         if (wasMoving || brand != drawnBrand || (idle && kotlin.math.abs(show.time - drawnAt) > AGAIN)) {
@@ -495,19 +497,22 @@ class FireRenderer(private val source: (String) -> String, private val picture: 
         if (fade > 0) {
             keep(1f / fade, 0, 0, roomW, roomH, 1f)
             fade -= 1
-            if (fade == 0) idle = true
+            if (fade == 0) { if (rough) rough = false else idle = true }
             return
         }
-        val lines = min(roomH - row, max(4, (budget / max(lineCost, 1e-7)).toInt()))
+        val lines = min(roomH - row, max(2, (budget / max(lineCost, 1e-7)).toInt()))
         roomPass(next, round, 0, row, roomW, lines, roomW, roomH)
         row += lines
         if (row >= roomH) {
             row = 0
             round += 1
+            // What was drawn in a hurry while a log was moving gives way to the first whole look.
+            if (round == 1 && rough) fade = FADE / 2
             if (round == LOOKS) fade = FADE
         }
     }
 
+    private var rough = false
     private var lastBox = intArrayOf(0, 0, 0, 0)
     private val at = FloatArray(2)
 

@@ -20,12 +20,14 @@ float shade(vec3 p, vec3 l, float size) {
         float h = blocks(p + d * t);
         lit = min(lit, 0.5 + 0.5 * h * far / (size * t + 1e-4));
         if (lit < 0.02) return 0.0;
-        t += clamp(h, 0.006, 0.09);
+        t += clamp(h, 0.006, 0.22);
         if (t > far - 0.01) break;
     }
     lit = clamp(lit, 0.0, 1.0);
     return lit * lit * (3.0 - 2.0 * lit);
 }
+
+float only(vec3 p, int kind) { return kind == 0 ? logsShape(p) : (kind == 1 ? grateShape(p) : (kind == 2 ? bedShape(p) : wallShape(p))); }
 
 float lampOn(vec3 p, vec3 n, vec3 l, float size, float power) {
     vec3 d = l - p; float r2 = dot(d, d), c = dot(n, d) / sqrt(r2);
@@ -52,7 +54,8 @@ void main() {
     float dl = logsShape(p) * 0.72, dg = grateShape(p), db = bedShape(p), dw = wallShape(p);
     float near = min(min(dl, dg), min(db, dw));
     vec2 e = vec2(1, -1) * 0.00045 * t;
-    vec3 n = normalize(e.xyy * shape(p + e.xyy) + e.yyx * shape(p + e.yyx) + e.yxy * shape(p + e.yxy) + e.xxx * shape(p + e.xxx));
+    int kind = near == dl ? 0 : (near == dg ? 1 : (near == db ? 2 : 3));
+    vec3 n = normalize(e.xyy * only(p + e.xyy, kind) + e.yyx * only(p + e.yyx, kind) + e.yxy * only(p + e.yxy, kind) + e.xxx * only(p + e.xxx, kind));
 
     vec3 c = vec3(0.1); float glow = 0.0, open = 1.0;
     if (near == dl) {
@@ -138,7 +141,7 @@ void main() {
 
     // How open to the room it is: crevices stay dark.
     float ao = 0.0, q = 1.0;
-    for (int i = 1; i <= 4; i++) { float h = 0.012 * float(i * i); ao += q * max(h - shape(p + n * h) * 1.15, 0.0); q *= 0.45; }
+    for (int i = 1; i <= 4; i++) { float h = 0.012 * float(i * i); ao += q * max(h - min(blocks(p + n * h), wallShape(p + n * h)) * 1.15, 0.0); q *= 0.45; }
     open *= clamp(1.0 - 9.0 * ao, 0.05, 1.0);
 
     vec4 a; vec3 g = vec3(0.0);
