@@ -340,9 +340,9 @@ final class FireRenderer {
     private(set) var isWell = true
 
     /// Draws the first `frames` frames of `show` out of sight, so that the flames have caught by the time it is seen.
-    func kindle(_ show: FireShow, frames: Int) throws {
+    func kindle(_ show: FireShow, frames: Int, hurry: () -> Bool = { false }) throws {
         let to = try unseen()
-        for _ in 0..<frames { _ = frame(show, 1.0 / 30, to) }
+        for i in 0..<frames where i < 2 || !hurry() { _ = frame(show, 1.0 / 30, to) }
         guard isWell else { throw Unfit.graphics("kindle") }
     }
 
@@ -361,6 +361,27 @@ final class FireRenderer {
         d.storageMode = .private
         guard let t = device.makeTexture(descriptor: d) else { throw Unfit.graphics("memory") }
         return t
+    }
+
+    /// How the fire looks at this moment, half the size; nothing if it can't be drawn now.
+    func picture(_ show: FireShow) -> CGImage? {
+        let w = 960, h = 540
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+        d.usage = .renderTarget
+        d.storageMode = .private
+        guard isWell, let t = device.makeTexture(descriptor: d), let out = device.makeBuffer(length: w * h * 4, options: .storageModeShared),
+              let cmd = queue.makeCommandBuffer() else { return nil }
+        draw(show, dt: 1.0 / 60, wall: 0, to: t, cmd)
+        guard let blit = cmd.makeBlitCommandEncoder() else { return nil }
+        blit.copy(from: t, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0), sourceSize: MTLSize(width: w, height: h, depth: 1),
+                  to: out, destinationOffset: 0, destinationBytesPerRow: w * 4, destinationBytesPerImage: w * h * 4)
+        blit.endEncoding()
+        cmd.commit()
+        cmd.waitUntilCompleted()
+        guard cmd.status == .completed, let data = CGDataProvider(data: Data(bytes: out.contents(), count: w * h * 4) as CFData), let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: space,
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+                       provider: data, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
     /// One frame drawn out of sight, and how long it took the graphics chip.

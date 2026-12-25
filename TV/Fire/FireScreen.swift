@@ -1,3 +1,4 @@
+import AVFoundation
 import ImageIO
 import Metal
 import QuartzCore
@@ -9,6 +10,8 @@ final class Hearth: @unchecked Sendable {
     static let shared = Hearth()
     private let lock = NSLock()
     private var kept: FireShow?
+    /// How a fire looked when it was left.
+    private var last: (of: UInt64, picture: CGImage)?
 
     /// The fire as it was left; `fresh` asks for a lit log if that one has burnt out.
     func take(fresh: Bool) -> FireShow {
@@ -18,6 +21,8 @@ final class Hearth: @unchecked Sendable {
         }
     }
     func keep(_ show: FireShow) { lock.withLock { kept = show } }
+    func leave(_ show: FireShow, _ picture: CGImage?) { lock.withLock { last = picture.map { (show.born, $0) } } }
+    func picture(of show: FireShow) -> CGImage? { lock.withLock { last?.of == show.born ? last?.picture : nil } }
 }
 
 /// All that it takes to draw the fire, got ready before the yule log is asked for and kept while the app is up, so that it
@@ -101,8 +106,9 @@ final class FireStove: @unchecked Sendable {
         // Lets it catch before it is first seen.
         let show = Hearth.shared.take(fresh: false)
         Hearth.shared.keep(show)
-        try fire.kindle(show, frames: 24)
-        fire.ready(show) { [self] in turn.withLock { wanted > 0 } }
+        let hurry = { [self] in turn.withLock { wanted > 0 } }
+        try fire.kindle(show, frames: 24, hurry: hurry)
+        fire.ready(show, hurry: hurry)
         UserDefaults.standard.removeObject(forKey: Self.trying)
         return Ready(fire: fire, level: level)
     }
@@ -139,7 +145,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
     private var link: CADisplayLink?
     private var pace = Pace()
     private var level = 0
-    private var before = 0.0
+    private var before = 0.0, since = 0.0
     private var lit = false, sounding = false, broken = false, drawn = 0
     private let room = DispatchSemaphore(value: 2)
     private let cost = Shared()
@@ -170,6 +176,8 @@ private final class FireWorker: NSObject, @unchecked Sendable {
 
     func set(watched: Bool, half: Bool, brand: Bool) {
         lock.withLock { self.watched = watched; self.half = half; self.brand = brand }
+        // Heard from the first moment, also while the flames are only a film of themselves.
+        watched ? sound.start() : sound.stop()
         wake()
     }
 
@@ -234,6 +242,8 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         while isGoing { RunLoop.current.run(mode: .default, before: .distantFuture) }
         link?.invalidate()
         Hearth.shared.keep(show)
+        // Shown the next time, should the fire have to be made ready again. One just lit has its film.
+        if !broken, lit, !show.pile.isNew { Hearth.shared.leave(show, fire.picture(show)) }
         FireStove.shared.give(broken ? nil : FireStove.Ready(fire: fire, level: level))
     }
 
@@ -288,6 +298,8 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         }
         guard let drawable = layer.nextDrawable(), let cmd = fire.queue.makeCommandBuffer() else { return }
         before = at
+        // The slow drift sets out from where the film and the picture of the fire stand.
+        if since == 0 { since = at }
         if !sounding { sounding = true; sound.start() }
 
         let speed = slow ? 0.5 : 1.0
@@ -307,7 +319,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         sound.roar(fire.strength)
 
         fire.tend(show, brand: marked, budget: want > 0.02 ? 0.007 : 0.0035, cmd)
-        fire.draw(show, dt: dt * speed, wall: at, to: drawable.texture, cmd)
+        fire.draw(show, dt: dt * speed, wall: at - since, to: drawable.texture, cmd)
         cmd.present(drawable)
         let done = room, clock = cost
         cmd.addCompletedHandler { c in
@@ -326,6 +338,63 @@ private extension Array {
     subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }
 
+/// What is on the screen until the fire itself can be drawn: a fire just lit is a film of that very fire, over and over;
+/// one that had burnt for a while is the picture of how it was left. An Apple TV plays a film at once, however long it takes
+/// over the rest.
+@MainActor
+private final class FireCover {
+    let layer = CALayer()
+    private var player: AVQueuePlayer?
+    private var looper: AVPlayerLooper?
+
+    init?(_ show: FireShow, half: Bool, frame: CGRect) {
+        layer.frame = frame
+        layer.contentsGravity = .resizeAspectFill
+        if show.pile.isNew, let n = Pile.openings.firstIndex(of: show.pile.first),
+           let still = Bundle.main.url(forResource: "film-\(n)", withExtension: "jpg"), let image = UIImage(contentsOfFile: still.path)?.cgImage {
+            layer.contents = image
+            guard let film = Bundle.main.url(forResource: "film-\(n)", withExtension: "mp4") else { return }
+            let p = AVQueuePlayer(), l = AVPlayerLayer(player: p)
+            looper = AVPlayerLooper(player: p, templateItem: AVPlayerItem(url: film))
+            l.frame = layer.bounds
+            l.videoGravity = .resizeAspectFill
+            layer.addSublayer(l)
+            p.isMuted = true
+            p.rate = half ? 0.5 : 1
+            player = p
+        } else if let picture = Hearth.shared.picture(of: show) { layer.contents = picture } else { return nil }
+    }
+
+    func fit(_ to: CGRect) {
+        guard layer.frame != to else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.frame = to
+        layer.sublayers?.forEach { $0.frame = layer.bounds }
+        CATransaction.commit()
+    }
+
+    /// Gives way to the fire itself.
+    func fade() {
+        let a = CABasicAnimation(keyPath: "opacity")
+        a.fromValue = 1
+        a.toValue = 0
+        a.duration = 1.2
+        layer.opacity = 0
+        layer.add(a, forKey: "fade")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) { [self] in close() }
+    }
+
+    func close() {
+        looper?.disableLooping()
+        player?.pause()
+        player?.removeAllItems()
+        looper = nil
+        player = nil
+        layer.removeFromSuperlayer()
+    }
+}
+
 /// The layer the fire is drawn on.
 final class FireUIView: UIView {
     override class var layerClass: AnyClass { CAMetalLayer.self }
@@ -338,6 +407,7 @@ final class FireUIView: UIView {
     var pokes = false
     var onUnfit: (() -> Void)?
     private var worker: FireWorker?
+    private var cover: FireCover?
     private let reader = TossReader()
     private var watchers: [NSObjectProtocol] = []
     private var awake: Timer?
@@ -361,6 +431,11 @@ final class FireUIView: UIView {
         window == nil ? close() : open()
     }
 
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        cover?.fit(bounds)
+    }
+
     private func open() {
         guard worker == nil, let window else { return }
         let native = window.screen.nativeBounds
@@ -378,9 +453,18 @@ final class FireUIView: UIView {
 
     private func begin(_ native: Int) {
         guard worker == nil else { return }
-        layer.opacity = 0
+        let show = Hearth.shared.take(fresh: fresh), began = CACurrentMediaTime()
+        Hearth.shared.keep(show)
+        cover = FireCover(show, half: half, frame: bounds.isEmpty ? window?.bounds ?? .zero : bounds)
+        if let cover { layer.addSublayer(cover.layer) }
+        layer.opacity = cover == nil ? 0 : 1
+        let covered = cover
         worker = FireWorker(layer: layer as! CAMetalLayer, fresh: fresh, native: native, onLit: { [weak self] in
-            DispatchQueue.main.async { self?.layer.opacity = 1 }
+            // Under its cover a fire that has only now been made ready first burns up to its full size.
+            DispatchQueue.main.asyncAfter(deadline: .now() + (covered == nil || CACurrentMediaTime() - began < 0.4 ? 0 : 1.5)) {
+                guard let self else { return }
+                if let covered { if self.cover === covered { self.cover = nil; covered.fade() } } else { self.layer.opacity = 1 }
+            }
         }, onUnfit: { [weak self] in
             DispatchQueue.main.async { self?.onUnfit?() }
         })
@@ -390,6 +474,8 @@ final class FireUIView: UIView {
     private func end() {
         worker?.finish()
         worker = nil
+        cover?.close()
+        cover = nil
         tell()
     }
 
