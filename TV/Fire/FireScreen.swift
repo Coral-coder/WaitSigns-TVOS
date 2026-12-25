@@ -215,7 +215,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         let at = link.targetTimestamp
         if before != 0, at - before < want * 0.75 { return }
         let dt = before == 0 ? want : min(0.10, at - before)
-        if pace.isBehind(gpu: cost.gpu, gap: dt, want: want), level < FireDetail.all.count - 1 {
+        if !fire.isBusy, pace.isBehind(gpu: cost.gpu, gap: dt, want: want), level < FireDetail.all.count - 1 {
             level += 1
             try? fire.use(FireDetail.all[level])
             let s = fire.size(of: fire.detail)

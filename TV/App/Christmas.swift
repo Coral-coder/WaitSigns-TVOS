@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Christmas on the sign: the look all December, the yule log from December 18 through December 28,
+/// Christmas on the sign: the look all December, the yule log from Thanksgiving Day through December 31,
 /// every year. Nothing is saved and no setting is touched: the app keeps asking what day it is on this
 /// Apple TV, so each comes on at its first midnight and is gone after its last.
 enum Christmas {
@@ -20,8 +20,15 @@ enum Christmas {
     /// The Christmas look: all of December.
     static func lookIsOn(_ date: Date) -> Bool { decemberDay(date) > 0 }
 
-    /// The yule log: the week before Christmas through three days after.
-    static func logIsOn(_ date: Date) -> Bool { (18...28).contains(decemberDay(date)) }
+    /// The yule log: from Thanksgiving Day, the fourth Thursday of November, through December 31.
+    static func logIsOn(_ date: Date) -> Bool {
+        let c = calendar, day = c.dateComponents([.year, .month, .day], from: date)
+        guard day.month == 11 else { return day.month == 12 }
+        guard let first = c.date(from: DateComponents(year: day.year, month: 11, day: 1)) else { return false }
+        // Thursday is the fifth day of the week.
+        let thanksgiving = 22 + (5 - c.component(.weekday, from: first) + 7) % 7
+        return (day.day ?? 0) >= thanksgiving
+    }
 
     static func secondsToMidnight(from date: Date) -> Double {
         let c = calendar

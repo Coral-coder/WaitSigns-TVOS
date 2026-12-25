@@ -98,8 +98,11 @@ void main() {
             c = textureLod(endTex, vec2(f.x * 0.5, f.y), view_.y).rgb; c *= c;
             c *= mix(0.55, 1.0, smoothstep(0.30, 0.62, fbm(f * 9.0 + num * 40.0)));
             // The brand: pressed in, burnt black, the wood browned close around it.
-            float press = textureLod(endTex, vec2(0.5 + f.x * 0.5, f.y), view_.y).b, near_ = 0.0;
-            for (int i = 0; i < 6; i++) near_ += textureLod(endTex, vec2(0.5 + (f.x + 0.011 * cos(float(i) * 1.047)) * 0.5, f.y + 0.011 * sin(float(i) * 1.047)), view_.y).b / 6.0;
+            float press = 0.0, near_ = 0.0;
+            if (extra.x > 0.5) {
+                press = stampAt(f, num);
+                for (int i = 0; i < 6; i++) near_ += stampAt(f + 0.013 * vec2(cos(float(i) * 1.047), sin(float(i) * 1.047)), num) / 6.0;
+            }
             c = mix(c, c * vec3(0.42, 0.30, 0.22), extra.x * clamp(near_ * 1.2, 0.0, 1.0));
             c = mix(c, vec3(0.009, 0.007, 0.006), extra.x * smoothstep(0.18, 0.55, press));
             // Smoke and heat darken the cut before it burns.
@@ -129,6 +132,12 @@ void main() {
         float flake = fbm(vec2(sp.u * 62.0, sp.v * 27.0) + num * 31.0) * 0.6 + vnoise(vec2(sp.u * 210.0, sp.v * 95.0)) * 0.4;
         glow *= mix(1.0, 0.10 + 1.25 * smoothstep(0.34, 0.66, flake), 0.85 * smoothstep(0.10, 0.35, b));
         open = mix(0.45, 1.0, smoothstep(0.25, 0.75, mix(rel.r, rel.g, ch)));
+        // A ridge in the bark can turn towards a flame the log itself stands in front of. It leans back to the way the log
+        // faces there, so that flames behind it light its edge and not its front.
+        if (!capped) {
+            vec3 d = normalize(segB[at].xyz - segA[at].xyz), o = p - segA[at].xyz;
+            n = normalize(mix(normalize(o - d * dot(o, d)), n, 0.50));
+        }
     } else if (near == dg) {
         float rust = fbm(p.xy * 26.0 + p.z * 31.0);
         c = mix(vec3(0.020, 0.019, 0.019), vec3(0.075, 0.038, 0.022), smoothstep(0.5, 0.75, rust));
@@ -149,7 +158,7 @@ void main() {
         // With no log on, ash settles over the embers until the poker sweeps it off.
         float over = extra.y * smoothstep(-0.03, 0.03, extra.w + 0.05 * (mott - 0.5) - p.x);
         c = mix(c, ash * (0.75 + 0.5 * mott), over * smoothstep(0.02, 0.25, h) * 0.96);
-        warm *= 1.0 - over * (0.80 + 0.20 * smoothstep(0.62, 0.40, mott));
+        warm *= 1.0 - over * (0.35 + 0.60 * smoothstep(0.66, 0.40, mott));
         glow = warm * (smoothstep(0.30, 0.85, k.g) * (0.55 + 0.45 * k.r) * (1.0 - 0.8 * grey) + 0.85 * smoothstep(0.24, 0.04, k.r) * smoothstep(0.25, 0.7, h) + 0.20 * smoothstep(0.5, -0.2, n.z));
         open = mix(0.35, 1.0, smoothstep(0.0, 0.5, k.r + 1.0 - smoothstep(0.05, 0.3, h)));
     } else {
