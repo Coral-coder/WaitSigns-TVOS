@@ -9,6 +9,10 @@ enum SignSlide: Identifiable, Equatable {
     case hours
     case countdown
     case photo(String)
+    #if os(tvOS)
+    /// Christmas Day on Apple TV only.
+    case yuleLog
+    #endif
 
     var id: String {
         switch self {
@@ -19,10 +23,14 @@ enum SignSlide: Identifiable, Equatable {
         case .hours: return "hours"
         case .countdown: return "countdown"
         case .photo(let n): return "photo-\(n)"
+        #if os(tvOS)
+        case .yuleLog: return "yule-log"
+        #endif
         }
     }
 
-    var screen: SignScreen {
+    /// The kind of screen in the settings; nil for the yule log, which no setting names.
+    var screen: SignScreen? {
         switch self {
         case .welcome: return .welcome
         case .waits: return .waits
@@ -31,6 +39,9 @@ enum SignSlide: Identifiable, Equatable {
         case .hours: return .hours
         case .countdown: return .countdown
         case .photo: return .photos
+        #if os(tvOS)
+        case .yuleLog: return nil
+        #endif
         }
     }
 }
@@ -44,6 +55,10 @@ protocol SignHost: AnyObject {
     func signPhotoURL(_ name: String) -> URL
     var jumpRequest: (screen: SignScreen, stamp: Int)? { get }
     func signExit()
+    #if os(tvOS)
+    /// True while it is December 25 on this Apple TV.
+    var christmas: Bool { get }
+    #endif
 }
 
 /// The sign at its designed size (1920 x 1080), scaled to fit any screen or window.
@@ -78,6 +93,7 @@ struct SignView: View {
         let slides = buildSlides()
         ZStack {
             Theme.background
+                .id(look)
             if slides.isEmpty {
                 EmptyNote(text: "Pick some screens from your phone")
             } else {
@@ -85,17 +101,38 @@ struct SignView: View {
                 content(for: slide)
                     .padding(.top, host.signSettings.streamers ? 56 : 0)
                     .padding(.bottom, host.signSettings.ticker ? 48 : 0)
-                    .id(slide.id)
+                    .id(look + slide.id)
                     .transition(.opacity)
             }
             if host.signSettings.streamers {
+                #if os(tvOS)
+                if host.christmas {
+                    VStack { Garland().frame(height: 150); Spacer() }
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                } else {
+                    VStack { Streamers().frame(height: 150); Spacer() }
+                        .allowsHitTesting(false)
+                }
+                #else
                 VStack { Streamers().frame(height: 150); Spacer() }
                     .allowsHitTesting(false)
+                #endif
             }
             if host.signSettings.ticker {
                 VStack { Spacer(); TickerBar(boards: host.parks.boards, use24: host.signSettings.use24Hour) }
+                    .id(look)
                     .allowsHitTesting(false)
             }
+            #if os(tvOS)
+            // Over everything, edge to edge.
+            if !slides.isEmpty, slides[min(index, slides.count - 1)] == .yuleLog {
+                YuleLogView()
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+            #endif
             if paused {
                 VStack {
                     HStack {
@@ -127,7 +164,7 @@ struct SignView: View {
         .onTapGesture { step(1, count: slides.count) }
         .onLongPressGesture { paused.toggle() }
         #endif
-        .task(id: TimerKey(paused: paused, seconds: host.signSettings.secondsPerScreen, index: index)) {
+        .task(id: TimerKey(paused: paused, seconds: host.signSettings.secondsPerScreen, index: index, logAlone: logAlone(slides))) {
             guard !paused else { return }
             try? await Task.sleep(nanoseconds: UInt64(host.signSettings.secondsPerScreen * 1_000_000_000))
             guard !Task.isCancelled else { return }
@@ -145,6 +182,25 @@ struct SignView: View {
         var paused: Bool
         var seconds: Double
         var index: Int
+        /// The timer stops with one screen; this starts it again when the yule log has company once more.
+        var logAlone: Bool
+    }
+
+    /// Changes when the Christmas look goes on or off, so everything on the sign is drawn again.
+    private var look: String {
+        #if os(tvOS)
+        return host.christmas ? "christmas-" : ""
+        #else
+        return ""
+        #endif
+    }
+
+    private func logAlone(_ slides: [SignSlide]) -> Bool {
+        #if os(tvOS)
+        return slides == [.yuleLog]
+        #else
+        return false
+        #endif
     }
 
     private func step(_ by: Int, count: Int) {
@@ -180,6 +236,10 @@ struct SignView: View {
             }
         case .photo(let name):
             PhotoSlide(url: host.signPhotoURL(name))
+        #if os(tvOS)
+        case .yuleLog:
+            Color.clear  // Drawn over the whole sign instead; see body.
+        #endif
         }
     }
 
@@ -218,6 +278,11 @@ struct SignView: View {
 
     private func buildSlides() -> [SignSlide] {
         let s = host.signSettings
+        #if os(tvOS)
+        if host.christmas, Christmas.logTurn == .parksClosed, Christmas.allParksClosed(host.parks.boards) {
+            return [.yuleLog]
+        }
+        #endif
         var out: [SignSlide] = []
         for screen in s.screens {
             switch screen {
@@ -248,6 +313,9 @@ struct SignView: View {
                 if !photos.isEmpty { out.append(.photo(photos[photoCursor % photos.count])) }
             }
         }
+        #if os(tvOS)
+        if host.christmas, Christmas.logTurn == .rotation { out.append(.yuleLog) }
+        #endif
         return out
     }
 }

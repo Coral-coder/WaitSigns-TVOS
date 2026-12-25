@@ -49,6 +49,12 @@ struct Palette: Identifiable, Equatable {
     static let key = "appearance.theme"
     static private(set) var current: Palette = all.first { $0.id == UserDefaults.standard.string(forKey: key) } ?? all[0]
 
+    #if os(tvOS)
+    /// Christmas Day's colours while it is December 25 on this Apple TV; nil every other day. The TV
+    /// app sets it from the date and nothing about it is saved.
+    static var holiday: Palette?
+    #endif
+
     static func select(_ id: String) {
         current = all.first { $0.id == id } ?? all[0]
         UserDefaults.standard.set(current.id, forKey: key)
@@ -63,20 +69,32 @@ struct Palette: Identifiable, Equatable {
 }
 
 enum Theme {
-    static var night: Color { Palette.current.night }
-    static var deep: Color { Palette.current.deep }
-    static var card: Color { Palette.current.card }
-    static var line: Color { Palette.current.line }
-    static var gold: Color { Palette.current.gold }
-    static var teal: Color { Palette.current.teal }
-    static var rose: Color { Palette.current.rose }
-    static var dim: Color { Palette.current.dim }
+    private static var palette: Palette {
+        #if os(tvOS)
+        return Palette.holiday ?? Palette.current
+        #else
+        return Palette.current
+        #endif
+    }
+
+    static var night: Color { palette.night }
+    static var deep: Color { palette.deep }
+    static var card: Color { palette.card }
+    static var line: Color { palette.line }
+    static var gold: Color { palette.gold }
+    static var teal: Color { palette.teal }
+    static var rose: Color { palette.rose }
+    static var dim: Color { palette.dim }
 
     static var background: some View {
         ZStack {
-            LinearGradient(colors: [deep, night, Palette.current.glow],
+            LinearGradient(colors: [deep, night, palette.glow],
                            startPoint: .top, endPoint: .bottom)
+            #if os(tvOS)
+            if Palette.holiday != nil { ChristmasNight() } else { StarField() }
+            #else
             StarField()
+            #endif
         }
         .ignoresSafeArea()
     }

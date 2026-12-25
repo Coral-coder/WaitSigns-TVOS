@@ -29,6 +29,29 @@ final class AppModel {
     var jumpRequest: (screen: SignScreen, stamp: Int)?
     private var jumpCounter = 0
     private var started = false
+    /// True while it is December 25 on this Apple TV: the sign wears its Christmas look.
+    private(set) var christmas = false
+
+    init() { checkDate() }
+
+    /// Puts the Christmas look on or takes it off by the TV's own date. No setting is touched.
+    func checkDate() {
+        let on = Christmas.isOn(Date())
+        Palette.holiday = on ? Christmas.palette : nil
+        if on != christmas { christmas = on }
+    }
+
+    private func watchDate() {
+        Task { [weak self] in
+            while !Task.isCancelled {
+                // Checked right at midnight, and every few seconds for a clock or time zone that is changed.
+                let wait = min(10, max(0.2, Christmas.secondsToMidnight(from: Date()) + 0.05))
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                guard let self else { return }
+                self.checkDate()
+            }
+        }
+    }
 
     var settings: AppSettings {
         get { store.settings }
@@ -42,6 +65,7 @@ final class AppModel {
     func start() {
         guard !started else { return }
         started = true
+        watchDate()
         parks.onRefreshed = { [weak self] boards in self?.history.record(boards) }
         parks.start(chosen: settings.parkIds)
         if settings.autoConnectTransmitter { transmitter.connect() }
