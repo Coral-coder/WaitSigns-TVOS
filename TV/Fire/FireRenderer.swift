@@ -413,6 +413,8 @@ final class FireRenderer {
     /// Everywhere something has moved since it all began to (left, bottom, right, top); and the part being drawn again.
     private var dirty: SIMD4<Int>?
     private var area = SIMD4<Int>.zero
+    /// What is to be drawn again after that.
+    private var after: SIMD4<Int>?
     private var beat = 0
     /// The whole room is still as coarse as it was first drawn.
     private var coarse = true
@@ -515,7 +517,13 @@ final class FireRenderer {
         }
         if wasMoving || brand != drawnBrand || (idle && abs(show.time - drawnAt) > Self.again) {
             // After a throw or a poke only the part that moved is drawn, so it is sharp again at once; the rest follows in its turn.
-            if wasMoving, !coarse, brand == drawnBrand, let d = dirty { area = SIMD4(d.x, d.y, d.z - d.x, d.w - d.y) } else { area = whole }
+            // The logs come first, then what they went past.
+            after = nil
+            if wasMoving, !coarse, brand == drawnBrand, let d = dirty {
+                let b = lastBox ?? d
+                area = SIMD4(b.x, b.y, b.z - b.x, b.w - b.y)
+                after = SIMD4(d.x, d.y, d.z - d.x, d.w - d.y)
+            } else { area = whole }
             wasMoving = false
             dirty = nil
             lastBox = nil
@@ -529,10 +537,12 @@ final class FireRenderer {
         if fade > 0 {
             keep(1 / Float(fade), area, .one, cmd)
             fade -= 1
-            if fade == 0 { if rough { rough = false } else { idle = true } }
+            if fade == 0 {
+                if !rough { idle = true } else if let a = after { after = nil; area = a; round = 0; row = 0 } else { rough = false }
+            }
             return
         }
-        let spend = budget * (rough && area.z < roomW ? 2.5 : 1), line = lineCost * Double(area.z) / Double(roomW)
+        let spend = budget * (rough && !coarse ? 3 : 1), line = lineCost * Double(area.z) / Double(roomW)
         let lines = min(area.w - row, max(2, Int(spend / max(line, 1e-7))))
         roomPass(round, SIMD4(area.x, area.y + row, area.z, lines), roomW, roomH, cmd)
         row += lines
@@ -541,7 +551,7 @@ final class FireRenderer {
             round += 1
             // What was drawn in a hurry while a log was moving gives way to the first whole look.
             if area.z == roomW { coarse = false }
-            if round == 1, rough { fade = area.z < roomW ? 3 : Self.fadeFrames / 2 }
+            if round == 1, rough { fade = after != nil || area.z < roomW ? 3 : Self.fadeFrames / 2 }
             if round == Self.looks { fade = Self.fadeFrames }
         }
     }

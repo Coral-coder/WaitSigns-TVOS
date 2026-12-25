@@ -152,7 +152,7 @@ void main() {
         // With no log on, ash settles over the embers until the poker sweeps it off.
         float over = extra.y * smoothstep(-0.03, 0.03, extra.w + 0.05 * (mott - 0.5) - p.x);
         c = mix(c, ash * (0.75 + 0.5 * mott), over * smoothstep(0.02, 0.25, h) * 0.96);
-        warm *= 1.0 - over * (0.80 + 0.20 * smoothstep(0.62, 0.40, mott));
+        warm *= 1.0 - over * (0.35 + 0.60 * smoothstep(0.66, 0.40, mott));
         glow = warm * (smoothstep(0.30, 0.85, k.g) * (0.55 + 0.45 * k.r) * (1.0 - 0.8 * grey) + 0.85 * smoothstep(0.24, 0.04, k.r) * smoothstep(0.25, 0.7, h) + 0.20 * smoothstep(0.5, -0.2, n.z));
         open = mix(0.35, 1.0, smoothstep(0.0, 0.5, k.r + 1.0 - smoothstep(0.05, 0.3, h)));
     } else {
