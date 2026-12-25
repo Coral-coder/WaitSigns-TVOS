@@ -98,8 +98,11 @@ void main() {
             c = textureLod(endTex, vec2(f.x * 0.5, f.y), view_.y).rgb; c *= c;
             c *= mix(0.55, 1.0, smoothstep(0.30, 0.62, fbm(f * 9.0 + num * 40.0)));
             // The brand: pressed in, burnt black, the wood browned close around it.
-            float press = textureLod(endTex, vec2(0.5 + f.x * 0.5, f.y), view_.y).b, near_ = 0.0;
-            for (int i = 0; i < 6; i++) near_ += textureLod(endTex, vec2(0.5 + (f.x + 0.011 * cos(float(i) * 1.047)) * 0.5, f.y + 0.011 * sin(float(i) * 1.047)), view_.y).b / 6.0;
+            float press = 0.0, near_ = 0.0;
+            if (extra.x > 0.5) {
+                press = stampAt(f, num);
+                for (int i = 0; i < 6; i++) near_ += stampAt(f + 0.013 * vec2(cos(float(i) * 1.047), sin(float(i) * 1.047)), num) / 6.0;
+            }
             c = mix(c, c * vec3(0.42, 0.30, 0.22), extra.x * clamp(near_ * 1.2, 0.0, 1.0));
             c = mix(c, vec3(0.009, 0.007, 0.006), extra.x * smoothstep(0.18, 0.55, press));
             // Smoke and heat darken the cut before it burns.

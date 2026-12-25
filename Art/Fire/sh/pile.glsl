@@ -64,6 +64,23 @@ const vec2 CUT = vec2(0.8988, 0.4384);
 float cutAt(Spot s) { return (abs(s.along) - s.half_) * CUT.x + s.across.x * CUT.y; }
 vec2 faceAt(Spot s) { return vec2((s.along < 0.0 ? s.across.x : -s.across.x) / CUT.x, -s.across.y) / 0.24 + 0.5; }
 
+// The mark a hot iron leaves on the end of a log, 0...1, where the end is seen at `f`. Logs take turns: three triangles, one
+// over two, that touch at their corners round an empty one; or three equal circles, two over one, that touch.
+float stampAt(vec2 f, float num) {
+    vec2 q = vec2(f.x - 0.5, 0.5 - f.y);
+    // An iron never presses quite evenly, and the edges char a little ragged.
+    q += 0.010 * (vec2(vnoise(f * 38.0 + num * 90.0), vnoise(f * 38.0 + num * 90.0 + 31.0)) - 0.5);
+    float d;
+    if (num < 0.5) {
+        q.y += 0.018;
+        float side = abs(q.x) * 0.8660;
+        d = max(max(-q.y, q.y * 0.5 + side) - 0.0925, 0.04625 - max(q.y, side - q.y * 0.5));
+    } else {
+        d = min(length(vec2(abs(q.x) - 0.092, q.y - 0.0531)), length(vec2(q.x, q.y + 0.1062))) - 0.092;
+    }
+    return (1.0 - smoothstep(-0.011, 0.009, d)) * clamp(0.60 + 0.65 * vnoise(f * 7.0 + num * 50.0), 0.0, 1.0);
+}
+
 float logShape(vec3 p, int i) {
     float r0 = segB[i].w, left = segA[i].w;
     if (left <= 0.0) return 9.0;
@@ -92,7 +109,7 @@ float logShape(vec3 p, int i) {
     } else {
         vec2 f = faceAt(s);
         vec3 e = textureLod(endTex, vec2(0.5 + clamp(f.x, 0.002, 0.998) * 0.5, clamp(f.y, 0.002, 0.998)), view_.y).rgb;
-        cap = cutAt(s) + 0.0016 * (1.0 - e.g) + 0.0032 * extra.x * smoothstep(0.15, 0.7, e.b) * (1.0 - burntAt(s, i, 0.5)) + 0.02 * smoothstep(0.3, 1.0, burntAt(s, i, 0.5)) + 0.010 * burntAt(s, i, 0.5) * (fbm(f * 7.0 + k * 40.0) - 0.45);
+        cap = cutAt(s) + 0.0016 * (1.0 - e.g) + 0.0032 * (extra.x > 0.5 ? smoothstep(0.15, 0.7, stampAt(f, k)) : 0.0) * (1.0 - burntAt(s, i, 0.5)) + 0.02 * smoothstep(0.3, 1.0, burntAt(s, i, 0.5)) + 0.010 * burntAt(s, i, 0.5) * (fbm(f * 7.0 + k * 40.0) - 0.45);
     }
     // Edges worn round, more so once burnt.
     float w = 0.006 + 0.016 * b;

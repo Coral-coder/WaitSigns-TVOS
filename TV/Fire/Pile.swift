@@ -93,11 +93,18 @@ struct Pile {
     /// Seconds since anything last landed or broke.
     private var rest = 9.0
     private var rng: Chance
+    private var made = 0
+
+    /// Each log's own number. The half it falls in says which brand it would carry, turn and turn about.
+    private mutating func number() -> Double {
+        made += 1
+        return (rng.next() + Double(1 - made % 2)) / 2
+    }
 
     init(seed: UInt64) {
         rng = Chance(seed)
         // It begins with one log that has already caught.
-        logs.append(Log(seed: rng.next(), yaw: 0.24, at: SIMD3(0, 0.02, Self.grate + 0.088), age: 0.12))
+        logs.append(Log(seed: number(), yaw: 0.24, at: SIMD3(0, 0.02, Self.grate + 0.088), age: 0.12))
     }
 
     /// How many logs are still burning, or on their way in.
@@ -121,7 +128,7 @@ struct Pile {
         var top = Self.grate + 0.09
         for l in on where on.count > 1 || abs(l.p[1].y - ty) < 0.12 { top = max(top, max(l.p[1].z, l.p[2].z) + l.left + 0.09) }
         let from = SIMD3(0.10 * sg, -1.55, 0.02)
-        var l = Log(seed: rng.next(), yaw: yaw + 0.5 * sg, at: from)
+        var l = Log(seed: number(), yaw: yaw + 0.5 * sg, at: from)
         let time = 0.62 - 0.20 * pw
         let v = SIMD3((tx - from.x) / time, (ty - from.y) / time, (top + 0.05 - from.z + 0.5 * Self.g * time * time) / time)
         let turn = -0.5 * sg / time
@@ -160,6 +167,11 @@ struct Pile {
         }
         moving = max(moving, 1.2)
         rest = 0
+    }
+
+    /// Whether `l` is on the move just now, however little.
+    static func stirs(_ l: Log) -> Bool {
+        !l.down || abs(l.spin) > 0.05 || zip(l.p, l.o).contains { length_squared($0 - $1) > 4e-7 }
     }
 
     /// How long ago a spot of a log caught, as a share of the log's life; below zero, it has yet to. The same as sinceAt in

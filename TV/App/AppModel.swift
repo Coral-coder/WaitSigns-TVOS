@@ -33,7 +33,7 @@ final class AppModel {
     private var started = false
     /// True all December on this Apple TV: the sign wears its Christmas look.
     private(set) var christmas = false
-    /// True from December 18 through December 28: the yule log is one of the sign's screens.
+    /// True from Thanksgiving Day through December 31: the yule log is one of the sign's screens.
     private(set) var yuleLog = false
 
     init() { checkDate() }
