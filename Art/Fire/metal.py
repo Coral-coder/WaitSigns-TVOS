@@ -41,6 +41,10 @@ if __name__ == "__main__":
         f.write("// Made by Art/Fire/metal.py: where each pass looks for its pictures.\nenum FirePlaces {\n    static let of: [String: [String: Int]] = [\n")
         for p in PASSES: f.write(f'        "{p}": [' + (", ".join(f'"{k}": {v}' for k, v in places[p].items()) or ":") + "],\n")
         f.write("    ]\n}\n")
-    # As words, not compiled here: the build Mac has no Metal compiler, so the Apple TV compiles them as the log is lit.
+    # fire.metallib is these same words already compiled, so the Apple TV doesn't have to. The Macs that build the app have no
+    # Metal compiler (xcodebuild -downloadComponent MetalToolchain gets one), so it is made whenever these change and kept here:
+    #   for each: xcrun -sdk appletvos metal -std=ios-metal2.3 -target air64-apple-tvos17.0 -c NAME.metal
+    #   then: xcrun -sdk appletvos metallib *.air -o TV/Fire/Art/fire.metallib
+    # Should it not load, the app compiles the words itself, which takes seconds. Art/Fire/fire.metallib.of says which words it was made from.
     json.dump(made, open(OUT, "w"), indent=0)
     print(len(made), "shaders")

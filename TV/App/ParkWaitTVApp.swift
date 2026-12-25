@@ -15,19 +15,30 @@ struct ParkWaitTVApp: App {
                     model.start()
                     // A sign stays on; the screen saver would hide it.
                     UIApplication.shared.isIdleTimerDisabled = true
-                    // So the yule log is up sooner when it is asked for.
-                    FireKit.warm()
+                    warmTheLog()
                 }
                 .onChange(of: phase) { _, new in
                     if new == .active {
+                        UIApplication.shared.isIdleTimerDisabled = true
+                        warmTheLog()
                         model.checkDate()
                         model.server.refreshAddresses()
                         model.parks.refreshNow()
                     } else {
                         model.history.flush()
+                        if new == .background { FireStove.shared.drop(away: true) }
                     }
                 }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                    FireStove.shared.drop(away: false)
+                }
         }
+    }
+
+    /// In its season the yule log is got ready while the sign or the menu is up, so it is there at once when it is opened.
+    private func warmTheLog() {
+        guard Christmas.logIsOn(Date()), let screen = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.screen }).first else { return }
+        FireStove.shared.warm(widest: Int(max(screen.nativeBounds.width, screen.nativeBounds.height)))
     }
 }
 

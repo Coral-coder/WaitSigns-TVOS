@@ -30,52 +30,101 @@ struct FireDetail {
     }
 }
 
-/// The fire's shaders, made ready for this Apple TV. That takes a while, so it is done once, all of them side by side, and
-/// can be done ahead of time.
+/// The fire's shaders, made ready for this Apple TV once and kept. They come already compiled, in fire.metallib; the words
+/// they were made from are only compiled here should that not load. The one that draws the logs and the bricks takes by far
+/// the longest, so it is made on the side: the fire is up, with the picture it opens on, before that one is needed.
 final class FireKit: @unchecked Sendable {
     static let shared = FireKit()
-    private let lock = NSLock()
+    private let lock = NSLock(), side = NSLock()
     private var made: [MTLPixelFormat: [String: MTLRenderPipelineState]] = [:]
+    private var last: Result<MTLRenderPipelineState, Error>?
 
-    /// Makes them ready in the background, before the yule log is asked for.
-    static func warm() {
-        DispatchQueue.global(qos: .utility).async {
-            guard let device = MTLCreateSystemDefaultDevice(), let words = Bundle.main.url(forResource: "fire-shaders", withExtension: "json"),
-                  let data = try? Data(contentsOf: words) else { return }
-            _ = try? shared.pipes(device, .bgra8Unorm, data)
-        }
-    }
+    /// The one for the logs and the bricks: nothing while it is still being made.
+    func room() throws -> MTLRenderPipelineState? { try side.withLock { try last?.get() } }
 
     /// Whoever asks second waits for what the first is already making.
-    func pipes(_ device: MTLDevice, _ screen: MTLPixelFormat, _ shaders: Data) throws -> [String: MTLRenderPipelineState] {
+    func pipes(_ device: MTLDevice, _ screen: MTLPixelFormat, _ shaders: URL, _ compiled: URL?) throws -> [String: MTLRenderPipelineState] {
         lock.lock()
         defer { lock.unlock() }
-        if let had = made[screen], had.values.first?.device === device { return had }
+        if let had = made[screen] { return had }
+        let jobs = Self.jobs(screen)
+        func all(_ from: Source) throws -> [String: MTLRenderPipelineState] {
+            Dictionary(uniqueKeysWithValues: try Self.each(jobs.count) { (jobs[$0].name, try from.pipe(jobs[$0])) })
+        }
+        var from: Source?, got: [String: MTLRenderPipelineState]?
+        if let compiled {
+            do {
+                let s = try Source(device, ready: device.makeLibrary(URL: compiled), words: [:])
+                got = try all(s)
+                from = s
+            } catch { NSLog("Yule log: fire.metallib is no use here, so its words are compiled: %@", "\(error)") }
+        }
+        func spelled() throws -> Source { try Source(device, ready: nil, words: JSONDecoder().decode([String: String].self, from: Data(contentsOf: shaders))) }
+        if got == nil {
+            let s = try spelled()
+            got = try all(s)
+            from = s
+        }
+        made[screen] = got
+        let source = from!
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            let r = Result {
+                do { return try source.pipe(Self.room) } catch {
+                    guard source.ready != nil else { throw error }
+                    return try spelled().pipe(Self.room)
+                }
+            }
+            side.withLock { last = r }
+        }
+        return got!
+    }
 
-        let options = MTLCompileOptions()
-        options.languageVersion = .version2_3
-        let words = Array(try JSONDecoder().decode([String: String].self, from: shaders))
-        let functions = try Self.each(words) { try device.makeLibrary(source: $0.value, options: options).makeFunction(name: $0.key) }
+    private struct Job {
+        let name: String
+        var vertex = "fire_full"
+        let formats: [MTLPixelFormat]
+        var blend: (MTLBlendFactor, MTLBlendFactor)?
+    }
+    private static let four = [MTLPixelFormat](repeating: .rgba8Unorm, count: 4)
+    private static let room = Job(name: "room", formats: four, blend: (.blendAlpha, .oneMinusBlendAlpha))
+    private static func jobs(_ screen: MTLPixelFormat) -> [Job] {
+        ["push", "swell", "press", "settle", "burn", "copy"].map { Job(name: $0, formats: [.rg16Float]) }
+            + ["glow", "blur", "light", "ember", "field"].map { Job(name: $0, formats: [.rgba16Float]) }
+            + [Job(name: "wood", formats: [.rgba8Unorm]), Job(name: "keep", formats: four, blend: (.blendAlpha, .oneMinusBlendAlpha)),
+               Job(name: "scene", vertex: "fire_screen", formats: [screen]), Job(name: "spark", vertex: "fire_sparks", formats: [screen], blend: (.one, .oneMinusSourceColor))]
+    }
 
-        typealias Blend = (MTLBlendFactor, MTLBlendFactor)
-        let four = [MTLPixelFormat](repeating: .rgba8Unorm, count: 4), over: Blend = (.blendAlpha, .oneMinusBlendAlpha)
-        var jobs: [(key: String, value: (vertex: String, formats: [MTLPixelFormat], blend: Blend?))] = []
-        for n in ["push", "swell", "press", "settle", "burn", "copy"] { jobs.append((n, ("fire_full", [.rg16Float], nil))) }
-        for n in ["glow", "blur", "light", "ember", "field"] { jobs.append((n, ("fire_full", [.rgba16Float], nil))) }
-        jobs.append(("wood", ("fire_full", [.rgba8Unorm], nil)))
-        jobs.append(("room", ("fire_full", four, over)))
-        jobs.append(("keep", ("fire_full", four, over)))
-        jobs.append(("scene", ("fire_screen", [screen], nil)))
-        jobs.append(("spark", ("fire_sparks", [screen], (.one, .oneMinusSourceColor))))
-        let all = try Self.each(jobs) { job -> MTLRenderPipelineState? in
-            let d = MTLRenderPipelineDescriptor(), (vertex, formats, blend) = job.value
-            guard let v = functions[vertex], let f = functions["fire_\(job.key)"] else { throw FireRenderer.Unfit.graphics(job.key) }
-            d.vertexFunction = v
-            d.fragmentFunction = f
-            for (i, form) in formats.enumerated() {
+    /// Where the shaders come from: compiled ahead of time, or their words.
+    private struct Source {
+        let device: MTLDevice, ready: MTLLibrary?, words: [String: String]
+        private var vertices: [String: MTLFunction] = [:]
+
+        init(_ device: MTLDevice, ready: MTLLibrary?, words: [String: String]) throws {
+            self.device = device
+            self.ready = ready
+            self.words = words
+            for v in ["fire_full", "fire_screen", "fire_sparks"] { vertices[v] = try function(v) }
+        }
+
+        private func function(_ name: String) throws -> MTLFunction {
+            var f: MTLFunction?
+            if let ready { f = ready.makeFunction(name: name) } else if let w = words[name] {
+                let options = MTLCompileOptions()
+                options.languageVersion = .version2_3
+                f = try device.makeLibrary(source: w, options: options).makeFunction(name: name)
+            }
+            guard let f else { throw FireRenderer.Unfit.graphics(name) }
+            return f
+        }
+
+        func pipe(_ job: Job) throws -> MTLRenderPipelineState {
+            let d = MTLRenderPipelineDescriptor()
+            d.vertexFunction = vertices[job.vertex]
+            d.fragmentFunction = try function("fire_\(job.name)")
+            for (i, form) in job.formats.enumerated() {
                 let c = d.colorAttachments[i]!
                 c.pixelFormat = form
-                if let blend {
+                if let blend = job.blend {
                     c.isBlendingEnabled = true
                     c.sourceRGBBlendFactor = blend.0
                     c.sourceAlphaBlendFactor = blend.0
@@ -85,22 +134,20 @@ final class FireKit: @unchecked Sendable {
             }
             return try device.makeRenderPipelineState(descriptor: d)
         }
-        made[screen] = all
-        return all
     }
 
-    /// Does `work` on every one of `list` at once, as far as there are cores for it.
-    private static func each<V, R>(_ list: [(key: String, value: V)], _ work: (_ of: (key: String, value: V)) throws -> R?) throws -> [String: R] {
+    /// Does `work` for every number under `count` at once, as far as there are cores for it.
+    static func each<R>(_ count: Int, _ work: (Int) throws -> R) throws -> [R] {
         let lock = NSLock()
-        var out: [String: R] = [:], wrong: Error?
-        DispatchQueue.concurrentPerform(iterations: list.count) { i in
+        var out = [R?](repeating: nil, count: count), wrong: Error?
+        DispatchQueue.concurrentPerform(iterations: count) { i in
             do {
-                let r = try work(list[i])
-                lock.withLock { out[list[i].key] = r }
+                let r = try work(i)
+                lock.withLock { out[i] = r }
             } catch { lock.withLock { wrong = error } }
         }
         if let wrong { throw wrong }
-        return out
+        return out.map { $0! }
     }
 }
 
@@ -124,6 +171,7 @@ final class FireRenderer {
     private(set) var detail: FireDetail
     /// The most points across the screen has.
     private let widest: Int
+    private let picture: (String) throws -> CGImage
     private var pipes: [String: MTLRenderPipelineState] = [:]
     private var surfaces: [String: MTLTexture] = [:]
     private let smooth: MTLSamplerState, tiled: MTLSamplerState
@@ -156,10 +204,11 @@ final class FireRenderer {
 
     // MARK: Setting up
 
-    init(device: MTLDevice, shaders: Data, widest: Int, start: FireDetail, screen: MTLPixelFormat = .bgra8Unorm,
-         picture: (String) throws -> CGImage) throws {
+    init(device: MTLDevice, shaders: URL, compiled: URL?, widest: Int, start: FireDetail, screen: MTLPixelFormat = .bgra8Unorm,
+         picture: @escaping (String) throws -> CGImage) throws {
         self.device = device
         self.widest = widest
+        self.picture = picture
         detail = start
         guard let q = device.makeCommandQueue() else { throw Unfit.graphics("queue") }
         queue = q
@@ -176,7 +225,7 @@ final class FireRenderer {
         smooth = try sampler(.clampToEdge, false)
         tiled = try sampler(.repeat, true)
 
-        pipes = try FireKit.shared.pipes(device, screen, shaders)
+        pipes = try FireKit.shared.pipes(device, screen, shaders, compiled)
 
         func two(_ w: Int, _ h: Int, _ f: MTLPixelFormat) throws -> Two { Two(a: try Self.canvas(device, w, h, f), b: try Self.canvas(device, w, h, f)) }
         glow = try two(160, 120, .rgba16Float)
@@ -191,9 +240,9 @@ final class FireRenderer {
 
         guard let setup = queue.makeCommandBuffer() else { throw Unfit.graphics("commands") }
         for t in [glow.a, glow.b, blur.a, blur.b, light.a, light.b, wood, ember, near, low] { clear(t, setup) }
-        for (name, file) in [("barkTex", "bark"), ("reliefTex", "relief"), ("endTex", "end"), ("brickTex", "brick"), ("brickReliefTex", "brickrelief"), ("coalTex", "coal")] {
-            surfaces[name] = try upload(try picture(file), setup)
-        }
+        let files = [("barkTex", "bark"), ("reliefTex", "relief"), ("endTex", "end"), ("brickTex", "brick"), ("brickReliefTex", "brickrelief"), ("coalTex", "coal")]
+        let read = try FireKit.each(files.count) { try self.read(try picture(files[$0].1)) }
+        for (i, r) in read.enumerated() { surfaces[files[i].0] = try upload(r, mips: true, setup) }
         setup.commit()
         setup.waitUntilCompleted()
         try use(start)
@@ -207,23 +256,29 @@ final class FireRenderer {
         return t
     }
 
-    private func upload(_ image: CGImage, _ cmd: MTLCommandBuffer) throws -> MTLTexture {
+    private struct Read { let bytes: MTLBuffer, w: Int, h: Int }
+
+    /// The numbers in a picture just as they are, with no colour matching.
+    private func read(_ image: CGImage) throws -> Read {
         let w = image.width, h = image.height
         guard let bytes = device.makeBuffer(length: w * h * 4, options: .storageModeShared),
-              // The numbers in the picture just as they are, with no colour matching.
               let c = CGContext(data: bytes.contents(), width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
                                 space: image.colorSpace ?? CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
         else { throw Unfit.graphics("memory") }
         c.interpolationQuality = .none
         c.setBlendMode(.copy)
         c.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: w, height: h, mipmapped: true)
+        return Read(bytes: bytes, w: w, h: h)
+    }
+
+    private func upload(_ r: Read, mips: Bool, _ cmd: MTLCommandBuffer) throws -> MTLTexture {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: r.w, height: r.h, mipmapped: mips)
         d.usage = [.shaderRead]
         d.storageMode = .private
         guard let t = device.makeTexture(descriptor: d), let blit = cmd.makeBlitCommandEncoder() else { throw Unfit.graphics("memory") }
-        blit.copy(from: bytes, sourceOffset: 0, sourceBytesPerRow: w * 4, sourceBytesPerImage: w * h * 4, sourceSize: MTLSize(width: w, height: h, depth: 1),
+        blit.copy(from: r.bytes, sourceOffset: 0, sourceBytesPerRow: r.w * 4, sourceBytesPerImage: r.w * r.h * 4, sourceSize: MTLSize(width: r.w, height: r.h, depth: 1),
                   to: t, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
-        blit.generateMipmaps(for: t)
+        if mips { blit.generateMipmaps(for: t) }
         blit.endEncoding()
         return t
     }
@@ -262,15 +317,61 @@ final class FireRenderer {
         }
         let s = size(of: to)
         if s.x != roomW {
+            let old = shown
             roomW = s.x
             roomH = s.y
             shown = try (0..<4).map { _ in try Self.canvas(device, roomW, roomH, .rgba8Unorm) }
             next = try (0..<4).map { _ in try Self.canvas(device, roomW, roomH, .rgba8Unorm) }
             for t in shown + next { clear(t, cmd) }
-            bakeNow()
+            if old.isEmpty { bakeNow() } else {
+                // The picture there is does until it has been drawn again at the new size.
+                keep(1, whole, .one, from: old, cmd)
+                lineCost *= Double(roomW) / Double(old[0].width)
+                startOver()
+            }
         }
         cmd.commit()
         cmd.waitUntilCompleted()
+    }
+
+    // MARK: Out of sight
+
+    /// Nothing it drew out of sight went wrong.
+    private(set) var isWell = true
+
+    /// Draws the first `frames` frames of `show` out of sight, so that the flames have caught by the time it is seen.
+    func kindle(_ show: FireShow, frames: Int) throws {
+        let to = try unseen()
+        for _ in 0..<frames { _ = frame(show, 1.0 / 30, to) }
+        guard isWell else { throw Unfit.graphics("kindle") }
+    }
+
+    /// The graphics chip's time for one frame at the detail in use.
+    func measure(_ show: FireShow) throws -> Double {
+        let to = try unseen()
+        for _ in 0..<4 { _ = frame(show, 1.0 / 60, to) }
+        let all = (0..<8).compactMap { _ in frame(show, 1.0 / 60, to) }.sorted()
+        return all.isEmpty ? 1 : all[all.count / 2]
+    }
+
+    private func unseen() throws -> MTLTexture {
+        let s = size(of: detail)
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: s.x, height: s.y, mipmapped: false)
+        d.usage = .renderTarget
+        d.storageMode = .private
+        guard let t = device.makeTexture(descriptor: d) else { throw Unfit.graphics("memory") }
+        return t
+    }
+
+    /// One frame drawn out of sight, and how long it took the graphics chip.
+    private func frame(_ show: FireShow, _ dt: Double, _ to: MTLTexture) -> Double? {
+        guard let cmd = queue.makeCommandBuffer() else { return nil }
+        if drawnAt < -1e8 || owner != show.born { tend(show, brand: false, budget: 0, cmd) }
+        draw(show, dt: dt, wall: 0, to: to, cmd)
+        cmd.commit()
+        cmd.waitUntilCompleted()
+        if cmd.status == .error { isWell = false }
+        return cmd.gpuEndTime - cmd.gpuStartTime
     }
 
     // MARK: Drawing
@@ -398,7 +499,7 @@ final class FireRenderer {
     /// Seconds of burning before the logs are drawn again.
     private static let again = 6.0
 
-    private var round = 0, row = 0, fade = 0
+    private var round = 0, row = 0, col = 0, fade = 0
     private var idle = true
     private var drawnAt = -1e9
     private var drawnBrand = false
@@ -410,6 +511,8 @@ final class FireRenderer {
     /// What is to be drawn again after that.
     private var after: SIMD4<Int>?
     private var beat = 0
+    /// The fire it is a picture of.
+    private var owner: UInt64 = 0
     /// The whole room is still as coarse as it was first drawn.
     private var coarse = true
     /// True while something moves, and until where it moved is sharp again: frames then cost more than they usually do.
@@ -418,6 +521,68 @@ final class FireRenderer {
     private(set) var lineCost = 0.0
 
     private func bakeNow() { drawnAt = -1e9; idle = true; fade = 0 }
+    /// The whole room is to be drawn again, a little at a time, over what is there.
+    private func startOver() {
+        round = 0; row = 0; col = 0; fade = 0; idle = false
+        rough = true; coarse = true; after = nil
+        area = whole
+    }
+
+    /// Whether logs can be thrown and moved yet: for a moment after the app was first put on, what draws them is still being
+    /// made ready. Throws when it can't be.
+    func canMove() throws -> Bool {
+        if pipes["room"] == nil { pipes["room"] = try FireKit.shared.room() }
+        return pipes["room"] != nil && lineCost > 0
+    }
+
+    /// The picture a new fire opens on, drawn ahead of time: it is there at once and as sharp as it gets.
+    private func open(_ show: FireShow, _ cmd: MTLCommandBuffer) throws -> Bool {
+        guard let n = Pile.openings.firstIndex(of: show.pile.first), show.pile.isNew else { return false }
+        let parts = try FireKit.each(6) { try self.read(try self.picture("opening-\(n)-\($0)")) }
+        guard let w = parts.first?.w, let h = parts.first?.h, parts.allSatisfy({ $0.w == w && $0.h == h }) else { return false }
+        // Pictures hold three numbers to a point and these need four: the fourth of each is in the last two.
+        _ = try FireKit.each(4) { k in
+            let to = parts[k].bytes.contents().assumingMemoryBound(to: UInt8.self), from = parts[k < 3 ? 4 : 5].bytes.contents().assumingMemoryBound(to: UInt8.self)
+            let at = k < 3 ? k : 0
+            for i in 0..<w * h { to[i &* 4 &+ 3] = from[i &* 4 &+ at] }
+        }
+        keep(1, whole, .one, from: try (0..<4).map { try upload(parts[$0], mips: false, cmd) }, cmd)
+        return true
+    }
+
+    /// Finds out what the room costs to draw, from a few lines of it, without making anything wait. The first time a shader is
+    /// used costs extra, so it is done twice and the second one counts.
+    private func price(_ show: FireShow, _ brand: Bool) -> MTLCommandBuffer? {
+        guard !pricing, pipes["room"] != nil else { return nil }
+        pricing = true
+        sendPile(show, brand, look: detail.look, shrink: 1)
+        let lines = 2, at = [0.22, 0.32, 0.42]
+        var last: MTLCommandBuffer?
+        for time in 0..<2 {
+            guard let c = queue.makeCommandBuffer() else { return nil }
+            for y in at { roomPass(0, SIMD4(0, Int(Double(roomH) * y), roomW, lines), roomW, roomH, c) }
+            if time == 1 {
+                c.addCompletedHandler { [weak self] c in
+                    let t = (c.gpuEndTime - c.gpuStartTime) / Double(lines * at.count) * 1.3
+                    self?.level.withLock { self?.priced = max(t, 1e-7) }
+                }
+            }
+            c.commit()
+            last = c
+        }
+        return last
+    }
+
+    /// Gets what draws the logs ready too, unless someone is waiting to see the fire.
+    func ready(_ show: FireShow, hurry: () -> Bool) {
+        while pipes["room"] == nil {
+            if hurry() { return }
+            usleep(5000)
+            do { pipes["room"] = try FireKit.shared.room() } catch { return }
+        }
+        if !hurry() { price(show, false)?.waitUntilCompleted() }
+    }
+    private var pricing = false, priced = 0.0
 
     private func sendPile(_ show: FireShow, _ brand: Bool, look: Float, shrink: Float) {
         let px = 2.45 * 2 * 0.290323 / (Float(roomW) * shrink), w = Float(surfaces["barkTex"]!.width)
@@ -450,7 +615,8 @@ final class FireRenderer {
     }
 
     /// Draws a part of `next` over `shown`, `share` of the way.
-    private func keep(_ share: Float, _ box: SIMD4<Int>, _ shrink: SIMD2<Float>, _ cmd: MTLCommandBuffer) {
+    private func keep(_ share: Float, _ box: SIMD4<Int>, _ shrink: SIMD2<Float>, from: [MTLTexture]? = nil, _ cmd: MTLCommandBuffer) {
+        let next = from ?? self.next
         set(SIMD4(shrink.x, shrink.y, 0, 0))
         guard let e = four(shown, cmd) else { return }
         e.setScissorRect(MTLScissorRect(x: box.x, y: box.y, width: box.z, height: box.w))
@@ -465,6 +631,33 @@ final class FireRenderer {
     /// Keeps the picture of the logs up with the logs, spending about `budget` seconds of the graphics chip's time. Call
     /// before `draw`.
     func tend(_ show: FireShow, brand: Bool, budget: Double, _ cmd: MTLCommandBuffer) {
+        if owner != show.born {
+            // Another fire than the one it drew last.
+            if owner != 0 { bakeNow() }
+            owner = show.born
+        }
+        if drawnAt < -1e8, (try? open(show, cmd)) == true {
+            sendPile(show, brand, look: detail.look, shrink: 1)
+            run("wood", wood, cmd, surfaces)
+            drawnAt = show.time
+            // The picture has no brand on it, and that is soon put right.
+            drawnBrand = false
+            round = 0; row = 0; col = 0; idle = true; fade = 0; rough = false; coarse = false; wasMoving = false
+            return
+        }
+        if pipes["room"] == nil {
+            pipes["room"] = try? FireKit.shared.room()
+            if pipes["room"] == nil, drawnAt > -1e8 { return }
+            while pipes["room"] == nil {
+                // No picture to open on: there is nothing for it but to wait and draw one.
+                usleep(5000)
+                do { pipes["room"] = try FireKit.shared.room() } catch { return }
+            }
+        }
+        if lineCost == 0, drawnAt > -1e8 {
+            lineCost = level.withLock { priced }
+            if lineCost == 0 { _ = price(show, brand); return }
+        }
         if drawnAt < -1e8 {
             // The first picture: all of it, timed, so later strips can be cut to fit. A little coarse, so that it is up
             // sooner; the first whole look takes its place while the fire burns.
@@ -487,10 +680,7 @@ final class FireRenderer {
             run("wood", wood, cmd, surfaces)
             drawnAt = show.time
             drawnBrand = brand
-            round = 0; row = 0; idle = false; fade = 0
-            rough = true
-            area = whole
-            coarse = true
+            startOver()
             return
         }
         if show.pile.moving > 0 {
@@ -507,6 +697,10 @@ final class FireRenderer {
                 let b = lastBox ?? d
                 area = SIMD4(b.x, b.y, b.z - b.x, b.w - b.y)
                 after = SIMD4(d.x, d.y, d.z - d.x, d.w - d.y)
+            } else if !wasMoving, !coarse, !rough, brand != drawnBrand, let b = around(show.pile) {
+                // Only the logs change when their brand comes or goes.
+                area = SIMD4(b.x, b.y, b.z - b.x, b.w - b.y)
+                rough = true
             } else { area = whole }
             wasMoving = false
             dirty = nil
@@ -515,29 +709,51 @@ final class FireRenderer {
             run("wood", wood, cmd, surfaces)
             drawnAt = show.time
             drawnBrand = brand
-            round = 0; row = 0; idle = false; fade = 0
+            round = 0; row = 0; col = 0; idle = false; fade = 0
         }
         if idle { return }
         if fade > 0 {
             keep(1 / Float(fade), area, .one, cmd)
             fade -= 1
             if fade == 0 {
-                if !rough { idle = true } else if let a = after { after = nil; area = a; round = 0; row = 0 } else { rough = false }
+                if !rough { idle = true } else if let a = after { after = nil; area = a; round = 0; row = 0; col = 0 } else { rough = false }
             }
             return
         }
-        let spend = budget * (rough && !coarse ? 3 : 1), line = lineCost * Double(area.z) / Double(roomW)
-        let lines = min(area.w - row, max(2, Int(spend / max(line, 1e-7))))
-        roomPass(round, SIMD4(area.x, area.y + row, area.z, lines), roomW, roomH, cmd)
-        row += lines
+        let spend = budget * (rough && !coarse ? 3 : 1), points = Int(spend / max(lineCost, 1e-7) * Double(roomW))
+        if col == 0, points >= area.z * 2 {
+            let lines = min(area.w - row, points / area.z)
+            roomPass(round, SIMD4(area.x, area.y + row, area.z, lines), roomW, roomH, cmd)
+            row += lines
+        } else {
+            // Where a whole line costs more than there is to spend, a part of a few lines.
+            let tall = min(8, area.w - row), wide = min(area.z - col, max(32, points / tall))
+            roomPass(round, SIMD4(area.x + col, area.y + row, wide, tall), roomW, roomH, cmd)
+            col += wide
+            if col >= area.z { col = 0; row += tall }
+        }
         if row >= area.w {
             row = 0
             round += 1
             // What was drawn in a hurry while a log was moving gives way to the first whole look.
-            if area.z == roomW { coarse = false }
+            if area == whole { coarse = false }
             if round == 1, rough { fade = after != nil || area.z < roomW ? 3 : Self.fadeFrames / 2 }
             if round == Self.looks { fade = Self.fadeFrames }
         }
+    }
+
+    /// From the shaders' metres to points of the room: left, bottom, right, top.
+    private func inPoints(_ lo: SIMD2<Double>, _ hi: SIMD2<Double>) -> SIMD4<Int> {
+        func across(_ v: Double) -> Int { min(roomW, max(0, Int((v + 0.76065) / 1.5213 * Double(roomW)))) }
+        func up(_ v: Double) -> Int { min(roomH, max(0, Int((v + 0.0560) / 0.8557 * Double(roomH)))) }
+        return SIMD4(min(across(lo.x), roomW - 2), min(up(lo.y), roomH - 2), max(2, across(hi.x)), max(2, up(hi.y)))
+    }
+
+    /// The part of the room the logs are in.
+    private func around(_ pile: Pile) -> SIMD4<Int>? {
+        let at = pile.logs.flatMap(\.p).map { (Pile.seen($0), 2.62 / max(0.6, $0.y + 2.62) * 0.12) }
+        guard let first = at.first else { return nil }
+        return inPoints(at.reduce(first.0) { simd_min($0, $1.0 - $1.1) }, at.reduce(first.0) { simd_max($0, $1.0 + $1.1) })
     }
 
     /// Something is flying, falling or settling: the part of the room it is in is drawn afresh every frame.
@@ -560,9 +776,7 @@ final class FireRenderer {
             around(SIMD3(0.40, 0, 0.05), 0.10)
         }
         guard lo.x < hi.x || lastBox != nil else { return }
-        func across(_ v: Double) -> Int { min(roomW, max(0, Int((v + 0.76065) / 1.5213 * Double(roomW)))) }
-        func up(_ v: Double) -> Int { min(roomH, max(0, Int((v + 0.0560) / 0.8557 * Double(roomH)))) }
-        let box = lo.x > hi.x ? lastBox! : SIMD4(min(across(lo.x), roomW - 2), min(up(lo.y), roomH - 2), max(2, across(hi.x)), max(2, up(hi.y)))
+        let box = lo.x > hi.x ? lastBox! : inPoints(lo, hi)
         // Where it was a moment ago has to be put right as well.
         func with(_ a: SIMD4<Int>, _ b: SIMD4<Int>?) -> SIMD4<Int> { b.map { SIMD4(min(a.x, $0.x), min(a.y, $0.y), max(a.z, $0.z), max(a.w, $0.w)) } ?? a }
         let b = with(box, lastBox)
