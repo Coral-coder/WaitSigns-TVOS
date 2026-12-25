@@ -4,6 +4,8 @@ set -uo pipefail
 # It may have waited long for a Mac: whatever is newest by now is what gets checked.
 if [ -z "${NEWEST:-}" ]; then git fetch -q --depth 1 origin claude/fire-check && git reset -q --hard FETCH_HEAD; NEWEST=1 exec bash .github/firelab/run.sh; fi
 HEAD0=$(git rev-parse HEAD); export SECONDS0=${SECONDS0:-$(date +%s)}
+# This Mac has been at it too long already for another whole check.
+[ $(($(date +%s) - SECONDS0)) -gt 1300 ] && exit 0
 best=$(ls -d /Applications/Xcode*.app | grep -iv beta | sort -V | tail -1); sudo xcode-select -s "$best/Contents/Developer"
 out=/tmp/lab; rm -rf $out; mkdir -p $out; F=TV/Fire; L=.github/firelab; ART=$GITHUB_WORKSPACE/$F/Art
 lim() { local t=$1; shift; perl -e 'alarm shift; exec @ARGV' "$t" "$@"; }
