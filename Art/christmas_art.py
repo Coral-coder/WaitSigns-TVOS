@@ -263,8 +263,8 @@ def night():
             hue = [rgb(1.0, 0.75, 0.35), rgb(1.0, 0.28, 0.22), rgb(0.35, 0.9, 0.5), rgb(1.0, 0.82, 0.5)][n % 4]
             img[p] += (0.75 * np.exp(-r2 / 5) + 0.16 * np.exp(-r2 / 45))[..., None] * hue
     # Calmer behind the small "Updated" line at the lower left, so it stays easy to read.
-    calm = smooth(420, 330, XX) * smooth(860, 890, YY) * smooth(1000, 970, YY)
-    img *= (1 - 0.55 * calm)[..., None]
+    calm = smooth(560, 160, XX) * smooth(800, 930, YY) * smooth(1075, 960, YY)
+    img *= (1 - 0.45 * calm)[..., None]
     return np.clip(img, 0, 1)
 
 
