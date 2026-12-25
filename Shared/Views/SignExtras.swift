@@ -6,7 +6,7 @@ import SwiftUI
 /// Swagged ribbons with pennants across the top of the sign, swaying slowly. Drawn in code.
 struct Streamers: View {
     #if os(tvOS)
-    // Read afresh each time: on Apple TV the colours change for Christmas Day while the app runs.
+    // Read afresh each time: on Apple TV the colours change for December while the app runs.
     private static var colors: [Color] { [Theme.gold, Theme.teal, Theme.rose, Color(red: 0.62, green: 0.52, blue: 1.0)] }
     #else
     private static let colors: [Color] = [Theme.gold, Theme.teal, Theme.rose, Color(red: 0.62, green: 0.52, blue: 1.0)]

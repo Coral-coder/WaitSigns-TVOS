@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Christmas Day's look. The still pictures are drawn by Art/christmas_art.py and kept in the app;
+// The Christmas look and the yule log. The still pictures are drawn by Art/christmas_art.py and kept in the app;
 // everything that moves is drawn here.
 
 /// A snowy night with pines, and snow falling behind the sign's cards.
@@ -51,11 +51,11 @@ struct Garland: View {
                                         Color(red: 0.30, green: 0.88, blue: 0.46), Color(red: 0.40, green: 0.68, blue: 1.0)]
 
     var body: some View {
-        ZStack {
-            Image("ChristmasGarland").resizable()
-            TimelineView(.animation(minimumInterval: 1.0 / 20)) { ctx in
+        TimelineView(.animation(minimumInterval: 1.0 / 20)) { ctx in
+            let t = ctx.date.timeIntervalSinceReferenceDate
+            ZStack {
+                Image("ChristmasGarland").resizable()
                 Canvas { gc, size in
-                    let t = ctx.date.timeIntervalSinceReferenceDate
                     // The bulbs hang where Art/christmas_art.py drew them: 4 swags, 6 bulbs on each.
                     for i in 0..<4 {
                         for n in 1...6 {
@@ -75,6 +75,10 @@ struct Garland: View {
                     }
                 }
             }
+            // It hangs there all December, so it slides a little from side to side, very slowly: no bulb
+            // or bow sits on the same spot of the panel for the month.
+            .padding(.horizontal, -16)
+            .offset(x: sin(t / 41) * 14)
         }
     }
 }
