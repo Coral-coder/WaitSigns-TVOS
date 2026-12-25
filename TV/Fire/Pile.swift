@@ -352,7 +352,7 @@ struct Pile {
 
     /// The numbers the shaders read (the Pile block in pile.glsl). `steps` is how finely to look; `fine` how fine
     /// the pictures are to be read.
-    func fill(steps: Float, fine: SIMD4<Float>, brand: Bool) -> [SIMD4<Float>] {
+    func fill(steps: Float, fine: SIMD4<Float>, brand: Float) -> [SIMD4<Float>] {
         var out = [SIMD4<Float>](repeating: .zero, count: 27)
         var n = 0
         func piece(_ l: Log, _ a: SIMD3<Double>, _ b: SIMD3<Double>, _ from: Double, _ to: Double, _ broken: Float) {
@@ -375,7 +375,7 @@ struct Pile {
         }
         out[24] = SIMD4(Float(coal), Float(ash), Float(heat), steps)
         out[25] = fine
-        out[26] = SIMD4(brand ? 1 : 0, Float(cover), Float(heaped), Float(swept))
+        out[26] = SIMD4(brand, Float(cover), Float(heaped), Float(swept))
         return out
     }
 

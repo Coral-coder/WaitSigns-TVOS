@@ -103,8 +103,8 @@ void main() {
                 press = stampAt(f, num);
                 for (int i = 0; i < 6; i++) near_ += stampAt(f + 0.013 * vec2(cos(float(i) * 1.047), sin(float(i) * 1.047)), num) / 6.0;
             }
-            c = mix(c, c * vec3(0.42, 0.30, 0.22), extra.x * clamp(near_ * 1.2, 0.0, 1.0));
-            c = mix(c, vec3(0.009, 0.007, 0.006), extra.x * smoothstep(0.18, 0.55, press));
+            c = mix(c, c * vec3(0.42, 0.30, 0.22), clamp(near_ * 1.2, 0.0, 1.0));
+            c = mix(c, vec3(0.009, 0.007, 0.006), smoothstep(0.18, 0.55, press));
             // Smoke and heat darken the cut before it burns.
             c *= mix(1.0, 0.25, smoothstep(0.15, 0.75, age));
         }

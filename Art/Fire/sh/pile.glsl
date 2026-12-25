@@ -7,7 +7,7 @@ layout(std140) uniform Pile {
     vec4 segR[6];    // how it is turned about its length (cos, sin); how hot; which ends are broken (1, 2, 3)
     vec4 bed;        // height of the coals, of the ash, how hot, how finely to look (steps)
     vec4 view_;      // how fine the pictures of bark, ends, brick and coal should be read (log2 of texels to a pixel)
-    vec4 extra;      // whether the logs carry a brand; how deep the embers lie under ash; how far they are raked together; where the poker has swept to
+    vec4 extra;      // whether the logs carry a brand, and whose (1 one of the two drawn below, 2 the picture in stampTex); how deep the embers lie under ash; how far they are raked together; where the poker has swept to
 };
 
 uniform sampler2D barkTex;
@@ -16,6 +16,7 @@ uniform sampler2D endTex;       // a sawn end: its colour; then its grain, its s
 uniform sampler2D brickTex;
 uniform sampler2D brickReliefTex;
 uniform sampler2D coalTex;      // lumps' height, which lump, ash
+uniform sampler2D stampTex;     // a silhouette of one's own, white where it burns
 
 const float TAU = 6.2831853;
 vec3 pow2(vec3 v) { return v * v; }
@@ -65,11 +66,18 @@ float cutAt(Spot s) { return (abs(s.along) - s.half_) * CUT.x + s.across.x * CUT
 vec2 faceAt(Spot s) { return vec2((s.along < 0.0 ? s.across.x : -s.across.x) / CUT.x, -s.across.y) / 0.24 + 0.5; }
 
 // The mark a hot iron leaves on the end of a log, 0...1, where the end is seen at `f`. Logs take turns: three triangles, one
-// over two, that touch at their corners round an empty one; or three equal circles, two over one, that touch.
+// over two, that touch at their corners round an empty one; or three equal circles, two over one, that touch. With a
+// silhouette sent from the phone, every log carries that instead.
 float stampAt(vec2 f, float num) {
     vec2 q = vec2(f.x - 0.5, 0.5 - f.y);
     // An iron never presses quite evenly, and the edges char a little ragged.
-    q += 0.010 * (vec2(vnoise(f * 38.0 + num * 90.0), vnoise(f * 38.0 + num * 90.0 + 31.0)) - 0.5);
+    q += (extra.x > 1.5 ? 0.004 : 0.010) * (vec2(vnoise(f * 38.0 + num * 90.0), vnoise(f * 38.0 + num * 90.0 + 31.0)) - 0.5);
+    float even = clamp(0.60 + 0.65 * vnoise(f * 7.0 + num * 50.0), 0.0, 1.0);
+    if (extra.x > 1.5) {
+        vec2 at = q / 0.52 + 0.5;
+        if (at != clamp(at, 0.0, 1.0)) return 0.0;
+        return smoothstep(0.30, 0.70, textureLod(stampTex, vec2(at.x, 1.0 - at.y), max(0.0, view_.y + 0.4)).r) * even;
+    }
     float d;
     if (num < 0.5) {
         q.y += 0.018;
@@ -78,7 +86,7 @@ float stampAt(vec2 f, float num) {
     } else {
         d = min(length(vec2(abs(q.x) - 0.092, q.y - 0.0531)), length(vec2(q.x, q.y + 0.1062))) - 0.092;
     }
-    return (1.0 - smoothstep(-0.011, 0.009, d)) * clamp(0.60 + 0.65 * vnoise(f * 7.0 + num * 50.0), 0.0, 1.0);
+    return (1.0 - smoothstep(-0.011, 0.009, d)) * even;
 }
 
 float logShape(vec3 p, int i) {
