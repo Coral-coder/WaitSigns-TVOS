@@ -17,6 +17,16 @@ void main() {
     vec3 fwd = normalize(vec3(0.0, 0.0, 0.375) - EYE), right = vec3(1, 0, 0), up = cross(right, fwd);
     vec3 dir = normalize(fwd + right * s.x * 0.290323 + up * s.y * 0.163306);
     vec3 sum = vec3(0.0);
+    // Which log stands nearest here: only its flames may pass in front of it, the others' stay behind.
+    float nearest = 9.0;
+    for (int i = 0; i < 6; i++) {
+        if (segA[i].w <= 0.0) continue;
+        vec3 a = segA[i].xyz, d = segB[i].xyz - a; float len = max(length(d), 1e-4); d /= len;
+        vec3 w = a - EYE; float c = dot(dir, d);
+        float along = clamp((c * dot(w, dir) - dot(w, d)) / max(1.0 - c * c, 0.05), 0.0, len);
+        vec3 heart = a + d * along; float far = dot(heart - EYE, dir);
+        if (length(EYE + dir * far - heart) < segA[i].w * 1.05) nearest = min(nearest, far);
+    }
     for (int i = 0; i < 6; i++) {
         float left = segA[i].w;
         if (left <= 0.0) continue;
@@ -44,6 +54,7 @@ void main() {
             float skin = (miss - r) / 0.014;
             on = exp(-pow2(vec3(0.165, 0.0, -0.185) - heart.y) / 0.020) * exp(-skin * skin);
         }
+        if (far > nearest + 0.02) on = vec3(on.x, max(on.y, on.z), 0.0);
         sum = max(sum, on * gas);
     }
     // Small flames of the coals' own.

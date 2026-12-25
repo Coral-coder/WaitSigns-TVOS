@@ -39,6 +39,15 @@ float lampOn(vec3 p, vec3 n, vec3 l, float size, float power) {
 
 float brokenAt(Spot s, int i) { float k = segR[i].w; return (s.along < 0.0 ? (k == 1.0 || k == 3.0) : k >= 2.0) ? 1.0 : 0.0; }
 
+// Red clay, each brick fired a little differently; grey joints.
+vec3 brickAt(vec2 w, float fine) {
+    vec2 k = w / vec2(2.4, 1.2);
+    vec3 c = textureLod(brickTex, k, fine).rgb; c = c * c * 0.5;
+    float clay = smoothstep(0.25, 0.6, textureLod(brickReliefTex, k, fine).r), tone = dot(c, vec3(0.5, 0.35, 0.15)) / 0.2;
+    float grit = 0.72 + 0.56 * vnoise(w * 340.0) * (0.5 + vnoise(w * 90.0));
+    return mix(vec3(0.085, 0.070, 0.058), vec3(0.150, 0.029, 0.017) * pow(tone, 1.9), clay) * grit;
+}
+
 void main() {
     // Each time round looks from a slightly different spot in the pixel; together they make clean edges.
     vec2 s = (uv + grid.xy * grid.zw) * 2.0 - 1.0;
@@ -131,6 +140,10 @@ void main() {
         vec3 cinder = mix(vec3(0.010, 0.009, 0.009), vec3(0.030), k.g);
         vec3 ash = mix(vec3(0.070, 0.065, 0.061), vec3(0.23, 0.220, 0.210), grain * 0.6 + 0.4 * k.b);
         c = mix(cinder, ash, mix(1.0, grey, smoothstep(0.02, 0.25, h)));
+        // Bare brick shows where no ash lies, dusted and scorched.
+        float on = max(ashOn(p.xy, k), smoothstep(0.03, 0.12, h));
+        vec3 paved = brickAt(floorAt(p.xy), view_.z) * mix(1.0, 0.45, smoothstep(0.35, 0.65, fbm(p.xy * vec2(6.0, 9.0))));
+        c = mix(mix(paved, ash, 0.10 + 0.18 * k.b), c, on);
         float mott = fbm(p.xy * 75.0 + p.z * 60.0);
         float warm = bed.z * smoothstep(0.10, 0.55, h) * (0.22 + 1.25 * smoothstep(0.30, 0.68, mott));
         // With no log on, ash settles over the embers until the poker sweeps it off.
@@ -142,12 +155,8 @@ void main() {
     } else {
         vec3 w = wallAt(p);
         vec2 k = w.xy / vec2(2.4, 1.2);
-        c = textureLod(brickTex, k, view_.z).rgb; c = c * c * 0.5;
         vec3 rel = textureLod(brickReliefTex, k, view_.z).rgb;
-        // Red clay, each brick fired a little differently; grey joints.
-        float clay = smoothstep(0.25, 0.6, rel.r), tone = dot(c, vec3(0.5, 0.35, 0.15)) / 0.2;
-        float grit = 0.72 + 0.56 * vnoise(w.xy * 340.0) * (0.5 + vnoise(w.xy * 90.0));
-        c = mix(vec3(0.085, 0.070, 0.058), vec3(0.150, 0.029, 0.017) * pow(tone, 1.9), clay) * grit;
+        c = brickAt(w.xy, view_.z);
         // Years of soot: heaviest over the fire and up the back, in drifts.
         float soot = smoothstep(0.80, 0.05, abs(p.x)) * 0.55 + (rel.b - 0.5) * 1.1 + (fbm(w.xy * vec2(9.0, 4.0)) - 0.5) * 1.6 + smoothstep(0.0, 0.7, p.z) * 0.20;
         c = mix(c, vec3(0.010, 0.0075, 0.0065), clamp(soot, 0.0, 1.0) * 0.86);
@@ -159,19 +168,18 @@ void main() {
     for (int i = 1; i <= 4; i++) { float h = 0.012 * float(i * i); ao += q * max(h - min(blocks(p + n * h), wallShape(p + n * h)) * 1.15, 0.0); q *= 0.45; }
     open *= clamp(1.0 - 9.0 * ao, 0.05, 1.0);
 
-    vec4 a; vec3 g = vec3(0.0);
-    a.x = lampOn(p, n, vec3(-0.26, 0.00, 0.43), 0.11, 0.055);
-    a.y = lampOn(p, n, vec3(0.01, 0.01, 0.47), 0.13, 0.055);
-    a.z = lampOn(p, n, vec3(0.27, 0.00, 0.43), 0.11, 0.055);
-    a.w = lampOn(p, n, vec3(0.0, 0.04, 0.74), 0.17, 0.075);
-    // The flames that lick up in front of the logs light their faces.
-    g.x = lampOn(p, n, vec3(-0.17, -0.30, 0.27), 0.10, 0.014) + lampOn(p, n, vec3(0.05, -0.32, 0.31), 0.10, 0.016) + lampOn(p, n, vec3(0.24, -0.30, 0.26), 0.10, 0.011);
-    g.y = lampOn(p, n, vec3(-0.15, 0.0, 0.085 + bed.x), 0.07, 0.010) + lampOn(p, n, vec3(0.15, 0.0, 0.085 + bed.x), 0.07, 0.010) + 0.35 * lampOn(p, n, vec3(0.0, -0.24, 0.05), 0.08, 0.010);
-    // Light that has already bounced off the bricks.
-    vec3 m = p - vec3(0.0, 0.05, 0.40); float round_ = 0.030 / (0.10 + dot(m, m)) * open * (0.65 + 0.35 * dot(n, normalize(vec3(0, -0.5, 0.6))));
-    a += round_ * vec4(0.55, 0.65, 0.55, 0.60) * 0.30;
-    g.xy += round_ * vec2(0.12, 0.08);
-    a *= mix(open, 1.0, 0.35); g.xy *= mix(open, 1.0, 0.35);
+    vec4 a = vec4(0.0); vec2 g = vec2(0.0);
+    // Wood gets no light here at all: only what the flames and embers right by it give, moment by moment (scene.frag).
+    if (near != dl) {
+        a.x = lampOn(p, n, vec3(-0.26, 0.00, 0.43), 0.11, 0.055);
+        a.y = lampOn(p, n, vec3(0.01, 0.01, 0.47), 0.13, 0.055);
+        a.z = lampOn(p, n, vec3(0.27, 0.00, 0.43), 0.11, 0.055);
+        a.w = lampOn(p, n, vec3(0.0, 0.04, 0.74), 0.17, 0.075);
+        // The flames that lick up in front of the logs, and the coals.
+        g.x = lampOn(p, n, vec3(0.03, -0.32, 0.29), 0.14, 0.038);
+        g.y = lampOn(p, n, vec3(0.0, 0.0, 0.085 + bed.x), 0.11, 0.020) + 0.35 * lampOn(p, n, vec3(0.0, -0.24, 0.05), 0.08, 0.010);
+        a *= mix(open, 1.0, 0.35); g *= mix(open, 1.0, 0.35);
+    }
 
     // The way it faces goes along too, for the light of each moment's flames.
     tint = vec4(sqrt(c), n.x * 0.5 + 0.5);

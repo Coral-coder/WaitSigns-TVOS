@@ -19,7 +19,7 @@ out vec4 color;
 
 const vec2 SEEN = vec2(1.5213, 0.8557);     // metres across and up the picture at the fire
 const vec2 SEEN_AT = vec2(-0.76065, -0.0560);
-const float FAR = 0.62, NEAR = 2.4, EMBER = 1.2;
+const float FAR = 0.62, NEAR = 2.1, EMBER = 1.2;
 
 // Smooth between the simulation's points, so an edge stays a clean curve at any size.
 vec2 soft(sampler2D t, vec2 p) {
@@ -90,8 +90,8 @@ void main() {
     vec2 fp = clamp((m - FIELD_AT) / FIELD, 0.0, 1.0);
     vec4 f = texture(fieldTex, fp), k = texture(emberTex, fp);
     float side = mix(-1.0, 1.0, front.g);
-    float near = max(dot(f.xy, n.xz) + side * n.y * f.z, 0.0) + 0.05 * f.z + f.w * max(-n.y, 0.0) * (1.0 - front.b);
-    float coalsNear = max(dot(k.xy, n.xz) - n.y * k.z * 0.6, 0.0) + 0.06 * k.z;
+    float near = max(dot(f.xy, n.xz) + side * n.y * f.z, 0.0) + 0.025 * f.z + f.w * max(-n.y, 0.0) * (1.0 - front.b);
+    float coalsNear = max(dot(k.xy, n.xz) - n.y * k.z * 0.6, 0.0) + 0.03 * k.z;
     near *= mix(0.35, 1.0, c4.a); coalsNear *= mix(0.35, 1.0, c4.a);
     vec3 seen = tint * (fire * (lit * FAR + near * NEAR) + vec3(1.0, 0.20, 0.028) * (c.g * bed * 1.5 * mood.w + coalsNear * breath * EMBER));
     // Embers glow by their heat: dull red, then orange, then nearly yellow.
@@ -131,14 +131,14 @@ void main() {
     flames += glowOf(f2) * (1.0 - front.b);
     // Thick flame hides a little of what is behind it.
     float thick = clamp(dot(flames, vec3(0.10)), 0.0, 0.55);
-    seen = seen * (1.0 - thick) + flames * 1.25;
+    seen = seen * (1.0 - thick) + flames * 2.0;
     seen += texture(glowTex, clamp(b, 0.0, 1.0)).rgb * 0.008 * smoothstep(-0.25, 0.1, b.x) * smoothstep(-0.25, 0.1, 1.0 - b.x);
 
     vec2 v = uv - 0.5;
     seen *= 1.0 - 0.55 * dot(v, v);
     // Bright light rolls off the way film does, going from orange to yellow to near white.
     // The eye settles, slowly, to a big fire and opens up to a small one.
-    seen = 1.0 - exp(-seen * 1.35 / (0.30 + 0.66 * min(mood.y * 2.0, 1.0) + 0.42 * mood.y));
+    seen = 1.0 - exp(-seen * 0.84 / (0.36 + 0.60 * min(mood.y * 2.0, 1.0) + 0.42 * mood.y));
     vec3 s = mix(seen * 12.92, 1.055 * pow(max(seen, 1e-5), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, seen));
     s += (hash1(uv * 1931.0 + fract(t) * 7.0) - 0.5) / 255.0;
     color = vec4(s, 1.0);

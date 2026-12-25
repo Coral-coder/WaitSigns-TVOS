@@ -124,11 +124,17 @@ float heap(vec2 p) {
     return exp(-dot(q, q)) * mix(1.0, 1.7, extra.z);
 }
 
+// The floor is brick too, laid flat; ash lies on it only round about the coals, thinning out in drifts.
+vec2 floorAt(vec2 p) { return vec2(p.x + 0.07, (p.y + 1.0) * 0.62); }
+float ashOn(vec2 p, vec3 c) {
+    vec2 q = p * vec2(2.9, 5.6) - vec2(0.0, 0.10);
+    return smoothstep(0.16, 0.60, exp(-dot(q, q)) + 0.55 * (c.b - 0.5) + 0.35 * (c.g - 0.5) * (1.0 - c.b));
+}
 float bedHeight(vec2 p) {
     vec3 c = textureLod(coalTex, p * 2.0, view_.w).rgb;
-    float h = heap(p), wide = exp(-dot(p * vec2(1.9, 3.2), p * vec2(1.9, 3.2)));
-    float lumps = c.r * (0.026 * smoothstep(0.02, 0.35, h) * min(1.0, bed.x * 16.0) + 0.008 * wide);
-    return bed.x * h * 1.0 + bed.y * wide * (0.65 + 0.7 * c.b) + lumps + 0.004 * c.b;
+    float h = heap(p), on = ashOn(p, c);
+    float lumps = c.r * (0.026 * smoothstep(0.02, 0.35, h) * min(1.0, bed.x * 16.0) + 0.007 * on);
+    return bed.x * h + bed.y * on * (0.65 + 0.7 * c.b) + lumps + 0.0085 * (1.0 - 0.8 * on) * textureLod(brickReliefTex, floorAt(p) / vec2(2.4, 1.2), view_.z).r;
 }
 
 float bedShape(vec3 p) {

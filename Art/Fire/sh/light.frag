@@ -16,5 +16,5 @@ void main() {
     }
     vec2 want = vec2(dot(s.rgb, vec3(0.45, 0.45, 0.10)) - s.a, s.a) / 64.0;
     vec2 had = texture(lastTex, uv).xy;
-    color = vec4(mix(had, want, 1.0 - exp(-now.y * 16.0)), 0.0, 1.0);
+    color = vec4(mix(had, want, 1.0 - exp(-now.y * 30.0)), 0.0, 1.0);
 }
