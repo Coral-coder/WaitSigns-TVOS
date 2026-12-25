@@ -29,7 +29,7 @@ final class FireStove: @unchecked Sendable {
     private let turn = NSCondition()
     private var ready: Ready?
     /// `up`: this app is the one in front.
-    private var making = false, up = false, out = 0
+    private var making = false, up = false, out = 0, wanted = 0
     static let detail = "yule.detail.2", trying = "yule.trying.2"
 
     /// Gets it all ready in the background.
@@ -39,7 +39,9 @@ final class FireStove: @unchecked Sendable {
             guard ready == nil, !making, out == 0 else { return }
             making = true
             let t = Thread { [self] in
-                let made = autoreleasepool { try? make(widest) }
+                let made = autoreleasepool { () -> Ready? in
+                    do { return try make(widest) } catch { NSLog("Yule log: not ready ahead: %@", "\(error)"); return nil }
+                }
                 turn.withLock {
                     making = false
                     if up { ready = made }
@@ -58,6 +60,8 @@ final class FireStove: @unchecked Sendable {
         let had = turn.withLock { () -> Ready? in
             // The screen that has just been left may still be handing it back.
             let until = Date(timeIntervalSinceNow: 0.7)
+            wanted += 1
+            defer { wanted -= 1 }
             while making || (ready == nil && out > 0) { if making { turn.wait() } else if !turn.wait(until: until) { break } }
             out += 1
             defer { ready = nil }
@@ -98,6 +102,7 @@ final class FireStove: @unchecked Sendable {
         let show = Hearth.shared.take(fresh: false)
         Hearth.shared.keep(show)
         try fire.kindle(show, frames: 24)
+        fire.ready(show) { [self] in turn.withLock { wanted > 0 } }
         UserDefaults.standard.removeObject(forKey: Self.trying)
         return Ready(fire: fire, level: level)
     }
@@ -217,6 +222,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
             let s = fire.size(of: fire.detail)
             layer.drawableSize = CGSize(width: s.x, height: s.y)
         } catch {
+            NSLog("Yule log: can't be drawn: %@", "\(error)")
             if fire != nil { FireStove.shared.give(nil) }
             if isGoing { onUnfit() }
             return

@@ -10,7 +10,7 @@ func make() throws -> FireRenderer { try FireRenderer(device: device, shaders: U
 let fire = try make(); print("set up \(ms()) ms")
 var show = FireShow(seed: 5), wall = 0.0
 try fire.kindle(show, frames: 1); print("first picture \(ms()) ms")
-try fire.kindle(show, frames: 23); print("READY AFTER \(ms()) ms, all of it before it is opened")
+try fire.kindle(show, frames: 23); let q = Date(); fire.ready(show) { false }; print("logs priced in \(Int(Date().timeIntervalSince(q) * 1000)) ms"); print("READY AFTER \(ms()) ms, all of it before it is opened")
 let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 1920, height: 1080, mipmapped: false); d.usage = [.renderTarget]; d.storageMode = .private; let to = device.makeTexture(descriptor: d)!
 func one(_ f: FireRenderer, _ dt: Double, _ budget: Double) -> Double { show.advance(dt, speed: 1); show.cues.removeAll(); wall += dt; let c = f.queue.makeCommandBuffer()!
     f.tend(show, brand: false, budget: budget, c); f.draw(show, dt: dt, wall: wall, to: to, c); c.commit(); c.waitUntilCompleted(); return (c.gpuEndTime - c.gpuStartTime) * 1000 }

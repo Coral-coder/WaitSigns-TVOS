@@ -47,27 +47,77 @@ final class FireKit: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if let had = made[screen] { return had }
+        let jobs = Self.jobs(screen)
+        func all(_ from: Source) throws -> [String: MTLRenderPipelineState] {
+            Dictionary(uniqueKeysWithValues: try Self.each(jobs.count) { (jobs[$0].name, try from.pipe(jobs[$0])) })
+        }
+        var from: Source?, got: [String: MTLRenderPipelineState]?
+        if let compiled {
+            do {
+                let s = try Source(device, ready: device.makeLibrary(URL: compiled), words: [:])
+                got = try all(s)
+                from = s
+            } catch { NSLog("Yule log: fire.metallib is no use here, so its words are compiled: %@", "\(error)") }
+        }
+        func spelled() throws -> Source { try Source(device, ready: nil, words: JSONDecoder().decode([String: String].self, from: Data(contentsOf: shaders))) }
+        if got == nil {
+            let s = try spelled()
+            got = try all(s)
+            from = s
+        }
+        made[screen] = got
+        let source = from!
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            let r = Result {
+                do { return try source.pipe(Self.room) } catch {
+                    guard source.ready != nil else { throw error }
+                    return try spelled().pipe(Self.room)
+                }
+            }
+            side.withLock { last = r }
+        }
+        return got!
+    }
 
-        let ready = compiled.flatMap { try? device.makeLibrary(URL: $0) }
-        let words = ready == nil ? try JSONDecoder().decode([String: String].self, from: Data(contentsOf: shaders)) : [:]
-        let options = MTLCompileOptions()
-        options.languageVersion = .version2_3
-        func function(_ name: String) throws -> MTLFunction {
-            if let ready { if let f = ready.makeFunction(name: name) { return f } } else if let w = words[name], let f = try device.makeLibrary(source: w, options: options).makeFunction(name: name) { return f }
-            throw FireRenderer.Unfit.graphics(name)
+    private struct Job {
+        let name: String
+        var vertex = "fire_full"
+        let formats: [MTLPixelFormat]
+        var blend: (MTLBlendFactor, MTLBlendFactor)?
+    }
+    private static let four = [MTLPixelFormat](repeating: .rgba8Unorm, count: 4)
+    private static let room = Job(name: "room", formats: four, blend: (.blendAlpha, .oneMinusBlendAlpha))
+    private static func jobs(_ screen: MTLPixelFormat) -> [Job] {
+        ["push", "swell", "press", "settle", "burn", "copy"].map { Job(name: $0, formats: [.rg16Float]) }
+            + ["glow", "blur", "light", "ember", "field"].map { Job(name: $0, formats: [.rgba16Float]) }
+            + [Job(name: "wood", formats: [.rgba8Unorm]), Job(name: "keep", formats: four, blend: (.blendAlpha, .oneMinusBlendAlpha)),
+               Job(name: "scene", vertex: "fire_screen", formats: [screen]), Job(name: "spark", vertex: "fire_sparks", formats: [screen], blend: (.one, .oneMinusSourceColor))]
+    }
+
+    /// Where the shaders come from: compiled ahead of time, or their words.
+    private struct Source {
+        let device: MTLDevice, ready: MTLLibrary?, words: [String: String]
+        private var vertices: [String: MTLFunction] = [:]
+
+        init(_ device: MTLDevice, ready: MTLLibrary?, words: [String: String]) throws {
+            self.device = device
+            self.ready = ready
+            self.words = words
+            for v in ["fire_full", "fire_screen", "fire_sparks"] { vertices[v] = try function(v) }
         }
 
-        typealias Blend = (MTLBlendFactor, MTLBlendFactor)
-        let four = [MTLPixelFormat](repeating: .rgba8Unorm, count: 4), over: Blend = (.blendAlpha, .oneMinusBlendAlpha)
-        var jobs: [(name: String, vertex: String, formats: [MTLPixelFormat], blend: Blend?)] = []
-        for n in ["push", "swell", "press", "settle", "burn", "copy"] { jobs.append((n, "fire_full", [.rg16Float], nil)) }
-        for n in ["glow", "blur", "light", "ember", "field"] { jobs.append((n, "fire_full", [.rgba16Float], nil)) }
-        jobs.append(("wood", "fire_full", [.rgba8Unorm], nil))
-        jobs.append(("keep", "fire_full", four, over))
-        jobs.append(("scene", "fire_screen", [screen], nil))
-        jobs.append(("spark", "fire_sparks", [screen], (.one, .oneMinusSourceColor)))
-        let vertices = try Dictionary(uniqueKeysWithValues: ["fire_full", "fire_screen", "fire_sparks"].map { ($0, try function($0)) })
-        func pipe(_ job: (name: String, vertex: String, formats: [MTLPixelFormat], blend: Blend?)) throws -> MTLRenderPipelineState {
+        private func function(_ name: String) throws -> MTLFunction {
+            var f: MTLFunction?
+            if let ready { f = ready.makeFunction(name: name) } else if let w = words[name] {
+                let options = MTLCompileOptions()
+                options.languageVersion = .version2_3
+                f = try device.makeLibrary(source: w, options: options).makeFunction(name: name)
+            }
+            guard let f else { throw FireRenderer.Unfit.graphics(name) }
+            return f
+        }
+
+        func pipe(_ job: Job) throws -> MTLRenderPipelineState {
             let d = MTLRenderPipelineDescriptor()
             d.vertexFunction = vertices[job.vertex]
             d.fragmentFunction = try function("fire_\(job.name)")
@@ -84,13 +134,6 @@ final class FireKit: @unchecked Sendable {
             }
             return try device.makeRenderPipelineState(descriptor: d)
         }
-        DispatchQueue.global(qos: .userInitiated).async { [self] in
-            let r = Result { try pipe(("room", "fire_full", four, over)) }
-            side.withLock { last = r }
-        }
-        let all = try Self.each(jobs.count) { (jobs[$0].name, try pipe(jobs[$0])) }
-        made[screen] = Dictionary(uniqueKeysWithValues: all)
-        return made[screen]!
     }
 
     /// Does `work` for every number under `count` at once, as far as there are cores for it.
@@ -507,24 +550,43 @@ final class FireRenderer {
         return true
     }
 
-    /// Finds out what the room costs to draw, from a few lines of it, without making anything wait.
-    private func price(_ show: FireShow, _ brand: Bool) {
-        guard !pricing, let c = queue.makeCommandBuffer() else { return }
+    /// Finds out what the room costs to draw, from a few lines of it, without making anything wait. The first time a shader is
+    /// used costs extra, so it is done twice and the second one counts.
+    private func price(_ show: FireShow, _ brand: Bool) -> MTLCommandBuffer? {
+        guard !pricing, pipes["room"] != nil else { return nil }
         pricing = true
         sendPile(show, brand, look: detail.look, shrink: 1)
         let lines = 2, at = [0.22, 0.32, 0.42]
-        for y in at { roomPass(0, SIMD4(0, Int(Double(roomH) * y), roomW, lines), roomW, roomH, c) }
-        c.addCompletedHandler { [weak self] c in
-            let t = (c.gpuEndTime - c.gpuStartTime) / Double(lines * at.count) * 1.3
-            self?.level.withLock { self?.priced = t }
+        var last: MTLCommandBuffer?
+        for time in 0..<2 {
+            guard let c = queue.makeCommandBuffer() else { return nil }
+            for y in at { roomPass(0, SIMD4(0, Int(Double(roomH) * y), roomW, lines), roomW, roomH, c) }
+            if time == 1 {
+                c.addCompletedHandler { [weak self] c in
+                    let t = (c.gpuEndTime - c.gpuStartTime) / Double(lines * at.count) * 1.3
+                    self?.level.withLock { self?.priced = max(t, 1e-7) }
+                }
+            }
+            c.commit()
+            last = c
         }
-        c.commit()
+        return last
+    }
+
+    /// Gets what draws the logs ready too, unless someone is waiting to see the fire.
+    func ready(_ show: FireShow, hurry: () -> Bool) {
+        while pipes["room"] == nil {
+            if hurry() { return }
+            usleep(5000)
+            do { pipes["room"] = try FireKit.shared.room() } catch { return }
+        }
+        if !hurry() { price(show, false)?.waitUntilCompleted() }
     }
     private var pricing = false, priced = 0.0
 
     private func sendPile(_ show: FireShow, _ brand: Bool, look: Float, shrink: Float) {
-        let px = 2.45 * 2 * 0.290323 / (Float(roomW) * shrink), w = Float(surfaces["barkTex"]!.width)
-        let fine = SIMD4<Float>(log2(px * w / 0.96), log2(px * w / 3 / 0.24), log2(px * w / 2.4) + 0.2, log2(px * w))
+        let px = 2.45 * 2 * 0.290323 / (Float(roomW) * shrink), w = Float(surfaces["barkTex"]!.width), b = Float(surfaces["brickTex"]!.width)
+        let fine = SIMD4<Float>(log2(px * w / 0.96), log2(px * w / 3 / 0.24), log2(px * b / 2.4) + 1.2, log2(px * w))
         pileNumbers = show.pile.fill(steps: look, fine: simd_max(fine, .zero), brand: brand)
     }
 
@@ -542,7 +604,8 @@ final class FireRenderer {
     private func roomPass(_ look: Int, _ box: SIMD4<Int>, _ wide: Int, _ high: Int, _ cmd: MTLCommandBuffer) {
         let k = Float(max(0, look))
         let j = look < 0 ? SIMD2<Float>.zero : SIMD2(fmodf(k * 0.618034 + 0.5, 1) - 0.5, fmodf(k * 0.6494 + 0.5, 1) - 0.5)
-        set(SIMD4(j.x, j.y, 1 / Float(wide), 1 / Float(high)))
+        // Which look it is goes along: each is seen through another part of the lens.
+        set(SIMD4(j.x, j.y, 1 / Float(wide), 1 / Float(high)), sheet: Int(k))
         guard box.z > 0, box.w > 0, let e = four(next, cmd) else { return }
         e.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(wide), height: Double(high), znear: 0, zfar: 1))
         e.setScissorRect(MTLScissorRect(x: box.x, y: box.y, width: box.z, height: box.w))
@@ -594,7 +657,7 @@ final class FireRenderer {
         }
         if lineCost == 0, drawnAt > -1e8 {
             lineCost = level.withLock { priced }
-            if lineCost == 0 { return price(show, brand) }
+            if lineCost == 0 { _ = price(show, brand); return }
         }
         if drawnAt < -1e8 {
             // The first picture: all of it, timed, so later strips can be cut to fit. A little coarse, so that it is up
