@@ -33,5 +33,5 @@ cut_() { kill -INT $(cat /tmp/rec); sleep 3; kill -TERM $(cat /tmp/rec) 2>/dev/n
 run A=1 B=1; sleep 9; ask yulelog; sleep 30; note "fresh, 30 s"; ask menu; sleep 6; note "in the menu 6 s"; ask yulelog; sleep 8; note "again, 8 s"; xcrun simctl launch "$udid" com.apple.TVSettings > /dev/null 2>&1; sleep 8; note "elsewhere 8 s"; xcrun simctl launch "$udid" com.lightwave.wait > /dev/null; sleep 15; note "back 15 s"; shot back; ask menu; sleep 5; note "menu 5 s"
 run SIMCTL_CHILD_NOGPU=1 A=1; sleep 5; ask yulelog; sleep 26; note "film only, 26 s"; ask menu; sleep 4
 lim 60 xcrun simctl spawn "$udid" log show --last 6m --predicate 'process == "ParkWait" AND (eventMessage CONTAINS "Yule log" OR messageType == fault)' --style compact 2>&1 < /dev/null | cut -c1-400 | tail -160 > $out/log-a.txt
-ls ~/Library/Logs/DiagnosticReports/ | grep -i parkwait > $out/crashes.txt 2>/dev/null; for f in ~/Library/Logs/DiagnosticReports/ParkWait*; do [ -f "$f" ] && cp "$f" $out/; done; save
+cp /tmp/yule-sound.txt $out/sound.txt; ls ~/Library/Logs/DiagnosticReports/ | grep -i parkwait > $out/crashes.txt 2>/dev/null; for f in ~/Library/Logs/DiagnosticReports/ParkWait*; do [ -f "$f" ] && cp "$f" $out/; done; save
 note done; save
