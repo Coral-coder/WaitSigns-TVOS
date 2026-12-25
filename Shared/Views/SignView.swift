@@ -164,10 +164,20 @@ struct SignView: View {
         .onTapGesture { step(1, count: slides.count) }
         .onLongPressGesture { paused.toggle() }
         #endif
-        .task(id: TimerKey(paused: paused, seconds: host.signSettings.secondsPerScreen, index: index, logAlone: logAlone(slides))) {
+        .task(id: TimerKey(paused: paused, seconds: host.signSettings.secondsPerScreen, index: index)) {
             guard !paused else { return }
             try? await Task.sleep(nanoseconds: UInt64(host.signSettings.secondsPerScreen * 1_000_000_000))
             guard !Task.isCancelled else { return }
+            #if os(tvOS)
+            while let log = logToHold(buildSlides()) {
+                if log != index {
+                    index = log
+                    return  // The new screen starts its own timer.
+                }
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled else { return }
+            }
+            #endif
             step(1, count: buildSlides().count)
         }
         .onChange(of: host.jumpRequest?.stamp) { _, _ in
@@ -182,8 +192,6 @@ struct SignView: View {
         var paused: Bool
         var seconds: Double
         var index: Int
-        /// The timer stops with one screen; this starts it again when the yule log has company once more.
-        var logAlone: Bool
     }
 
     /// Changes when the Christmas look goes on or off, so everything on the sign is drawn again.
@@ -195,13 +203,14 @@ struct SignView: View {
         #endif
     }
 
-    private func logAlone(_ slides: [SignSlide]) -> Bool {
-        #if os(tvOS)
-        return slides == [.yuleLog]
-        #else
-        return false
-        #endif
+    #if os(tvOS)
+    /// Where the yule log is while every park on the sign has closed: the sign goes there and stays. The
+    /// remote and the phone can still bring up another screen, which has its turn before the log is back.
+    private func logToHold(_ slides: [SignSlide]) -> Int? {
+        guard host.christmas, Christmas.allParksClosed(host.parks.boards) else { return nil }
+        return slides.firstIndex(of: .yuleLog)
     }
+    #endif
 
     private func step(_ by: Int, count: Int) {
         guard count > 0 else { return }
@@ -278,11 +287,6 @@ struct SignView: View {
 
     private func buildSlides() -> [SignSlide] {
         let s = host.signSettings
-        #if os(tvOS)
-        if host.christmas, Christmas.logTurn == .parksClosed, Christmas.allParksClosed(host.parks.boards) {
-            return [.yuleLog]
-        }
-        #endif
         var out: [SignSlide] = []
         for screen in s.screens {
             switch screen {
@@ -314,7 +318,7 @@ struct SignView: View {
             }
         }
         #if os(tvOS)
-        if host.christmas, Christmas.logTurn == .rotation { out.append(.yuleLog) }
+        if host.christmas { out.append(.yuleLog) }
         #endif
         return out
     }

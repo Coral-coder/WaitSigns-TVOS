@@ -131,11 +131,7 @@ object SignLogic {
         photoCursor: Int,
         now: Long,
         christmas: Boolean = false,
-        logTurn: LogTurn = Christmas.LOG_TURN,
     ): List<SignSlide> {
-        if (christmas && logTurn == LogTurn.PARKS_CLOSED && Christmas.allParksClosed(boards, now)) {
-            return listOf(SignSlide.YuleLog)
-        }
         val out = ArrayList<SignSlide>()
         for (screen in settings.screens) {
             when (screen) {
@@ -163,7 +159,7 @@ object SignLogic {
                 }
             }
         }
-        if (christmas && logTurn == LogTurn.ROTATION) out.add(SignSlide.YuleLog)
+        if (christmas) out.add(SignSlide.YuleLog)
         return out
     }
 

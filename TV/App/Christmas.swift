@@ -3,16 +3,6 @@ import SwiftUI
 /// Christmas Day on the sign. Nothing is saved and no setting is touched: the app keeps asking whether
 /// it is December 25 on this Apple TV, so the look comes on at midnight and is gone at the next one.
 enum Christmas {
-    /// When the yule log is on screen.
-    enum LogTurn {
-        /// One turn in every round of the sign's screens.
-        case rotation
-        /// On its own while every park on the sign is closed; the sign as usual while any is open.
-        case parksClosed
-    }
-
-    static let logTurn = LogTurn.rotation
-
     /// The TV's own calendar day, whatever calendar the TV is set to show.
     private static var calendar: Calendar {
         var c = Calendar(identifier: .gregorian)
@@ -31,18 +21,25 @@ enum Christmas {
         return next.timeIntervalSince(date)
     }
 
-    /// True when every park on the sign has its hours for today and none is open: outside all of today's
-    /// hours (special events too), and no ride is running with a posted wait, which covers a park still
-    /// open after midnight. Hours that haven't loaded count as open, so waits keep showing.
+    /// True once every park on the sign has closed for the day (or hasn't opened yet): the yule log then
+    /// fills the TV. It takes today's real hours to say so. Hours that are missing, half given or left over
+    /// from an earlier day count as open, so the waits keep showing. A ride running with a posted wait
+    /// counts as open too, which covers a park still going after midnight.
     static func allParksClosed(_ boards: [ParkBoard], now: Date = Date()) -> Bool {
-        !boards.isEmpty && boards.allSatisfy { b in
-            b.scheduleUpdated != nil
-                && !b.hoursToday.contains { h in
-                    guard let open = h.opening else { return false }
-                    return now >= open && (h.closing.map { now < $0 } ?? true)
-                }
-                && !b.rides.contains { $0.status == .operating && $0.wait != nil }
+        // A park with nothing listed is closed today only when the others do have their hours.
+        guard boards.contains(where: { !$0.hoursToday.isEmpty }) else { return false }
+        return boards.allSatisfy { isClosed($0, now) }
+    }
+
+    private static func isClosed(_ b: ParkBoard, _ now: Date) -> Bool {
+        guard let read = b.scheduleUpdated else { return false }
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = b.timeZone
+        guard now.timeIntervalSince(read) < 3600 || c.isDate(read, inSameDayAs: now) else { return false }
+        for h in b.hoursToday {
+            guard let open = h.opening, let close = h.closing, now < open || now >= close else { return false }
         }
+        return !b.rides.contains { $0.status == .operating && $0.wait != nil }
     }
 
     /// Evergreen, holly red and candle gold.

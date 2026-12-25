@@ -4,21 +4,11 @@ import java.util.Calendar
 import java.util.GregorianCalendar
 import java.util.TimeZone
 
-/** When the yule log is on screen, on Christmas Day. */
-enum class LogTurn {
-    /** One turn in every round of the sign's screens. */
-    ROTATION,
-    /** On its own while every park on the sign is closed; the sign as usual while any is open. */
-    PARKS_CLOSED,
-}
-
 /**
  * Christmas Day on the sign. Nothing is saved and no setting is touched: every second the sign asks
  * whether it is December 25 on this TV, so the look comes on at midnight and is gone at the next one.
  */
 object Christmas {
-    val LOG_TURN = LogTurn.ROTATION
-
     /** December 25 by the TV's own date and time zone. */
     fun isOn(now: Long, zone: TimeZone = TimeZone.getDefault()): Boolean {
         val cal = GregorianCalendar(zone)
@@ -27,17 +17,21 @@ object Christmas {
     }
 
     /**
-     * True when every park on the sign has its hours for today and none is open: outside all of
-     * today's hours (special events too), and no ride is running with a posted wait, which covers a
-     * park still open after midnight. Hours that haven't loaded count as open, so waits keep showing.
+     * True once every park on the sign has closed for the day (or hasn't opened yet): the yule log then
+     * fills the TV. It takes today's real hours to say so. Hours that are missing, half given or left
+     * over from an earlier day count as open, so the waits keep showing. A ride running with a posted
+     * wait counts as open too, which covers a park still going after midnight.
      */
     fun allParksClosed(boards: List<ParkBoard>, now: Long): Boolean =
-        boards.isNotEmpty() && boards.all { b ->
-            b.scheduleUpdated != null &&
-                b.hoursToday.none { h ->
+        // A park with nothing listed is closed today only when the others do have their hours.
+        boards.any { it.hoursToday.isNotEmpty() } && boards.all { b ->
+            val read = b.scheduleUpdated
+            read != null &&
+                (now - read < 3_600_000L || ParkData.dayString(read, b.timeZone) == ParkData.dayString(now, b.timeZone)) &&
+                b.hoursToday.all { h ->
                     val open = h.opening
                     val close = h.closing
-                    open != null && now >= open && (close == null || now < close)
+                    open != null && close != null && (now < open || now >= close)
                 } &&
                 b.rides.none { it.status == RideStatus.OPERATING && it.wait != null }
         }
