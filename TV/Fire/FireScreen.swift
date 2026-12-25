@@ -369,7 +369,7 @@ private final class FireCover {
     private var work: Task<Void, Never>?
     private var hears: Any?
     /// When, in the film, the log lands, its embers are there, and it burns as it will.
-    private static let lands = 0.604, embers = 6.5, burns = 17.0
+    private static let lands = 0.604, embers = 6.5, burns = 18.7
 
     struct Tell {
         /// Called some seconds, which it is given, before the log lands.
@@ -438,26 +438,23 @@ private final class FireCover {
         stage = .embers
         if tell.ready() { return }
         stage = .making
-        while !Task.isCancelled, at() < Self.burns, player.rate != 0 || at() < Self.burns - 0.5 {
+        // What goes round and round from where the film ends, ready before it is wanted.
+        let on = AVQueuePlayer(), round = AVPlayerLayer(player: on)
+        if let url = Bundle.main.url(forResource: "burns-\(n)", withExtension: "mp4") {
+            on.isMuted = true
+            looper = AVPlayerLooper(player: on, templateItem: AVPlayerItem(url: url))
+            round.videoGravity = .resizeAspectFill
+            round.opacity = 0.01
+            add(round, nil)
+        }
+        while !Task.isCancelled, at() < Self.burns, player.rate != 0 {
             tell.burns(Float(0.15 * ease(Self.embers, Self.embers + 8, at())))
-            await wait(0.05)
+            await wait(0.02)
         }
         guard !Task.isCancelled else { return }
-        // It goes round and round from where the film ends.
-        if let url = Bundle.main.url(forResource: "burns-\(n)", withExtension: "mp4") {
-            let p = AVQueuePlayer(), l = AVPlayerLayer(player: p)
-            p.isMuted = true
-            looper = AVPlayerLooper(player: p, templateItem: AVPlayerItem(url: url))
-            l.videoGravity = .resizeAspectFill
-            l.opacity = 0.01
-            add(l, nil)
-            let until = CACurrentMediaTime() + 10
-            while !Task.isCancelled, !l.isReadyForDisplay, CACurrentMediaTime() < until { await wait(0.02) }
-            guard !Task.isCancelled else { return }
-            Self.fade(l, 0, 1, 0.4)
-            p.rate = speed
-            film = p
-        }
+        on.rate = speed
+        Self.fade(round, 0, 1, 0.1)
+        film = on
         stage = .burning
         tell.burns(0.15)
         _ = tell.ready()
