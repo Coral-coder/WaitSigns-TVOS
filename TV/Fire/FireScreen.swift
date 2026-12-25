@@ -364,7 +364,7 @@ private final class FireCover {
     let layer = CALayer()
     /// Where it has got to. The fire may take over at any but the first; at `embers` its flames have yet to come.
     private(set) var stage = Stage.making
-    private var film: AVPlayer?
+    private var film: AVPlayer?, round: AVPlayer?
     private var looper: AVPlayerLooper?
     private var work: Task<Void, Never>?
     private var hears: Any?
@@ -454,7 +454,7 @@ private final class FireCover {
         guard !Task.isCancelled else { return }
         on.rate = speed
         Self.fade(round, 0, 1, 0.1)
-        film = on
+        self.round = on
         stage = .burning
         tell.burns(0.15)
         _ = tell.ready()
@@ -501,10 +501,14 @@ private final class FireCover {
         work?.cancel()
         looper?.disableLooping()
         looper = nil
-        film?.pause()
-        film?.replaceCurrentItem(with: nil)
-        film = nil
+        if let hears { film?.removeTimeObserver(hears) }
         hears = nil
+        for p in [film, round] {
+            p?.pause()
+            p?.replaceCurrentItem(with: nil)
+        }
+        film = nil
+        round = nil
         layer.removeFromSuperlayer()
     }
 }
