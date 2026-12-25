@@ -109,7 +109,7 @@ float logShape(vec3 p, int i) {
     } else {
         vec2 f = faceAt(s);
         vec3 e = textureLod(endTex, vec2(0.5 + clamp(f.x, 0.002, 0.998) * 0.5, clamp(f.y, 0.002, 0.998)), view_.y).rgb;
-        cap = cutAt(s) + 0.0016 * (1.0 - e.g) + 0.0032 * (extra.x > 0.5 ? smoothstep(0.15, 0.7, stampAt(f, k)) : 0.0) * (1.0 - burntAt(s, i, 0.5)) + 0.02 * smoothstep(0.3, 1.0, burntAt(s, i, 0.5)) + 0.010 * burntAt(s, i, 0.5) * (fbm(f * 7.0 + k * 40.0) - 0.45);
+        cap = cutAt(s) + 0.0016 * (1.0 - e.g) + 0.0009 * (extra.x > 0.5 ? smoothstep(0.15, 0.7, stampAt(f, k)) : 0.0) * (1.0 - burntAt(s, i, 0.5)) + 0.02 * smoothstep(0.3, 1.0, burntAt(s, i, 0.5)) + 0.010 * burntAt(s, i, 0.5) * (fbm(f * 7.0 + k * 40.0) - 0.45);
     }
     // Edges worn round, more so once burnt.
     float w = 0.006 + 0.016 * b;
