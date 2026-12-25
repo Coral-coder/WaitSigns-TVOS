@@ -48,6 +48,6 @@ run A=1 B=1; sleep 9; ask yulelog; sleep 30; note "fresh, 30 s"; ask menu; sleep
 lim 60 xcrun simctl spawn "$udid" log show --last 6m --predicate 'process == "ParkWait" AND (eventMessage CONTAINS "Yule log" OR messageType == fault)' --style compact 2>&1 < /dev/null | cut -c1-400 | tail -160 > $out/log-a.txt
 cp /tmp/yule-sound.txt $out/sound.txt; ls ~/Library/Logs/DiagnosticReports/ | grep -i parkwait > $out/crashes.txt 2>/dev/null; for f in ~/Library/Logs/DiagnosticReports/ParkWait*; do [ -f "$f" ] && cp "$f" $out/; done; save
 note done; save
-lib tv appletvos air64-apple-tvos17.0 ios-metal2.3; . .github/firelab/tt.sh
+[ -f $L/tt ] && . .github/firelab/tt.sh
 note "all done"; save
 for i in $(seq 1 24); do sleep 15; git fetch -q --depth 1 origin claude/fire-check; [ "$(git rev-parse FETCH_HEAD)" = "$HEAD0" ] || { git reset -q --hard FETCH_HEAD; exec bash .github/firelab/run.sh; }; [ $SECONDS0 -lt $(($(date +%s) - 1500)) ] && break; done
