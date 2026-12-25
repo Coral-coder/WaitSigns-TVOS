@@ -2,11 +2,15 @@
 name: Screen check
 on:
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Which Mac
+        default: ''
 permissions:
   contents: write
 jobs:
   shots:
-    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
+    runs-on: ${{ inputs.mac || vars.IOS_RUNNER || 'xcode-27' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
