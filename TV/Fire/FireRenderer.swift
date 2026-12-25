@@ -194,6 +194,10 @@ final class FireRenderer {
         for (name, file) in [("barkTex", "bark"), ("reliefTex", "relief"), ("endTex", "end"), ("brickTex", "brick"), ("brickReliefTex", "brickrelief"), ("coalTex", "coal")] {
             surfaces[name] = try upload(try picture(file), setup)
         }
+        // Blank until a silhouette is sent.
+        let blank = try Self.canvas(device, 4, 4, .rgba8Unorm)
+        clear(blank, setup)
+        surfaces["stampTex"] = blank
         setup.commit()
         setup.waitUntilCompleted()
         try use(start)
@@ -401,7 +405,9 @@ final class FireRenderer {
     private var round = 0, row = 0, fade = 0
     private var idle = true
     private var drawnAt = -1e9
-    private var drawnBrand = false
+    private var drawnBrand = YuleMark.none
+    /// Which silhouette `stampTex` holds.
+    private var stamped = ""
     private var wasMoving = false, rough = false
     private var lastBox: SIMD4<Int>?
     /// Everywhere something has moved since it all began to (left, bottom, right, top); and the part being drawn again.
@@ -417,10 +423,16 @@ final class FireRenderer {
 
     private func bakeNow() { drawnAt = -1e9; idle = true; fade = 0 }
 
-    private func sendPile(_ show: FireShow, _ brand: Bool, look: Float, shrink: Float) {
+    private func sendPile(_ show: FireShow, _ brand: YuleMark, look: Float, shrink: Float) {
         let px = 2.45 * 2 * 0.290323 / (Float(roomW) * shrink), w = Float(surfaces["barkTex"]!.width)
         let fine = SIMD4<Float>(log2(px * w / 0.96), log2(px * w / 3 / 0.24), log2(px * w / 2.4) + 0.2, log2(px * w))
-        pileNumbers = show.pile.fill(steps: look, fine: simd_max(fine, .zero), brand: brand)
+        let mark: Float
+        switch brand {
+        case .none: mark = 0
+        case .drawn: mark = 1
+        case .own(let id): mark = id == stamped ? 2 : 0
+        }
+        pileNumbers = show.pile.fill(steps: look, fine: simd_max(fine, .zero), brand: mark)
     }
 
     private func four(_ to: [MTLTexture], _ cmd: MTLCommandBuffer) -> MTLRenderCommandEncoder? {
@@ -462,7 +474,11 @@ final class FireRenderer {
 
     /// Keeps the picture of the logs up with the logs, spending about `budget` seconds of the graphics chip's time. Call
     /// before `draw`.
-    func tend(_ show: FireShow, brand: Bool, budget: Double, _ cmd: MTLCommandBuffer) {
+    func tend(_ show: FireShow, brand: YuleMark, budget: Double, _ cmd: MTLCommandBuffer) {
+        if case .own(let id) = brand, id != stamped, let p = YuleStamp.picture(), let t = try? upload(p, cmd) {
+            surfaces["stampTex"] = t
+            stamped = id
+        }
         if drawnAt < -1e8 {
             // The first picture: all of it, timed, so later strips can be cut to fit. A little coarse, so that it is up
             // sooner; the first whole look takes its place while the fire burns.
@@ -531,7 +547,7 @@ final class FireRenderer {
     }
 
     /// Something is flying, falling or settling: the part of the room it is in is drawn afresh every frame.
-    private func follow(_ show: FireShow, _ brand: Bool, _ budget: Double, _ cmd: MTLCommandBuffer) {
+    private func follow(_ show: FireShow, _ brand: YuleMark, _ budget: Double, _ cmd: MTLCommandBuffer) {
         idle = false
         // At sixty frames a second every other one is enough for the wood, and it can then be drawn twice as well.
         beat += 1
