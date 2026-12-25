@@ -188,7 +188,17 @@ final class FireKit: @unchecked Sendable {
 ///
 /// Every call must come from one thread.
 final class FireRenderer {
-    enum Unfit: Error { case graphics(String) }
+    enum Unfit: LocalizedError {
+        case graphics(String)
+        var errorDescription: String? {
+            switch self {
+            case .graphics("none"): return "No graphics chip answered."
+            case .graphics("tried"): return "The app closed twice while getting it ready."
+            case .graphics("memory"): return "There wasn't enough graphics memory."
+            case .graphics(let what): return "The graphics chip couldn't do: \(what)."
+            }
+        }
+    }
 
     private struct Two {
         var a: MTLTexture
@@ -618,6 +628,27 @@ final class FireRenderer {
     var isBusy: Bool { wasMoving || rough }
     /// Seconds of the graphics chip's time that one line of the room takes, at its slowest.
     private(set) var lineCost = 0.0
+    /// What the room costs beside what was reckoned, as the graphics chip tells it: every log on makes it cost more. And what a frame
+    /// costs with none of the room in it, and what this frame's share of the room was reckoned at.
+    private var weight = 1.0, plainFrame = 0.0, reckoned = 0.0
+    private var pieces: Int { pileNumbers.prefix(Pile.pieces).reduce(0) { $0 + ($1.w > 0 ? 1 : 0) } }
+    private var costNow: Double { max(1e-7, lineCost * (0.7 + 0.3 * Double(max(1, pieces))) * level.withLock { weight }) }
+    /// Where each log stood when it was last drawn, by its number.
+    private var stood: [Double: [SIMD3<Double>]] = [:]
+    private func stand(_ show: FireShow) { stood = Dictionary(show.pile.logs.map { ($0.seed, $0.p) }) { a, _ in a } }
+
+    private func weigh(_ cmd: MTLCommandBuffer) {
+        let share = reckoned
+        cmd.addCompletedHandler { [weak self] c in
+            guard let self, c.gpuEndTime > c.gpuStartTime else { return }
+            let t = c.gpuEndTime - c.gpuStartTime
+            level.withLock {
+                if share == 0 { self.plainFrame = self.plainFrame == 0 ? t : self.plainFrame * 0.9 + t * 0.1 } else if self.plainFrame > 0, share > 0.0004 {
+                    self.weight = min(60, max(0.3, self.weight * (0.7 + 0.3 * min(6, max(0.3, (t - self.plainFrame) / share)))))
+                }
+            }
+        }
+    }
 
     private func bakeNow() { drawnAt = -1e9; idle = true; fade = 0 }
     /// The whole room is to be drawn again, a little at a time, over what is there.
@@ -731,6 +762,8 @@ final class FireRenderer {
     /// Keeps the picture of the logs up with the logs, spending about `budget` seconds of the graphics chip's time. Call
     /// before `draw`.
     func tend(_ show: FireShow, brand: Bool, budget: Double, _ cmd: MTLCommandBuffer) {
+        reckoned = 0
+        defer { weigh(cmd) }
         if owner != show.born {
             // Another fire than the one it drew last.
             if owner != 0 { bakeNow() }
@@ -740,6 +773,7 @@ final class FireRenderer {
             sendPile(show, brand, look: detail.look, shrink: 1)
             run("wood", wood, cmd, surfaces)
             drawnAt = show.time
+            stand(show)
             // The picture has no brand on it, and that is soon put right.
             drawnBrand = false
             round = 0; row = 0; col = 0; idle = true; fade = 0; rough = false; coarse = false; wasMoving = false
@@ -779,6 +813,7 @@ final class FireRenderer {
             sendPile(show, brand, look: detail.look, shrink: 1)
             run("wood", wood, cmd, surfaces)
             drawnAt = show.time
+            stand(show)
             drawnBrand = brand
             startOver()
             return
@@ -810,6 +845,7 @@ final class FireRenderer {
             sendPile(show, brand, look: detail.look, shrink: 1)
             run("wood", wood, cmd, surfaces)
             drawnAt = show.time
+            stand(show)
             drawnBrand = brand
             round = 0; row = 0; col = 0; idle = false; fade = 0
         }
@@ -822,15 +858,17 @@ final class FireRenderer {
             }
             return
         }
-        let spend = budget * (rough && !coarse ? 3 : 1), points = Int(spend / max(lineCost, 1e-7) * Double(roomW))
+        let one = costNow, spend = budget * (rough && !coarse ? 3 : 1), points = Int(spend / one * Double(roomW))
         if col == 0, points >= area.z * 2 {
             let lines = min(area.w - row, points / area.z)
             roomPass(round, SIMD4(area.x, area.y + row, area.z, lines), roomW, roomH, cmd)
+            reckoned = one * Double(lines * area.z) / Double(roomW)
             row += lines
         } else {
             // Where a whole line costs more than there is to spend, a part of a few lines.
             let tall = min(8, area.w - row), wide = min(area.z - col, max(32, points / tall))
             roomPass(round, SIMD4(area.x + col, area.y + row, wide, tall), roomW, roomH, cmd)
+            reckoned = one * Double(wide * tall) / Double(roomW)
             col += wide
             if col >= area.z { col = 0; row += tall }
         }
@@ -863,7 +901,9 @@ final class FireRenderer {
         idle = false
         // At sixty frames a second every other one is enough for the wood, and it can then be drawn twice as well.
         beat += 1
-        if detail.fps > 40, beat % 2 == 1, lastBox != nil { return }
+        // One that only burns through, or embers being raked, change slowly.
+        let calm = !show.pile.logs.contains { Pile.flies($0) }
+        if beat % (calm ? 3 : (detail.fps > 40 ? 2 : 1)) != 0, lastBox != nil { return }
         let spend = detail.fps > 40 ? budget * 2.8 : budget * 1.4
         var lo = SIMD2(9.0, 9.0), hi = SIMD2(-9.0, -9.0)
         func around(_ p: SIMD3<Double>, _ r: Double) {
@@ -872,7 +912,18 @@ final class FireRenderer {
             hi = simd_max(hi, m + near)
         }
         // Only what is really moving, so that all the rest stays as sharp as it was.
-        for l in show.pile.logs where Pile.stirs(l) { for q in l.p { around(q, 0.12) } }
+        // One that only creeps, as what lies under it burns away, is drawn again as soon as it stands somewhere else than in the picture.
+        let logs = show.pile.logs
+        for l in logs {
+            let was = stood[l.seed]
+            guard Pile.stirs(l) || was.map({ zip($0, l.p).contains { distance_squared($0, $1) > 2e-6 } }) ?? true else { continue }
+            for q in l.p + (was ?? []) { around(q, 0.12) }
+            stood[l.seed] = l.p
+        }
+        for (n, p) in stood where !logs.contains(where: { $0.seed == n }) {
+            for q in p { around(q, 0.12) }
+            stood[n] = nil
+        }
         if show.isRaking || show.pile.logs.isEmpty {
             around(SIMD3(-0.44, -0.12, 0.03), 0.10)
             around(SIMD3(0.44, -0.12, 0.03), 0.10)
@@ -885,10 +936,11 @@ final class FireRenderer {
         lastBox = box
         dirty = with(b, dirty)
         let w = b.z - b.x, h = b.w - b.y
-        let cost = lineCost * Double(h) * Double(w) / Double(roomW)
+        let cost = costNow * Double(h) * Double(w) / Double(roomW)
         let shrink = cost <= spend ? 1 : max(0.5, (spend / cost).squareRoot())
         sendPile(show, brand, look: detail.look * (shrink < 1 ? 0.8 : 1), shrink: Float(shrink))
         run("wood", wood, cmd, surfaces)
+        reckoned = cost * shrink * shrink
         let wide = Int(Double(roomW) * shrink), high = Int(Double(roomH) * shrink)
         let x = max(0, Int(Double(b.x) * shrink) - 2), y = max(0, Int(Double(b.y) * shrink) - 2)
         roomPass(-1, SIMD4(x, y, min(wide - x, Int(Double(w) * shrink) + 5), min(high - y, Int(Double(h) * shrink) + 5)), wide, high, cmd)

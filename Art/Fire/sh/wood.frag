@@ -14,7 +14,7 @@ void main() {
     vec3 dir = normalize(fwd + right * s.x * 0.290323 + up * s.y * 0.163306);
     vec3 sum = vec3(0.0);
     // Which log stands nearest here: only its flames may pass in front of it, the others' stay behind.
-    float nearest = 9.0;
+    float nearest = 9.0, fed = 0.0;
     for (int i = 0; i < 14; i++) {
         if (segA[i].w <= 0.0) break;
         vec3 a = segA[i].xyz, d = segB[i].xyz - a; float len = max(length(d), 1e-4); d /= len;
@@ -22,6 +22,7 @@ void main() {
         float along = clamp((c * dot(w, dir) - dot(w, d)) / max(1.0 - c * c, 0.05), 0.0, len);
         vec3 heart = a + d * along; float far = dot(heart - EYE, dir);
         if (length(EYE + dir * far - heart) < segA[i].w * 1.05) nearest = min(nearest, far);
+        fed += gasOf(sinceAt(0.0, 0.3, i, 0.5)) * segR[i].z;
     }
     for (int i = 0; i < 14; i++) {
         float left = segA[i].w;
@@ -40,6 +41,9 @@ void main() {
         Spot q = spotOn(p, i);
         float since = sinceAt(q.u, q.under, i, textureLod(reliefTex, skinAt(q, i), 4.0).b);
         float gas = gasOf(since) * segR[i].z * (0.15 + 0.85 * ventAt(q.u, q.v, i)) * step(abs(q.along), q.half_ + 0.005);
+        // Wood thrown on a fire doesn't smother it: the flames of what burns under and behind come up through the gaps, and round it.
+        float own = gasOf(sinceAt(0.0, 0.3, i, 0.5)) * segR[i].z;
+        if (!face) gas = max(gas, min(fed - own, 1.0) * 0.80 * smoothstep(0.36, 0.10, abs(q.u)) * (1.0 - own));
         // Over the face that shows, thin and mostly from low down; along the top and the underside, thick.
         vec3 on;
         if (face) {

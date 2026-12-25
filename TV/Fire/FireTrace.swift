@@ -21,7 +21,8 @@ final class FireTrace: @unchecked Sendable {
     func wrong(_ what: String, _ error: Error) {
         let e = error as NSError
         NSLog("Yule log: %@: %@", what, "\(error)")
-        lock.withLock { faults = Array((faults + ["\(what): \(e.localizedDescription) (\(e.domain) \(e.code))"]).suffix(4)) }
+        let line = e.domain.contains("Unfit") ? e.localizedDescription : "\(e.localizedDescription) (\(e.domain) \(e.code))"
+        lock.withLock { faults = Array((faults.filter { $0 != line } + [line]).suffix(3)) }
     }
 
     /// What the fire that is burning lags at; nil when it keeps up.
@@ -45,7 +46,7 @@ final class FireTrace: @unchecked Sendable {
         let long = s.sorted { ($0.took ?? 1e9) > ($1.took ?? 1e9) }.prefix(5).map { step in
             step.took.map { String(format: "%@ %.1f s", step.name, $0) } ?? "\(step.name) not finished"
         }
-        return (f.isEmpty ? ["No error was given."] : f).joined(separator: "\n") + "\n\n" + long.joined(separator: ", ") + "\n" + Self.box
+        return Self.box + "\n\n" + (f.isEmpty ? ["No error was given."] : f).joined(separator: "\n") + "\n\n" + long.joined(separator: ", ")
     }
 
     /// Which Apple TV this is, and what it runs.

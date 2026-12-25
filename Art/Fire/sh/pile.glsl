@@ -210,6 +210,21 @@ float logsShape(vec3 p) {
     return d;
 }
 
+// Which pieces of log a line from `o`, `len` long, comes near to, one bit to each: `more` metres beyond how thick the thickest is.
+// Along a line most of the pile is out of the way, and needn't be asked at every step.
+int nearTo(vec3 o, vec3 dir, float len, float more) {
+    int near_ = 0;
+    for (int i = 0; i < 14; i++) {
+        if (segA[i].w <= 0.0) break;
+        vec3 a = segA[i].xyz, d = segB[i].xyz - a; float long_ = max(length(d), 1e-4); d /= long_;
+        vec3 w = a - o; float c = dot(dir, d), s = clamp((c * dot(w, dir) - dot(w, d)) / max(1.0 - c * c, 0.02), 0.0, long_);
+        float t = clamp(dot(a + d * s - o, dir), 0.0, len);
+        s = clamp(dot(o + dir * t - a, d), 0.0, long_);
+        if (length(o + dir * t - a - d * s) < segB[i].w * 1.62 + more) near_ |= 1 << i;
+    }
+    return near_;
+}
+
 float shape(vec3 p) { return min(min(logsShape(p) * 0.72, grateShape(p)), min(bedShape(p), wallShape(p))); }
 
 // A log as a shadow sees it: its girth and length and how thin it has burnt, without its bark.
@@ -228,8 +243,8 @@ float logPlain(vec3 p, int i) {
 }
 
 // What throws shadows and hides light: everything but the walls, which only catch it.
-float blocks(vec3 p) {
+float blocks(vec3 p, int of) {
     float d = min(grateShape(p), bedShape(p));
-    for (int i = 0; i < 14; i++) { if (segA[i].w <= 0.0) break; d = min(d, logPlain(p, i)); }
+    for (int i = 0; i < 14; i++) { if (segA[i].w <= 0.0) break; if ((of >> i & 1) != 0) d = min(d, logPlain(p, i)); }
     return d;
 }
