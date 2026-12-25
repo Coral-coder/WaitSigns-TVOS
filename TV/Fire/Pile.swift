@@ -24,7 +24,7 @@ struct Log {
     var roll = 0.0
     var spin = 0.0
     var down = true
-    /// It is being burnt through while you wait.
+    /// It is being burnt through while you wait, or is set light to by one that is.
     var racing = false
 
     init(seed: Double, yaw: Double, at: SIMD3<Double>, age: Double = 0) {
@@ -204,8 +204,12 @@ struct Pile {
         touched = true
         var on = false
         for i in logs.indices {
-            logs[i].racing = logs[i].seed == seed && logs[i].age < 1.05
-            guard logs[i].racing else { continue }
+            let it = logs[i].seed == seed && logs[i].age < 1.05
+            // Such a blaze sets light to what lies on it, or the fire would be out once this one is gone.
+            let caught = !it && seed != nil && logs[i].down && logs[i].age < 0.09
+            logs[i].racing = it || caught
+            if caught { logs[i].age += share * 0.10 }
+            guard it else { continue }
             logs[i].age += share
             coal = min(0.075, coal + share * 0.014)
             heat = min(1, heat + share)

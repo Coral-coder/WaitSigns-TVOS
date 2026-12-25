@@ -43,7 +43,8 @@ void main() {
         float gas = gasOf(since) * segR[i].z * (0.15 + 0.85 * ventAt(q.u, q.v, i)) * step(abs(q.along), q.half_ + 0.005);
         // Wood thrown on a fire doesn't smother it: the flames of what burns under and behind come up through the gaps, and round it.
         float own = gasOf(sinceAt(0.0, 0.3, i, 0.5)) * segR[i].z;
-        if (!face) gas = max(gas, min(fed - own, 1.0) * 0.80 * smoothstep(0.36, 0.10, abs(q.u)) * (1.0 - own));
+        // One still in the air has yet to be touched by the fire.
+        if (!face && segR[i].z > 0.0) gas = max(gas, min(fed - own, 1.0) * 0.80 * smoothstep(0.36, 0.10, abs(q.u)) * (1.0 - own));
         // Over the face that shows, thin and mostly from low down; along the top and the underside, thick.
         vec3 on;
         if (face) {
