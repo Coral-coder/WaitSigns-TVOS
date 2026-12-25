@@ -15,6 +15,7 @@ udid=$(xcrun simctl list devices available | grep -E "Apple TV" | grep 4K | tail
 (xcrun -sdk macosx metal --version || { note "no Metal compiler, fetching it"; lim 420 xcodebuild -downloadComponent MetalToolchain; }) > $out/toolchain.txt 2>&1 < /dev/null; note "Metal compiler: $(xcrun -sdk macosx metal --version 2>&1 | head -1)"
 lib() { rm -rf /tmp/m-$1; mkdir -p /tmp/m-$1; python3 -c "import json;[open('/tmp/m-$1/%s.metal'%k,'w').write(v) for k,v in json.load(open('$F/Art/fire-shaders.json')).items()]"
   for m in /tmp/m-$1/*.metal; do xcrun -sdk $2 metal -std=$4 -target $3 -c "$m" -o "${m%.metal}.air" 2>&1 | grep -A3 error; done; xcrun -sdk $2 metallib /tmp/m-$1/*.air -o $out/fire-$1.metallib 2>&1 | tail -3; note "compiled for $1: $(stat -f %z $out/fire-$1.metallib)"; }
+. .github/firelab/tt.sh
 lib sim appletvsimulator air64-apple-tvos17.0-simulator ios-metal2.3; cp $out/fire-sim.metallib $F/Art/fire.metallib; wait $gen
 # Only here: loading held up by SLOW seconds.
 sed -i '' -e 's/^        let level = min(FireDetail.all.count - 1, max(0, UserDefaults/        if let n = ProcessInfo.processInfo.environment["SLOW"].flatMap(UInt32.init) { sleep(n) }; if ProcessInfo.processInfo.environment["NOGPU"] != nil { throw FireRenderer.Unfit.graphics("lab") }\
