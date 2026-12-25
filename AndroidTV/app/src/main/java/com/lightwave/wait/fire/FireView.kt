@@ -9,6 +9,7 @@ import android.opengl.EGLContext
 import android.opengl.EGLDisplay
 import android.opengl.EGLExt
 import android.opengl.EGLSurface
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Choreographer
@@ -91,6 +92,7 @@ class FireView(context: Context, private val fresh: Boolean, private val unfit: 
         private val renderer = FireRenderer(
             { name -> assets.open("fire/$name").use { it.readBytes().toString(Charsets.UTF_8) } },
             { name -> picture(name) },
+            listens = Build.VERSION.SDK_INT >= 24,
         )
         private val sound = FireSound(assets)
         private lateinit var show: FireShow

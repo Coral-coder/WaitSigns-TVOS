@@ -1,5 +1,6 @@
 package com.lightwave.wait.fire
 
+import android.annotation.TargetApi
 import android.opengl.GLES30 as GL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -40,9 +41,10 @@ class Pixels(val w: Int, val h: Int, val rgb: ByteBuffer)
  * ray; that is slow, so it is done a strip at a time and kept, along with how each part of the fire would
  * light it, and every frame is lit afresh from the flames of that moment.
  *
- * Every call must come from the one thread that holds the drawing surface.
+ * Every call must come from the one thread that holds the drawing surface. [listens] is whether this Android can
+ * hand back how bright the flames are without stopping to wait for it (7.0 and later).
  */
-class FireRenderer(private val source: (String) -> String, private val picture: (String) -> Pixels) {
+class FireRenderer(private val source: (String) -> String, private val picture: (String) -> Pixels, private val listens: Boolean) {
     /** Thrown when this TV's graphics can't do it. */
     class Unfit(what: String) : Exception(what)
 
@@ -336,7 +338,7 @@ class FireRenderer(private val source: (String) -> String, private val picture: 
             from = blur.a
         }
         run("light", light.b, "glowTex", glow.a, "lastTex", light.a); light.flip()
-        listen()
+        if (listens) listen() else strength = (0.05 + 0.32 * show.pile.logs.sumOf { it.hot * (1 - 0.6 * it.age) }).toFloat()
 
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, fbo)
         GL.glViewport(0, 0, w, h)
@@ -355,6 +357,7 @@ class FireRenderer(private val source: (String) -> String, private val picture: 
     }
 
     /** Reads how bright the fire is without making the graphics chip wait. */
+    @TargetApi(24)
     private fun listen() {
         if (readSync != 0L) {
             val got = GL.glClientWaitSync(readSync, 0, 0)
