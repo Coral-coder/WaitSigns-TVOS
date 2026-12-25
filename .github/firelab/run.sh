@@ -1,6 +1,7 @@
 #!/bin/bash
 # CHECK BRANCH ONLY, never merged: runs the real Apple TV app in the simulator and saves what its screen shows.
 set -uo pipefail
+[ -f .github/firelab/send ] && exec bash .github/firelab/send.sh
 best=$(ls -d /Applications/Xcode*.app | grep -iv beta | sort -V | tail -1); sudo xcode-select -s "$best/Contents/Developer"
 out=/tmp/lab; rm -rf $out; mkdir -p $out
 lim() { local t=$1; shift; perl -e 'alarm shift; exec @ARGV' "$t" "$@"; }

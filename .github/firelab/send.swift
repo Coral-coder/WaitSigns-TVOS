@@ -3,7 +3,7 @@ import Network
 // Finds the Apple TV app as the iPhone app does and sends it a silhouette with the iPhone app's own code.
 setvbuf(stdout, nil, _IOLBF, 0)
 let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])), remove = CommandLine.arguments.count > 2
-let sender = StampSender()
+let sender = MainActor.assumeIsolated { StampSender() }
 let b = NWBrowser(for: .bonjour(type: "_parkwait._tcp", domain: nil), using: .tcp)
 b.stateUpdateHandler = { print("browser \($0)") }
 b.browseResultsChangedHandler = { r, _ in print("found \(r.map { "\($0.endpoint)" })"); Task { @MainActor in sender.found(r.map(\.endpoint)) } }

@@ -132,6 +132,12 @@ void main() {
         float flake = fbm(vec2(sp.u * 62.0, sp.v * 27.0) + num * 31.0) * 0.6 + vnoise(vec2(sp.u * 210.0, sp.v * 95.0)) * 0.4;
         glow *= mix(1.0, 0.10 + 1.25 * smoothstep(0.34, 0.66, flake), 0.85 * smoothstep(0.10, 0.35, b));
         open = mix(0.45, 1.0, smoothstep(0.25, 0.75, mix(rel.r, rel.g, ch)));
+        // A ridge in the bark can turn towards a flame the log itself stands in front of. It leans back to the way the log
+        // faces there, so that flames behind it light its edge and not its front.
+        if (!capped) {
+            vec3 d = normalize(segB[at].xyz - segA[at].xyz), o = p - segA[at].xyz;
+            n = normalize(mix(normalize(o - d * dot(o, d)), n, 0.50));
+        }
     } else if (near == dg) {
         float rust = fbm(p.xy * 26.0 + p.z * 31.0);
         c = mix(vec3(0.020, 0.019, 0.019), vec3(0.075, 0.038, 0.022), smoothstep(0.5, 0.75, rust));

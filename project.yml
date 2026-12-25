@@ -9,7 +9,7 @@ options:
 settings:
   base:
     MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "23"
+    CURRENT_PROJECT_VERSION: "25"
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: ""
     PRODUCT_BUNDLE_IDENTIFIER: com.lightwave.wait
@@ -92,7 +92,26 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+  StampUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: .github/firelab/ui
+    dependencies:
+      - target: ParkWait-iOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lightwave.wait.uitests
+        PRODUCT_NAME: StampUITests
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
+  Stamp:
+    build:
+      targets:
+        ParkWait-iOS: all
+        StampUITests: [test]
+    test:
+      targets: [StampUITests]
   ParkWait-tvOS:
     build:
       targets:
