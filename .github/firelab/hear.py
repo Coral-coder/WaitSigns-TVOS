@@ -10,6 +10,6 @@ put("                m.mix(l, r, n, heard: heard)\n", """                m.mix(l
                 heardN += n; for k in 0..<n { heardP = max(heardP, abs(l[k])) }
                 if heardN > 96000 { NSLog("Yule log sound: 2 s, peak %f", heardP); heardN = 0; heardP = 0 }
 """)
-put("            let node = AVAudioSourceNode", "            var heardN = 0, heardP: Float = 0\n            let node = AVAudioSourceNode")
+put("            let node = AVAudioSourceNode", "            nonisolated(unsafe) var heardN = 0; nonisolated(unsafe) var heardP: Float = 0\n            let node = AVAudioSourceNode")
 put("            wanted = false\n", "            wanted = false\n            NSLog(\"Yule log sound: stop\")\n")
 open(p, "w").write(s)
