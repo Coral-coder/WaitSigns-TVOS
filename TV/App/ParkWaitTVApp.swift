@@ -18,6 +18,7 @@ struct ParkWaitTVApp: App {
                 }
                 .onChange(of: phase) { _, new in
                     if new == .active {
+                        model.checkDate()
                         model.server.refreshAddresses()
                         model.parks.refreshNow()
                     } else {
@@ -35,7 +36,7 @@ struct RootView: View {
         Group {
             switch model.route {
             case .sign: SignView(host: model)
-            case .menu: MenuView()
+            case .menu: MenuView().id(model.christmas)
             case .show(let id): ShowPlayerView(showId: id).id(id)
             case .stream(let id): StreamPlayerView(streamId: id).id(id)
             case .multiview: MultiviewView()

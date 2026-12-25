@@ -5,12 +5,18 @@ import SwiftUI
 
 /// Swagged ribbons with pennants across the top of the sign, swaying slowly. Drawn in code.
 struct Streamers: View {
+    #if os(tvOS)
+    // Read afresh each time: on Apple TV the colours change for Christmas Day while the app runs.
+    private static var colors: [Color] { [Theme.gold, Theme.teal, Theme.rose, Color(red: 0.62, green: 0.52, blue: 1.0)] }
+    #else
     private static let colors: [Color] = [Theme.gold, Theme.teal, Theme.rose, Color(red: 0.62, green: 0.52, blue: 1.0)]
+    #endif
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1.0 / 20)) { ctx in
             Canvas { g, size in
                 let t = ctx.date.timeIntervalSinceReferenceDate
+                let colors = Self.colors
                 let swags = 4
                 let w = size.width / CGFloat(swags)
                 for row in 0..<2 {
@@ -26,7 +32,7 @@ struct Streamers: View {
                         var ribbon = Path()
                         ribbon.move(to: a)
                         ribbon.addQuadCurve(to: b, control: c)
-                        let color = Self.colors[(i + row * 2) % Self.colors.count]
+                        let color = colors[(i + row * 2) % colors.count]
                         g.stroke(ribbon, with: .color(color.opacity(0.9)), style: StrokeStyle(lineWidth: row == 0 ? 7 : 5, lineCap: .round))
                         // Pennants hanging along the curve.
                         let flags = 7
@@ -43,7 +49,7 @@ struct Streamers: View {
                             tri.addLine(to: CGPoint(x: half, y: 0))
                             tri.addLine(to: CGPoint(x: 0, y: len))
                             tri.closeSubpath()
-                            let fc = Self.colors[(k + i + row) % Self.colors.count]
+                            let fc = colors[(k + i + row) % colors.count]
                             g.drawLayer { l in
                                 l.translateBy(x: p.x, y: p.y)
                                 l.rotate(by: .radians(Double(angle) + Double(flutter)))
