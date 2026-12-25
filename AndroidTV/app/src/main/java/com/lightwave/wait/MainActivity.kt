@@ -25,6 +25,8 @@ class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private var sign: SignView? = null
     private var menu: MenuView? = null
+    /** Whether [menu] was made in the Christmas colours; it is made again once they have changed. */
+    private var menuChristmas = false
     private var current: RouteView? = null
     private var shown: Route? = null
     private var resumed = false
@@ -78,7 +80,10 @@ class MainActivity : Activity() {
         root.removeAllViews()
         val next: RouteView = when (route) {
             Route.Sign -> sign ?: SignView(this, model, File(cacheDir, "tiles"), "ParkPulseAndroidTV/${app.version}").also { sign = it }
-            Route.Menu -> menu ?: MenuView(this, app).also { menu = it }
+            Route.Menu -> menu?.takeIf { menuChristmas == Tint.christmas } ?: MenuView(this, app).also {
+                menu = it
+                menuChristmas = Tint.christmas
+            }
             Route.Multiview -> MultiviewView(this, model)
             is Route.Show -> ShowPlayerView(this, model, route.id)
             is Route.Stream -> StreamPlayerView(this, model, route.id)
