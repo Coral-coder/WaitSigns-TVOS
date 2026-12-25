@@ -6,30 +6,27 @@
 in vec2 uv;
 out vec4 color;
 
-const vec3 EYE = vec3(0.0, -2.62, 0.50);
-const vec2 SEEN = vec2(1.5213, 0.8557);
-const vec2 SEEN_AT = vec2(-0.76065, -0.0560);
-const vec3 SHEETS = vec3(0.165, 0.0, -0.262);
 
 void main() {
     vec2 m = BOX_AT + uv * BOX;
     vec2 s = ((m - SEEN_AT) / SEEN) * 2.0 - 1.0;
-    vec3 fwd = normalize(vec3(0.0, 0.0, 0.375) - EYE), right = vec3(1, 0, 0), up = cross(right, fwd);
+    vec3 fwd = normalize(AIM - EYE), right = vec3(1, 0, 0), up = cross(right, fwd);
     vec3 dir = normalize(fwd + right * s.x * 0.290323 + up * s.y * 0.163306);
     vec3 sum = vec3(0.0);
     // Which log stands nearest here: only its flames may pass in front of it, the others' stay behind.
-    float nearest = 9.0;
-    for (int i = 0; i < 6; i++) {
-        if (segA[i].w <= 0.0) continue;
+    float nearest = 9.0, fed = 0.0;
+    for (int i = 0; i < 14; i++) {
+        if (segA[i].w <= 0.0) break;
         vec3 a = segA[i].xyz, d = segB[i].xyz - a; float len = max(length(d), 1e-4); d /= len;
         vec3 w = a - EYE; float c = dot(dir, d);
         float along = clamp((c * dot(w, dir) - dot(w, d)) / max(1.0 - c * c, 0.05), 0.0, len);
         vec3 heart = a + d * along; float far = dot(heart - EYE, dir);
         if (length(EYE + dir * far - heart) < segA[i].w * 1.05) nearest = min(nearest, far);
+        fed += gasOf(sinceAt(0.0, 0.3, i, 0.5)) * segR[i].z;
     }
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 14; i++) {
         float left = segA[i].w;
-        if (left <= 0.0) continue;
+        if (left <= 0.0) break;
         vec3 a = segA[i].xyz, d = segB[i].xyz - a; float len = max(length(d), 1e-4); d /= len;
         // Where the line of sight passes closest to the heart of the log.
         vec3 w = a - EYE; float c = dot(dir, d);
@@ -44,11 +41,15 @@ void main() {
         Spot q = spotOn(p, i);
         float since = sinceAt(q.u, q.under, i, textureLod(reliefTex, skinAt(q, i), 4.0).b);
         float gas = gasOf(since) * segR[i].z * (0.15 + 0.85 * ventAt(q.u, q.v, i)) * step(abs(q.along), q.half_ + 0.005);
+        // Wood thrown on a fire doesn't smother it: the flames of what burns under and behind come up through the gaps, and round it.
+        float own = gasOf(sinceAt(0.0, 0.3, i, 0.5)) * segR[i].z;
+        // One still in the air has yet to be touched by the fire.
+        if (!face && segR[i].z > 0.0) gas = max(gas, min(fed - own, 1.0) * 0.80 * smoothstep(0.36, 0.10, abs(q.u)) * (1.0 - own));
         // Over the face that shows, thin and mostly from low down; along the top and the underside, thick.
         vec3 on;
         if (face) {
             float edge = 1.0 - smoothstep(0.0, 0.010, r - miss);
-            on = (p.y > SHEETS.x ? vec3(1, 0, 0) : (p.y > SHEETS.y ? vec3(0, 1, 0) : vec3(0, 0, 1))) * mix(0.09, 0.62, smoothstep(-0.5, 0.6, q.under));
+            on = (p.y > SHEETS.x ? vec3(1, 0, 0) : (p.y > SHEETS.y ? vec3(0, 1, 0) : vec3(0, 0, 1))) * 0.28 * smoothstep(0.0, 0.85, q.under);
             on = max(on, exp(-pow2(vec3(0.165, 0.0, -0.185) - heart.y) / 0.020) * edge);
         } else {
             float skin = (miss - r) / 0.014;

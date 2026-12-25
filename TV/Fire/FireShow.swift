@@ -28,8 +28,9 @@ struct FireShow {
     static let step = 1.0 / 60
     /// The most pops that show at once.
     static let most = 12
-    /// How many fours of numbers the shaders are sent: two for each pop, and two for the poker.
-    static let numbers = most * 2 + 2
+    /// How many fours of numbers the shaders are sent: two for each pop, two for the poker, and two for
+    /// who lives in the embers.
+    static let numbers = most * 2 + 4
 
     private var rng: Chance
     private(set) var pile: Pile
@@ -59,6 +60,32 @@ struct FireShow {
         pile = Pile(seed: seed)
     }
 
+    /// The log that is being burnt through, by its seed.
+    private var racing: Double?
+    /// Seconds it takes to burn a whole log through, and how far it has got up to speed.
+    private static let race = 7.0
+    private var haste = 0.0
+
+    /// Burns the oldest log through for as long as `on`, one log to a press.
+    mutating func burnThrough(_ on: Bool, _ real: Double) {
+        guard on else {
+            if racing != nil { racing = nil; pile.race(nil, 0) }
+            haste = 0
+            return
+        }
+        if haste == 0 { racing = pile.oldest }
+        haste = min(1, haste + real / 0.8)
+        guard racing != nil else { return }
+        if !pile.race(racing, haste * real / Self.race) { racing = nil }
+    }
+
+    /// The poker is in the embers; and how they flare up from it, 0...1.
+    var isRaking: Bool { switch stroke?.deed { case .stoke, .sweep: return true; default: return false } }
+    private(set) var flare = 0.0
+
+    /// Who lives in the embers.
+    private(set) var imp = Imp()
+
     /// Moves the fire on by `real` seconds on the wall.
     mutating func advance(_ real: Double, speed: Double) {
         let dt = real * speed
@@ -72,6 +99,9 @@ struct FireShow {
             for e in events { felt(e) }
         }
         work()
+        flare = max(0, flare - real / 6)
+        imp.near = pile.heaped
+        imp.live(real, cold: pile.isOut || pile.heat < 0.35)
         plan(speed)
         while let p = coming.first, p.due <= time { pops.insert(p, at: 0); coming.removeFirst() }
         while pops.count > Self.most {
@@ -84,7 +114,7 @@ struct FireShow {
         pops.removeAll { now - $0.due > 0.8 + 2.0 * Double($0.strength) }
     }
 
-    /// Throws a log on. False when there are three already.
+    /// Throws a log on. False when the rack is full.
     mutating func toss(_ power: Double, speed: Double) -> Bool {
         guard pile.toss(power) else { return false }
         // Where it will land is already settled, so its thud can be set off ahead of time.
@@ -103,7 +133,7 @@ struct FireShow {
 
     // MARK: The poker
 
-    private enum Deed { case poke(Double), settle, rake }
+    private enum Deed { case poke(Double), stoke, sweep }
     private struct Stroke {
         let deed: Deed
         /// The log it goes to, by its seed, and where it touches.
@@ -127,17 +157,15 @@ struct FireShow {
         return true
     }
 
-    /// Settles the logs. When they have all burnt away it sweeps the ash off the embers and rakes them together instead.
+    /// Stokes the embers: rakes them together from both sides, so that they flare up.
     @discardableResult
-    mutating func settle() -> Bool {
+    mutating func stoke() -> Bool { rake(.stoke) }
+    /// Sweeps the ash off them, and off the hearth.
+    @discardableResult
+    mutating func sweep() -> Bool { rake(.sweep) }
+    private mutating func rake(_ deed: Deed) -> Bool {
         guard stroke == nil else { return false }
-        if let l = pile.logs.filter({ $0.down && $0.age < 1 }).max(by: { $0.p[1].z < $1.p[1].z }) {
-            let a = l.broke ? l.p[2] : l.p[0]
-            stroke = Stroke(deed: .settle, on: l.seed, touch: a + (l.p[3] - a) * 0.62 + SIMD3(0, -0.55, 0.84) * l.left, began: time)
-            return true
-        }
-        guard pile.isOut else { return false }
-        stroke = Stroke(deed: .rake, on: nil, touch: SIMD3(0, -0.05, 0.05), began: time)
+        stroke = Stroke(deed: deed, on: nil, touch: SIMD3(0, -0.05, 0.05), began: time)
         return true
     }
 
@@ -162,33 +190,33 @@ struct FireShow {
                 s.done = 1
                 pile.shove(s.on, SIMD3(way * 0.75, 0.10, 0.22), turn: way * 1.5)
                 stir(c.x, 9)
+                imp.startle(1)
             }
             if t > 1.05 { stroke = nil }
-        case .settle:
-            let lift = ease(0.32, 0.46, t) * (1 - ease(0.46, 0.60, t))
-            reach(ease(0, 0.32, t) * (1 - ease(0.72, 1.12, t)), c + SIMD3(0, 0, 0.018 * lift - 0.020 * ease(0.46, 0.60, t)))
-            if t > 0.34, s.done == 0 {
-                s.done = 1
-                // Up a little and down again, back towards the middle.
-                let on = pile.logs.filter(\.down)
-                let mid = on.reduce(0) { $0 + 0.5 * ($1.p[0].x + $1.p[3].x) } / Double(max(1, on.count))
-                pile.shove(nil, SIMD3(-mid * 3, 0, 0.62), turn: 1.2)
-            }
-            if t > 0.50, s.done == 1 { s.done = 2; stir(c.x, 12) }
-            if t > 1.12 { stroke = nil }
-        case .rake:
-            // Across and back to clear the ash, then in from each side to heap the embers.
-            let there = 0.31 - 0.62 * ease(0.40, 1.15, t) + 0.62 * ease(1.25, 1.95, t)
-            let x = there - 0.25 * ease(2.05, 2.70, t) - 0.37 * ease(2.78, 3.05, t) + 0.25 * ease(3.10, 3.75, t)
-            let y = -0.115 + 0.055 * ease(1.15, 1.30, t) + 0.03 * ease(1.95, 2.05, t)
-            let z = 0.034 + pile.coal * 0.5 + 0.05 * ease(2.70, 2.86, t) * (1 - ease(2.94, 3.10, t))
-            reach(ease(0, 0.40, t) * (1 - ease(3.80, 4.25, t)), SIMD3(x, y, z))
-            pile.rake(to: t < 0.40 ? 9 : (t < 1.15 ? x : -9), heap: 0.5 * ease(2.05, 2.70, t) + 0.5 * ease(3.10, 3.75, t), air: 0.006)
-            if t > 0.45, t < 3.70, t > s.next {
-                s.next = t + 0.10 + 0.16 * rng.next()
-                decide(time + lead + 0.02, SIMD3(x, y, z + 0.02), 0.08 + 0.30 * rng.next(), up: 0.8)
-            }
-            if t > 4.25 { pile.clear(); stroke = nil }
+        case .stoke:
+            // In from each side, to heap them.
+            let x = 0.31 - 0.25 * ease(0.40, 1.00, t) - 0.37 * ease(1.08, 1.34, t) + 0.25 * ease(1.38, 1.98, t)
+            let z = 0.034 + pile.coal * 0.5 + 0.05 * ease(1.00, 1.14, t) * (1 - ease(1.24, 1.38, t))
+            reach(ease(0, 0.40, t) * (1 - ease(2.02, 2.45, t)), SIMD3(x, -0.03, z))
+            pile.rake(to: 9, heap: 0.5 * ease(0.40, 1.00, t) + 0.5 * ease(1.38, 1.98, t), air: 0.010)
+            sparks(SIMD3(x, -0.03, z), from: 0.45, to: 1.95, 0.09)
+            if t > 0.45, t < 2.0 { flare = min(1, flare + 0.03) }
+            if t > 0.5, s.done == 0 { s.done = 1; imp.startle(0.6) }
+            if t > 2.45 { stroke = nil }
+        case .sweep:
+            // Across and back.
+            let x = 0.33 - 0.66 * ease(0.40, 1.20, t) + 0.66 * ease(1.30, 2.05, t)
+            let y = -0.150 + 0.055 * ease(1.20, 1.32, t), z = 0.030 + pile.coal * 0.4
+            reach(ease(0, 0.40, t) * (1 - ease(2.10, 2.55, t)), SIMD3(x, y, z))
+            pile.rake(to: t < 0.40 ? 9 : (t < 1.20 ? x : -9), heap: 0, air: 0.003)
+            sparks(SIMD3(x, y, z), from: 0.45, to: 2.05, 0.22)
+            if t > 0.5, s.done == 0 { s.done = 1; imp.startle(0.6) }
+            if t > 2.55 { pile.clear(); stroke = nil }
+        }
+        func sparks(_ at: SIMD3<Double>, from: Double, to: Double, _ gap: Double) {
+            guard t > from, t < to, t > s.next else { return }
+            s.next = t + gap + 0.16 * rng.next()
+            decide(time + lead + 0.02, at + SIMD3(0, 0, 0.02), 0.08 + 0.30 * rng.next(), up: 0.8)
         }
     }
 
@@ -242,6 +270,7 @@ struct FireShow {
 
     /// Wood landing or breaking: embers and sparks fly, and it goes on crackling for a moment.
     private mutating func felt(_ e: Pile.Event) {
+        imp.startle(e.broke ? 1 : 0.5 + 0.5 * e.strength)
         let n = e.broke ? 5 : 4 + Int(5 * e.strength)
         // The sparks come out of what was burning already, not out of the wood that has just come.
         guard let hit = alight(e.at.x) else { return }
@@ -332,6 +361,66 @@ struct FireShow {
             out[Self.most * 2] = SIMD4(Float(tip.x), Float(tip.y), Float(tip.z), 1)
             out[Self.most * 2 + 1] = SIMD4(Float(hand.x), Float(hand.y), Float(hand.z), 0)
         }
+        (out[Self.most * 2 + 2], out[Self.most * 2 + 3]) = imp.fill()
         return (out, n)
+    }
+}
+
+/// The little lump of coal with flames for hair who lives in the embers. He sits sunk in among coals much like
+/// himself, where you have to look for him: peeps out, looks about, blinks, ducks, and comes up again somewhere else. A log landing or the poker
+/// makes him jump; when the fire dies down he huddles, half asleep.
+struct Imp {
+    /// The places he comes up in, in the shaders' metres across and up the picture.
+    private static let nooks: [SIMD2<Double>] = [SIMD2(0.245, -0.008), SIMD2(-0.205, -0.006), SIMD2(0.335, -0.018), SIMD2(0.075, -0.006), SIMD2(-0.345, -0.018)]
+    private var rng = Chance(UInt64.random(in: 0...UInt64.max))
+    private var nook = 0
+    /// How far the embers he sits among are raked together.
+    var near = 0.0
+    /// How far out he is, and means to be; how he feels, from -1 (cold) by way of 0 to 1 (startled).
+    private var out = 0.0, want = 0.0, mood = 0.0, cold = 0.0, fright = 0.0
+    private var look = SIMD2<Double>.zero, eyes = SIMD2<Double>.zero
+    private var clock = 0.0, next = 6.0, glance = 0.0, blink = 0.0, blinkAt = 2.0
+
+    /// Something made him jump: a big one and he is gone for a while.
+    mutating func startle(_ by: Double) {
+        guard out > 0.2 else { return }
+        fright = max(fright, by)
+        glance = clock + 1.2
+        eyes = SIMD2((rng.next() - 0.5) * 0.8, 1)
+        if by > 0.8 { next = clock + 0.45 }
+    }
+
+    mutating func live(_ dt: Double, cold isCold: Bool) {
+        clock += dt
+        if clock > next {
+            if want > 0 {
+                // Down he goes, and stays there for a bit.
+                want = 0
+                next = clock + 5 + 14 * rng.next()
+            } else {
+                nook = (nook + 1 + Int(rng.next() * Double(Self.nooks.count - 1))) % Self.nooks.count
+                want = rng.next() < 0.3 ? 0.62 : 1
+                next = clock + 9 + 16 * rng.next()
+            }
+        }
+        cold += ((isCold ? 1 : 0) - cold) * (1 - exp(-dt / 3))
+        fright = max(0, fright - dt / 1.1)
+        mood = fright > 0.02 ? fright : -cold
+        // Up slowly, down in a flash.
+        out += (want - out) * (1 - exp(-dt / (want > out ? 0.45 : 0.10)))
+        if clock > glance {
+            glance = clock + 0.7 + 2.6 * rng.next()
+            // Mostly at the fire or at you, now and then somewhere else.
+            eyes = rng.next() < 0.4 ? .zero : SIMD2(rng.next() * 2 - 1, (rng.next() - 0.35) * 1.4)
+        }
+        look += (eyes - look) * (1 - exp(-dt / 0.07))
+        if clock > blinkAt { blink = 1; blinkAt = clock + (rng.next() < 0.2 ? 0.28 : 1.6 + 4 * rng.next()) }
+        blink = max(0, blink - dt / 0.16)
+    }
+
+    func fill() -> (SIMD4<Float>, SIMD4<Float>) {
+        let at = Self.nooks[nook], hop = fright > 0.02 ? 0.006 * abs(sin(fright * 7)) : 0
+        let open = (1 - 0.55 * cold) * (1 - min(1, 2 * min(blink, 1 - blink) * 1.3))
+        return (SIMD4(Float(at.x * (1 - 0.5 * near)), Float(at.y + hop), Float(out), Float(mood)), SIMD4(Float(look.x), Float(look.y), Float(open), Float(max(fright, cold * 0.5))))
     }
 }

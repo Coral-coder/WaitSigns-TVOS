@@ -5,13 +5,20 @@ precision highp sampler2D;
 layout(std140) uniform Frame {
     vec4 grid;     // 1 / air grid, 1 / flame grid
     vec4 now;      // seconds, step, this sheet of flame (0 back, 1 middle, 2 front), a number for this run
-    vec4 view;     // slow wander of the picture (x, y), its scale, screen width / height
+    vec4 view;     // slow wander of the picture (x, y), its scale (in push and burn: how tall the flames stand), screen width / height
     vec4 mood;     // vigour (in scene.frag: the dusk in the room before the fire has caught), how bright a fire the eye is used to, how many pops, how hot the coals are
 };
 
 // The flames live in a box in front of the bricks, wider and taller than the logs.
 const vec2 BOX = vec2(1.36, 1.02);
 const vec2 BOX_AT = vec2(-0.68, 0.0);
+const vec2 SEEN = vec2(1.5364, 0.8733);     // metres across and up the picture at the fire
+const vec2 SEEN_AT = vec2(-0.76819, -0.1167);
+// Where you sit, and what you look at: a little down, so that the hearth lies there as a floor.
+const vec3 EYE = vec3(0.0, -2.62, 0.70);
+const vec3 AIM = vec3(0.0, 0.0, 0.330);
+// How far back each sheet of flame stands: behind the logs, among them, and right before them, inside the rack.
+const vec3 SHEETS = vec3(0.165, 0.0, -0.187);
 // The part of the picture that the flames' light is worked out for.
 const vec2 FIELD = vec2(1.60, 0.92);
 const vec2 FIELD_AT = vec2(-0.80, -0.08);

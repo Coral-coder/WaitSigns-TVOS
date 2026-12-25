@@ -1,10 +1,10 @@
-// The fireplace as solid shapes: up to three logs (each one piece, or two once it has burnt through), the
+// The fireplace as solid shapes: up to seven logs (each one piece, or two once it has burnt through), the
 // iron grate, the bed of coals and ash, and the brick walls. Metres; x across, y away from you, z up.
 layout(std140) uniform Pile {
-    vec4 segA[6];    // one end of a piece (x, y, z) and its radius left, 0 when there is no such piece
-    vec4 segB[6];    // the other end, and the radius the log had when it was new
-    vec4 segU[6];    // where the piece lay along its log, from and to; how far burnt 0...1; its own number
-    vec4 segR[6];    // how it is turned about its length (cos, sin); how hot; which ends are broken (1, 2, 3)
+    vec4 segA[14];    // one end of a piece (x, y, z) and its radius left, 0 when there is no such piece
+    vec4 segB[14];    // the other end, and the radius the log had when it was new
+    vec4 segU[14];    // where the piece lay along its log, from and to; how far burnt 0...1; its own number
+    vec4 segR[14];    // how it is turned about its length (cos, sin); how hot; which ends are broken (1, 2, 3)
     vec4 bed;        // height of the coals, of the ash, how hot, how finely to look (steps)
     vec4 view_;      // how fine the pictures of bark, ends, brick and coal should be read (log2 of texels to a pixel)
     vec4 extra;      // whether the logs carry a brand; how deep the embers lie under ash; how far they are raked together; where the poker has swept to
@@ -132,22 +132,31 @@ float logShape(vec3 p, int i) {
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - w;
 }
 
-float stick(vec3 p, vec3 a, vec3 b, float r) {
-    vec3 d = b - a;
-    return length(p - a - d * clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0)) - r;
-}
+// A forged bar, square: how far off its middle line a point is one way and the other.
+float square(float a, float b, float h) { vec2 q = abs(vec2(a, b)) - h + 0.0022; return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - 0.0022; }
+float line(vec2 p, vec2 a, vec2 b) { vec2 d = b - a; return length(p - a - d * clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0)); }
+float blend(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
 
+// The rack: seven bars forged by hand, no two bent quite alike, welded on two long ones that stand on four feet.
 float grateShape(vec3 p) {
-    if (p.z > 0.24 || abs(p.x) > 0.56) return max(p.z - 0.18, abs(p.x) - 0.50);
-    float n = clamp(floor(p.x / 0.1333 + 0.5), -3.0, 3.0);
-    vec3 q = vec3(p.x - n * 0.1333, p.yz);
-    float d = min(stick(q, vec3(0, -0.190, GRATE - 0.014), vec3(0, 0.245, GRATE - 0.014), 0.0105), stick(q, vec3(0, -0.192, GRATE - 0.012), vec3(0, -0.208, GRATE + 0.052), 0.0105));
-    d = min(d, stick(q, vec3(0, 0.245, GRATE - 0.014), vec3(0, 0.262, GRATE + 0.060), 0.0105));
-    vec3 r = vec3(abs(p.x), p.yz);
-    float y = p.y < 0.025 ? -0.13 : 0.18;
-    d = min(d, stick(r, vec3(0, y, GRATE - 0.036), vec3(0.47, y, GRATE - 0.036), 0.0115));
-    d = min(d, stick(r, vec3(0.42, y, GRATE - 0.036), vec3(0.435, y, -0.01), 0.0115));
-    return d - 0.0012 * vnoise(p.xy * 140.0 + p.z * 90.0);
+    if (p.z > 0.26 || abs(p.x) > 0.56) return max(p.z - 0.20, abs(p.x) - 0.52);
+    float n = clamp(floor(p.x / 0.1333 + 0.5), -3.0, 3.0), k = hash1(vec2(n, 3.0)) - 0.5, j = hash1(vec2(n, 8.0)) - 0.5;
+    // Along the hearth and up: level under the logs, then bent up at both ends, and drawn out thinner to the tip.
+    float top = 0.066 + 0.016 * k, tall = p.z - GRATE + 0.012;
+    vec2 q = vec2(p.y, tall);
+    float bent = blend(line(q, vec2(-0.196, 0.0), vec2(0.246, 0.0)), line(q, vec2(-0.200, 0.004), vec2(-0.222 - 0.012 * j, top)), 0.030);
+    bent = min(bent, line(q, vec2(0.246, 0.0), vec2(0.268, 0.070)));
+    float thin = 0.0092 - 0.0036 * smoothstep(0.030, 0.075, tall);
+    float d = square(p.x - n * 0.1333 - 0.010 * j * smoothstep(0.0, 0.07, tall) - 0.004 * k, bent, thin);
+    // The two long ones, and the feet, splayed.
+    float x = abs(p.x), y = p.y < 0.025 ? p.y + 0.13 : p.y - 0.18;
+    float long_ = max(square(y, p.z - GRATE + 0.030, 0.0100), x - 0.462 - 0.006 * k);
+    vec2 f = vec2(x, p.z);
+    float foot = min(line(f, vec2(0.405, GRATE - 0.030), vec2(0.428, 0.014)), line(f, vec2(0.428, 0.014), vec2(0.462, 0.008)));
+    long_ = blend(long_, square(y, foot, 0.0096), 0.010);
+    d = blend(d, long_, 0.008);
+    // Hammer marks, and scale from years of heat.
+    return d - 0.0022 * vnoise(vec2(p.x + p.z * 0.7, p.y + p.z) * 74.0) - 0.0009 * vnoise(p.xy * 260.0 + p.z * 190.0) + 0.0012;
 }
 
 float heap(vec2 p) {
@@ -158,9 +167,11 @@ float heap(vec2 p) {
 
 // The floor is brick too, laid flat; ash lies on it only round about the coals, thinning out in drifts.
 vec2 floorAt(vec2 p) { return vec2(p.x + 0.07, (p.y + 1.0) * 0.62); }
+// How much of the ash is still there: the poker sweeps it away, and it takes an hour or more to gather again.
+float keptAt(float x) { return smoothstep(0.0, 0.005, bed.y) * mix(1.0, 0.10, smoothstep(-0.02, 0.02, x - extra.w)); }
 float ashOn(vec2 p, vec3 c) {
     vec2 q = p * vec2(2.9, 5.6) - vec2(0.0, 0.10);
-    return smoothstep(0.16, 0.60, exp(-dot(q, q)) + 0.55 * (c.b - 0.5) + 0.35 * (c.g - 0.5) * (1.0 - c.b));
+    return smoothstep(0.16, 0.60, exp(-dot(q, q)) + 0.55 * (c.b - 0.5) + 0.35 * (c.g - 0.5) * (1.0 - c.b)) * keptAt(p.x);
 }
 float bedHeight(vec2 p) {
     vec3 c = textureLod(coalTex, p * 2.0, view_.w).rgb;
@@ -175,10 +186,11 @@ float bedShape(vec3 p) {
 }
 
 // Bricks: x and z on the wall in metres, and how far in front of it p is.
+const vec2 BACK = vec2(0.5055, 0.54);           // where the wall at the back meets them
 const vec2 SPLAY = vec2(0.46483, -0.88539);     // the side walls run out and toward you
 vec3 wallAt(vec3 p) {
-    vec3 r = vec3(p.x + 1.2, p.z + 0.05, 0.36 - p.y);
-    vec2 q = vec2(abs(p.x) - 0.60, p.y - 0.36);
+    vec3 r = vec3(p.x + 1.2, p.z + 0.05, BACK.y - p.y);
+    vec2 q = vec2(abs(p.x), p.y) - BACK;
     float s = -(q.x * -SPLAY.y + q.y * SPLAY.x);
     if (s < r.z) r = vec3(dot(q, SPLAY) + (p.x > 0.0 ? 1.83 : 0.33), p.z + 0.05, s);
     // Old bricks: worn, chipped edges.
@@ -194,8 +206,23 @@ float wallShape(vec3 p) {
 
 float logsShape(vec3 p) {
     float d = 9.0;
-    for (int i = 0; i < 6; i++) d = min(d, logShape(p, i));
+    for (int i = 0; i < 14; i++) { if (segA[i].w <= 0.0) break; d = min(d, logShape(p, i)); }
     return d;
+}
+
+// Which pieces of log a line from `o`, `len` long, comes near to, one bit to each: `more` metres beyond how thick the thickest is.
+// Along a line most of the pile is out of the way, and needn't be asked at every step.
+int nearTo(vec3 o, vec3 dir, float len, float more) {
+    int near_ = 0;
+    for (int i = 0; i < 14; i++) {
+        if (segA[i].w <= 0.0) break;
+        vec3 a = segA[i].xyz, d = segB[i].xyz - a; float long_ = max(length(d), 1e-4); d /= long_;
+        vec3 w = a - o; float c = dot(dir, d), s = clamp((c * dot(w, dir) - dot(w, d)) / max(1.0 - c * c, 0.02), 0.0, long_);
+        float t = clamp(dot(a + d * s - o, dir), 0.0, len);
+        s = clamp(dot(o + dir * t - a, d), 0.0, long_);
+        if (length(o + dir * t - a - d * s) < segB[i].w * 1.62 + more) near_ |= 1 << i;
+    }
+    return near_;
 }
 
 float shape(vec3 p) { return min(min(logsShape(p) * 0.72, grateShape(p)), min(bedShape(p), wallShape(p))); }
@@ -216,8 +243,8 @@ float logPlain(vec3 p, int i) {
 }
 
 // What throws shadows and hides light: everything but the walls, which only catch it.
-float blocks(vec3 p) {
+float blocks(vec3 p, int of) {
     float d = min(grateShape(p), bedShape(p));
-    for (int i = 0; i < 6; i++) d = min(d, logPlain(p, i));
+    for (int i = 0; i < 14; i++) { if (segA[i].w <= 0.0) break; if ((of >> i & 1) != 0) d = min(d, logPlain(p, i)); }
     return d;
 }

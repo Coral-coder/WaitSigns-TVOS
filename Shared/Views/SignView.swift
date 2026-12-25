@@ -160,7 +160,7 @@ struct SignView: View {
             switch dir {
             case .left: step(-1, count: slides.count)
             case .right: step(1, count: slides.count)
-            default: break
+            default: if slides.indices.contains(index), slides[index] == .yuleLog { FireHand.shared.move(dir) }
             }
         }
         .onPlayPauseCommand { paused.toggle() }

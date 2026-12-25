@@ -38,13 +38,19 @@ private struct WatchTab: View {
                     BigButton(title: "Sign", symbol: "rectangle.grid.2x2.fill") { model.route = .sign }
                     BigButton(title: "Multiview", symbol: "square.grid.2x2") { model.route = .multiview }
                         .disabled(model.settings.multiview.isEmpty)
-                    BigButton(title: "Yule log", subtitle: "Flick up to throw on a log", symbol: "flame.fill") { model.route = .yuleLog }
+                    BigButton(title: "Yule log", symbol: "flame.fill") { model.route = .yuleLog }
                     VStack(spacing: 20) {
                         Toggle("Half speed", isOn: $half)
                         Toggle("Brand on the logs", isOn: $brand)
                     }
                     .frame(width: 480)
                 }
+                HStack(spacing: 44) {
+                    Text("Yule log").foregroundStyle(Theme.gold)
+                    ForEach(YuleChoice.controls, id: \.does) { c in Label(c.does, systemImage: c.symbol).foregroundStyle(.white) }
+                }
+                .font(.system(size: 26, weight: .medium, design: .rounded))
+                .lineLimit(1)
 
                 Text("Shows").font(.title2).foregroundStyle(Theme.gold)
                 let shows = model.store.shows.filter { model.media.fileExists($0.videoFile) }
