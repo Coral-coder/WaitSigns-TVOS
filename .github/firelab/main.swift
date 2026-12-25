@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Metal
+import simd
 
 // Draws the app's own fire on this Mac and checks its sums.
 let art = CommandLine.arguments[1]

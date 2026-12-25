@@ -19,7 +19,7 @@ func one(_ dt: Double, _ budget: Double) -> Double { show.advance(dt, speed: 1);
 #if OLD
 for i in 0..<40 { _ = one(1.0 / 40, 0.006); if i == 0 { print("first picture \(ms()) ms, line \(Int(fire.lineCost * 1e6)) us") } }
 #else
-for i in 0..<26 { _ = one(1.0 / 30, 0.006); if i == 0 { print("first picture \(ms()) ms, line \(Int(fire.lineCost * 1e6)) us") } }
+for i in 0..<18 { _ = one(1.0 / 30, 0.006); if i == 0 { print("first picture \(ms()) ms, line \(Int(fire.lineCost * 1e6)) us") } }
 #endif
 print("SHOWS AFTER \(ms()) ms")
 func mid(_ n: Int, _ b: Double) -> String { let a = (0..<n).map { _ in one(1.0 / 60, b) }.sorted(); return String(format: "middle %.2f ms, slow tenth %.2f ms", a[n / 2], a[n * 9 / 10]) }

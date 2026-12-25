@@ -143,7 +143,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
                 UserDefaults.standard.set(level, forKey: "yule.detail")
             }
             // Lets it catch before it is first seen.
-            for _ in 0..<26 where isGoing { _ = frame(1.0 / 30, 0, probe) }
+            for _ in 0..<18 where isGoing { _ = frame(1.0 / 30, 0, probe) }
             let s = fire.size(of: fire.detail)
             layer.drawableSize = CGSize(width: s.x, height: s.y)
         } catch {

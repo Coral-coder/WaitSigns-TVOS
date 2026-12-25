@@ -394,7 +394,7 @@ final class FireRenderer {
     /// Seconds over which a new picture of the room takes the old one's place, in frames.
     private static let fadeFrames = 14
     /// How fine the very first picture is.
-    private static let first = 0.6
+    private static let first = 0.5
     /// Seconds of burning before the logs are drawn again.
     private static let again = 6.0
 
