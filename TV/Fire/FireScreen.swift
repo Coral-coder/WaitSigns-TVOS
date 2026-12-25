@@ -5,6 +5,10 @@ import QuartzCore
 import SwiftUI
 import UIKit
 
+/// What can be done to the fire: a log thrown on, harder or softer (0...1); the logs poked along, to the left (-1) or the right (1);
+/// the embers stoked; the ash swept off them.
+enum Move: Equatable { case toss(Double), poke, stoke, sweep }
+
 /// The fire that is burning. It outlives the screen it is on, so leaving and coming back finds it as it was.
 final class Hearth: @unchecked Sendable {
     static let shared = Hearth()
@@ -38,7 +42,7 @@ final class FireStove: @unchecked Sendable {
     private var ready: Ready?
     /// `up`: this app is the one in front.
     private var making = false, up = false, out = 0, wanted = 0
-    static let detail = "yule.detail.2", trying = "yule.trying.2"
+    static let detail = "yule.detail.3", trying = "yule.trying.3"
 
     /// Gets it all ready in the background.
     func warm(widest: Int) {
@@ -48,7 +52,7 @@ final class FireStove: @unchecked Sendable {
             making = true
             let t = Thread { [self] in
                 let made = autoreleasepool { () -> Ready? in
-                    do { return try make(widest) } catch { NSLog("Yule log: not ready ahead: %@", "\(error)"); return nil }
+                    do { return try make(widest, ahead: true) } catch { FireTrace.shared.wrong("getting ready ahead", error); return nil }
                 }
                 turn.withLock {
                     making = false
@@ -76,7 +80,7 @@ final class FireStove: @unchecked Sendable {
             return ready
         }
         if let had { return had }
-        do { return try make(widest) } catch { turn.withLock { out -= 1; turn.broadcast() }; throw error }
+        do { return try make(widest, ahead: false) } catch { turn.withLock { out -= 1; turn.broadcast() }; throw error }
     }
 
     /// Handed back by the screen that had it; nothing if it is of no more use.
@@ -101,13 +105,14 @@ final class FireStove: @unchecked Sendable {
         return i
     }
 
-    private func make(_ widest: Int) throws -> Ready {
+    private func make(_ widest: Int, ahead: Bool) throws -> Ready {
         guard let device = MTLCreateSystemDefaultDevice(), let words = Bundle.main.url(forResource: "fire-shaders", withExtension: "json") else { throw FireRenderer.Unfit.graphics("none") }
-        // Should the graphics bring the whole app down, twice running, they aren't tried again.
+        // Should the graphics bring the whole app down, twice running, they aren't got ready ahead any more, or the app could never be
+        // opened again. Asked for, they are always tried.
         let tries = UserDefaults.standard.integer(forKey: Self.trying)
-        guard tries < 2 else { throw FireRenderer.Unfit.graphics("tried") }
+        guard !ahead || tries < 2 else { throw FireRenderer.Unfit.graphics("tried") }
         UserDefaults.standard.set(tries + 1, forKey: Self.trying)
-        let level = min(FireDetail.all.count - 1, max(0, UserDefaults.standard.object(forKey: Self.detail) as? Int ?? 2))
+        let level = min(FireDetail.all.count - 1, max(0, UserDefaults.standard.object(forKey: Self.detail) as? Int ?? (device.supportsFamily(.apple5) ? 2 : 4)))
         let fire = try FireRenderer(device: device, shaders: words, compiled: Bundle.main.url(forResource: "fire", withExtension: "metallib"),
                                     widest: widest, start: FireDetail.all[level], picture: Self.picture)
         // Lets it catch before it is first seen.
@@ -141,7 +146,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
     private let onLit: @Sendable () -> Void
     private let onUnfit: @Sendable () -> Void
     private let lock = NSLock()
-    private var going = true, watched = false, half = false, brand = false, held = true, caught = false, moves: [Move] = []
+    private var going = true, watched = false, half = false, brand = false, held = true, through = false, moves: [Move] = []
     private var loop: CFRunLoop?
 
     // Only touched on the worker's thread.
@@ -187,12 +192,13 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         wake()
     }
 
-    /// The flames of a new fire may come; `caught` if they have been seen to already, on film.
-    func light(caught: Bool) { lock.withLock { self.caught = caught; held = false } }
-    /// How loud a fire on film is, until the real one is there.
-    func murmur(_ strength: Float) { sound.roar(strength) }
+    /// The flames of a new fire may come.
+    func light() { lock.withLock { held = false } }
     /// The log lands in `ahead` seconds.
     func thud(in ahead: Double) { sound.play(Cue(noise: .land, strength: 0.8, side: 0, wait: 0), at: CACurrentMediaTime() + ahead) }
+
+    /// The middle of the remote is held down: the oldest log burns through, for as long as it is.
+    func burnThrough(_ on: Bool) { lock.withLock { through = on && watched } }
 
     func make(_ move: Move) { lock.withLock { if watched, moves.count < 3 { moves.append(move) } } }
 
@@ -232,7 +238,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
             if UserDefaults.standard.object(forKey: FireStove.detail) == nil {
                 // Up while there is time to spare, down while there isn't.
                 let w = FireDetail.all, last = w.count - 1
-                var time = try fire.measure(show), best = level
+                var time = try FireTrace.shared.doing("trying its speed") { try fire.measure(show) }, best = level
                 while best > 0, time * w[best - 1].weight / w[best].weight < 0.62 / w[best - 1].fps { time *= w[best - 1].weight / w[best].weight; best -= 1 }
                 while best < last, time > 0.72 / w[best].fps { time *= w[best + 1].weight / w[best].weight; best += 1 }
                 if best != level {
@@ -244,7 +250,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
             let s = fire.size(of: fire.detail)
             layer.drawableSize = CGSize(width: s.x, height: s.y)
         } catch {
-            NSLog("Yule log: can't be drawn: %@", "\(error)")
+            FireTrace.shared.wrong("the fire", error)
             if fire != nil { FireStove.shared.give(nil) }
             lock.withLock { loop = nil }
             if isGoing { onUnfit() }
@@ -283,9 +289,8 @@ private final class FireWorker: NSObject, @unchecked Sendable {
 
     @objc private func tick(_ link: CADisplayLink) {
         // It is ready, and under what comes before it: the graphics chip is left to that until its flames may come.
-        let (go, wait, late) = lock.withLock { (going, held, caught) }
+        let (go, wait) = lock.withLock { (going, held) }
         guard go, !(lit && wait) else { return }
-        if late, fire.isRising { fire.burnUp() }
         let want = 1 / FireDetail.all[level].fps
         // The last two frames are still being drawn: let this beat go by, and take a longer step next time.
         guard room.wait(timeout: .now()) == .success else { return }
@@ -304,13 +309,16 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         }
         // Should what draws the logs never come, the fire still burns on the picture it has.
         let able = (try? fire.canMove()) ?? false
-        let (slow, marked, asked) = lock.withLock { () -> (Bool, Bool, [Move]) in
-            // A log thrown in the first moment waits until it can be drawn.
+        let (slow, marked, burning, waiting, asked) = lock.withLock { () -> (Bool, Bool, Bool, Bool, [Move]) in
+            // A log thrown in the first moment waits until it can be drawn, and hurries a new fire along.
             fire.held = held
-            guard able, !fire.isRising else { return (half, brand, []) }
+            let any = through || !moves.isEmpty
+            if any { fire.hasten() }
+            guard able, !fire.isRising else { return (half, brand, false, any && !able, []) }
             defer { moves.removeAll() }
-            return (half, brand, moves)
+            return (half, brand, through, false, moves)
         }
+        watch(at, want, waiting)
         guard let drawable = layer.nextDrawable(), let cmd = fire.queue.makeCommandBuffer() else { return }
         before = at
         // The slow drift sets out from where the film and the picture of the fire stand.
@@ -324,10 +332,12 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         for m in asked {
             switch m {
             case .toss(let power): _ = show.toss(power, speed: speed)
-            case .poke(let way): show.poke(way)
-            case .settle: show.settle()
+            case .poke: show.poke(show.pile.lean > 0 ? -1 : 1)
+            case .stoke: show.stoke()
+            case .sweep: show.sweep()
             }
         }
+        if able { show.burnThrough(burning, dt * speed) }
         if fire.isAlight { show.advance(dt, speed: speed) }
         for c in show.cues { sound.play(c, at: seen + c.wait) }
         show.cues.removeAll()
@@ -347,6 +357,24 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         if drawn == 120 { UserDefaults.standard.removeObject(forKey: FireStove.trying) }
         if !lit { lit = true; onLit() }
     }
+
+    /// Whether the picture keeps up, two seconds at a time; twice running that it doesn't, or a throw that has to wait, is told.
+    private var tally = (from: 0.0, frames: 0, gpu: 0.0, bad: 0)
+    private func watch(_ at: Double, _ want: Double, _ waiting: Bool) {
+        if tally.from == 0 { tally = (at, 0, 0, tally.bad) }
+        tally.frames += 1
+        tally.gpu += cost.gpu
+        let long = at - tally.from
+        guard long > 2 else { return }
+        let fps = Double(tally.frames) / long, need = 1 / want
+        tally.bad = fps < need * 0.7 ? tally.bad + 1 : 0
+        if waiting {
+            FireTrace.shared.lagging("Logs can't be moved yet: \(FireTrace.shared.now ?? "getting ready")")
+        } else if tally.bad > 1 {
+            FireTrace.shared.lagging(String(format: "Fire is lagging: %.0f of %.0f frames a second, graphics %.0f ms a frame, detail %d of %d", fps, need, tally.gpu / Double(tally.frames) * 1000, level + 1, FireDetail.all.count))
+        } else { FireTrace.shared.lagging(nil) }
+        tally = (at, 0, 0, tally.bad)
+    }
 }
 
 private extension Array {
@@ -355,27 +383,25 @@ private extension Array {
 
 /// What is on the screen until the fire itself can be drawn. A new fire is put together before your eyes, one thing at a time,
 /// each as soon as it is ready: the bricks fade in, then the rack, then a log falls into it and warms until its first embers
-/// glow. That much is two pictures and a film, which any Apple TV has at once. If the fire is ready by then its flames start;
-/// if not, the film goes on and shows them, for as long as it takes. A fire that had burnt for a while is the picture of how it
-/// was left.
+/// glow. That much is two pictures and a short film, which any Apple TV has at once, and the embers stay until the fire itself is
+/// ready to burn. A fire that had burnt for a while is the picture of how it was left.
 @MainActor
 private final class FireCover {
-    enum Stage { case making, embers, burning, left }
+    enum Stage { case making, embers, left }
     let layer = CALayer()
     /// Where it has got to. The fire may take over at any but the first; at `embers` its flames have yet to come.
     private(set) var stage = Stage.making
-    private var film: AVPlayer?, round: AVPlayer?
-    private var looper: AVPlayerLooper?
+    private var film: AVPlayer?
     private var work: Task<Void, Never>?
     private var hears: Any?
-    /// When, in the film, the log lands, its embers are there, and it burns as it will.
-    private static let lands = 0.604, embers = 6.5, burns = 18.7
+    /// When, in the film, the log lands, and its embers are there.
+    private static let lands = 0.604, embers = 6.5
+    /// Since when the embers have been waiting for the fire.
+    private(set) var since: Double?
 
     struct Tell {
         /// Called some seconds, which it is given, before the log lands.
         let thud: @Sendable (Double) -> Void
-        /// How strongly the fire on film burns.
-        let burns: (Float) -> Void
         /// A stage at which the fire may take over. Says whether it does.
         let ready: () -> Bool
     }
@@ -436,27 +462,8 @@ private final class FireCover {
         while !Task.isCancelled, at() < Self.embers { await wait(0.02) }
         guard !Task.isCancelled else { return }
         stage = .embers
-        if tell.ready() { return }
-        stage = .making
-        // What goes round and round from where the film ends, ready before it is wanted.
-        let on = AVQueuePlayer(), round = AVPlayerLayer(player: on)
-        if let url = Bundle.main.url(forResource: "burns-\(n)", withExtension: "mp4") {
-            on.isMuted = true
-            looper = AVPlayerLooper(player: on, templateItem: AVPlayerItem(url: url))
-            round.videoGravity = .resizeAspectFill
-            round.opacity = 0.01
-            add(round, nil)
-        }
-        while !Task.isCancelled, at() < Self.burns, player.rate != 0 {
-            tell.burns(Float(0.15 * ease(Self.embers, Self.embers + 8, at())))
-            await wait(0.02)
-        }
-        guard !Task.isCancelled else { return }
-        on.rate = speed
-        Self.fade(round, 0, 1, 0.1)
-        self.round = on
-        stage = .burning
-        tell.burns(0.15)
+        player.pause()
+        since = CACurrentMediaTime()
         _ = tell.ready()
     }
 
@@ -499,16 +506,11 @@ private final class FireCover {
 
     func close() {
         work?.cancel()
-        looper?.disableLooping()
-        looper = nil
         if let hears { film?.removeTimeObserver(hears) }
         hears = nil
-        for p in [film, round] {
-            p?.pause()
-            p?.replaceCurrentItem(with: nil)
-        }
+        film?.pause()
+        film?.replaceCurrentItem(with: nil)
         film = nil
-        round = nil
         layer.removeFromSuperlayer()
     }
 }
@@ -521,12 +523,9 @@ final class FireUIView: UIView {
     var brand = false { didSet { tell() } }
     /// False while it is out of sight: it is made ready, then waits.
     var watched = true { didSet { if watched != oldValue { tell() } } }
-    /// Whether a sideways swipe pokes the logs. In the sign it goes to the next screen instead.
-    var pokes = false
     private var worker: FireWorker?
     private var cover: FireCover?
     private var isLit = false
-    private let reader = TossReader()
     private var watchers: [NSObjectProtocol] = []
     private var awake: Timer?
 
@@ -571,6 +570,7 @@ final class FireUIView: UIView {
 
     private func begin(_ native: Int) {
         guard worker == nil else { return }
+        FireTrace.shared.gaveUp(false)
         isLit = false
         cover(Hearth.shared.take(fresh: fresh))
         layer.opacity = cover == nil ? 0 : 1
@@ -580,7 +580,7 @@ final class FireUIView: UIView {
                 self?.handOver()
             }
         }, onUnfit: { [weak self] in
-            DispatchQueue.main.async { self?.stayOnFilm() }
+            DispatchQueue.main.async { self?.stay() }
         })
         tell()
     }
@@ -588,7 +588,6 @@ final class FireUIView: UIView {
     private func cover(_ show: FireShow) {
         cover = FireCover(show, half: half, frame: bounds.isEmpty ? window?.bounds ?? .zero : bounds, tell: FireCover.Tell(
             thud: { [weak self] ahead in MainActor.assumeIsolated { self?.worker?.thud(in: ahead) } },
-            burns: { [weak self] strength in self?.worker?.murmur(strength) },
             ready: { [weak self] in self?.handOver() ?? false }))
         if let cover { layer.addSublayer(cover.layer) }
     }
@@ -599,30 +598,34 @@ final class FireUIView: UIView {
         guard isLit else { return false }
         guard let old = cover else {
             layer.opacity = 1
-            worker?.light(caught: false)
+            worker?.light()
             return true
         }
         guard old.stage != .making else { return false }
         cover = nil
-        let caught = old.stage == .burning
-        worker?.light(caught: caught)
-        // After a film of flames, the real ones first grow to their size out of sight.
-        DispatchQueue.main.asyncAfter(deadline: .now() + (caught ? 2 : 0)) { old.fade() }
+        worker?.light()
+        old.fade()
         return true
     }
 
-    /// The fire can't be drawn on this Apple TV: the film of it does instead, from the start if what is up is only a picture.
-    private func stayOnFilm() {
-        guard worker != nil, cover == nil || cover?.stage == .left else { return }
-        cover?.close()
+    /// The fire can't be drawn on this Apple TV: what is up stays up, and the pop-up says why.
+    private func stay() {
+        guard worker != nil else { return }
+        FireTrace.shared.gaveUp(true)
+        guard cover == nil else { return }
         Hearth.shared.restart()
         cover(Hearth.shared.take(fresh: fresh))
         layer.opacity = 1
     }
 
+    /// How long the embers have been waiting for the fire.
+    private var waited: Double { cover?.since.map { CACurrentMediaTime() - $0 } ?? 0 }
+
     private func end() {
         worker?.finish()
         worker = nil
+        FireTrace.shared.lagging(nil)
+        FireTrace.shared.gaveUp(false)
         cover?.close()
         cover = nil
         tell()
@@ -655,11 +658,38 @@ final class FireUIView: UIView {
             RunLoop.main.add(t, forMode: .common)
             awake = t
         }
-        if on { reader.start { [weak self] move in
-            guard let self else { return }
-            if case .poke = move, !pokes { return }
-            worker?.make(move)
-        } } else { reader.stop() }
+        if on { FireHand.shared.to = self } else if FireHand.shared.to === self { FireHand.shared.to = nil }
+    }
+
+    func make(_ move: Move) { worker?.make(move) }
+    func burnThrough(_ on: Bool) { worker?.burnThrough(on) }
+    /// What to say if getting the fire up takes longer than it should.
+    var lag: String? {
+        if waited > 2.5 { return "The live fire is still loading, \(Int(waited)) s: \(FireTrace.shared.now ?? "waiting for the graphics chip")" }
+        return FireTrace.shared.lag
+    }
+}
+
+/// Passes what the remote says on to the fire that is being watched.
+@MainActor
+final class FireHand {
+    static let shared = FireHand()
+    fileprivate(set) weak var to: FireUIView?
+    private var last = -9.0
+
+    /// The remote's ring, or a swipe the same way: up throws a log on, left pokes the logs, right stokes the embers, down sweeps the
+    /// ash off. A long swipe says the same thing several times over, and counts once.
+    func move(_ way: MoveCommandDirection) {
+        let now = CACurrentMediaTime(), again = now - last < 0.30
+        last = now
+        guard !again else { return }
+        switch way {
+        case .up: to?.make(.toss(0.35 + 0.45 * Double.random(in: 0...1)))
+        case .left: to?.make(.poke)
+        case .right: to?.make(.stoke)
+        case .down: to?.make(.sweep)
+        @unknown default: break
+        }
     }
 }
 
@@ -672,7 +702,6 @@ private struct FireLayer: UIViewRepresentable {
     func makeUIView(context: Context) -> FireUIView {
         let v = FireUIView()
         v.fresh = fresh
-        v.pokes = fresh
         v.watched = watched
         v.half = half
         v.brand = brand
@@ -686,8 +715,8 @@ private struct FireLayer: UIViewRepresentable {
     }
 }
 
-/// The yule log, full screen: real logs, a simulated fire, its crackle, and the remote's flicks and swipes. `fresh` is
-/// for its own screen: it lights a log if the last fire has burnt out, and a sideways swipe pokes the logs. An Apple TV that can't draw it gets a film of it.
+/// The yule log, full screen: real logs, a simulated fire and its crackle. `fresh` is for its own screen: it lights a log if the last
+/// fire has burnt out.
 struct HearthView: View {
     var fresh = false
     /// False while it is only being made ready for its turn.
@@ -708,6 +737,11 @@ struct HearthView: View {
 enum YuleChoice {
     static let half = "yule.halfSpeed"
     static let brand = "yule.brand"
+    /// What the remote does while the log is up, for the menu.
+    static let controls: [(symbol: String, does: String)] = [
+        ("arrow.up", "Throw on a log"), ("arrow.left", "Poke the logs"), ("arrow.right", "Stoke the embers"), ("arrow.down", "Sweep the ash"),
+        ("hand.tap.fill", "Hold the center to burn through a log"),
+    ]
 }
 
 /// The yule log opened from the menu: any day of the year, up until it is left.
@@ -715,15 +749,51 @@ struct YuleLogScreen: View {
     @Environment(AppModel.self) private var model
     @FocusState private var focused: Bool
     @State private var leaving = false
+    @State private var lag: String?
+    @State private var failed = false
+    @State private var told = false
 
     var body: some View {
         // Quiet as soon as it is left, not once it has faded away.
-        HearthView(fresh: true, watched: !leaving && model.route == .yuleLog)
-            .focusable()
-            .focused($focused)
-            .onAppear { focused = true }
-            // The remote's flicks and swipes are read by the fire itself; they move nothing else here.
-            .onMoveCommand { _ in }
-            .onExitCommand { leaving = true; model.route = .menu }
+        ZStack(alignment: .top) {
+            HearthView(fresh: true, watched: !leaving && model.route == .yuleLog)
+            // Held, the middle of the remote burns a log through.
+            Button {} label: { Color.black.opacity(0.001) }
+                .buttonStyle(HoldStyle { FireHand.shared.to?.burnThrough($0) })
+                .focusEffectDisabled()
+                .focused($focused)
+                .onAppear { focused = true }
+                .onMoveCommand { FireHand.shared.move($0) }
+                .ignoresSafeArea()
+            if let lag {
+                Text(lag)
+                    .font(.system(size: 24, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 30).padding(.vertical, 14)
+                    .frame(maxWidth: .infinity)
+                    .background(.black.opacity(0.65))
+                    .ignoresSafeArea()
+            }
+        }
+        .onExitCommand { leaving = true; model.route = .menu }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                let now = leaving || FireTrace.shared.isDead ? nil : FireHand.shared.to?.lag
+                if now != lag { lag = now }
+                if FireTrace.shared.isDead, !failed, !leaving, !told { told = true; failed = true }
+            }
+        }
+        .alert("The live fire couldn't load", isPresented: $failed) {
+            Button("OK") { focused = true }
+        } message: { Text(FireTrace.shared.report) }
+    }
+}
+
+/// A button that shows nothing, and tells for how long it is held down.
+private struct HoldStyle: ButtonStyle {
+    let held: (Bool) -> Void
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.onChange(of: configuration.isPressed) { _, down in held(down) }
     }
 }

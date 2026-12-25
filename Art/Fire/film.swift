@@ -4,16 +4,16 @@ import Metal
 import simd
 // Films how a new fire comes together, for the yule log to show until the fire itself can be drawn: hearth-bricks.jpg, the bricks
 // alone; hearth-rack.jpg, with the rack and its cold coals; and falls-N.mp4 for each of Pile.openings: a log falls into the rack,
-// warms, and its embers start to glow, up to the very picture the live fire begins with; then, for a fire that can't be drawn yet,
-// its flames come. burns-N.mp4 goes on from there, round and round without a seam. Everything is drawn by the app's own code.
-//   film ART OUT, on a Mac. Build it as main.swift with Pile, FireShow, FireMixer, FirePlaces, TossReader and FireRenderer with every
+// warms, and its embers start to glow, up to the very picture the live fire begins with. Everything is drawn by the app's own code.
+//   film ART OUT, on a Mac. Build it as main.swift with Pile, FireShow, FireMixer, FirePlaces, FireTrace and FireRenderer with every
 // "private" taken out; ART is TV/Fire/Art with fire-mac.metallib in it, the words of fire-shaders.json compiled for macOS. Film it
-// again whenever the shaders, the opening pictures or how a fire begins change. FireCover.lands, embers and burns are when the log
-// lands, the embers are there, and the film ends.
+// again whenever the shaders, the opening pictures or how a fire begins change. FireCover.lands and embers are when the log lands
+// and the embers are there.
 setvbuf(stdout, nil, _IOLBF, 0)
 let art = CommandLine.arguments[1], out = CommandLine.arguments[2], device = MTLCreateSystemDefaultDevice()!, began = Date()
 func note(_ s: String) { print(String(format: "%6.1f ", Date().timeIntervalSince(began)) + s) }
 func picture(_ n: String) throws -> CGImage { guard let s = CGImageSourceCreateWithURL(URL(fileURLWithPath: "\(art)/\(n).jpg") as CFURL, nil) else { throw FireRenderer.Unfit.graphics(n) }; return CGImageSourceCreateImageAtIndex(s, 0, nil)! }
+let P = Pile.pieces
 let W = 1920, H = 1080, bytes = W * H * 4
 func canvas() throws -> MTLTexture { try FireRenderer.canvas(device, W, H, .rgba8Unorm) }
 let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: W, height: H, mipmapped: false); td.usage = .renderTarget; td.storageMode = .private
@@ -100,30 +100,30 @@ for n in 0..<Pile.openings.count {
         let d = MTLRenderPipelineDescriptor(); d.vertexFunction = try device.makeLibrary(URL: URL(fileURLWithPath: art + "/fire-mac.metallib")).makeFunction(name: "fire_full"); d.fragmentFunction = try device.makeLibrary(source: words, options: o).makeFunction(name: "fire_room")
         for i in 0..<4 { let c = d.colorAttachments[i]!; c.pixelFormat = .rgba8Unorm; c.isBlendingEnabled = true; c.sourceRGBBlendFactor = .blendAlpha; c.sourceAlphaBlendFactor = .blendAlpha; c.destinationRGBBlendFactor = .oneMinusBlendAlpha; c.destinationAlphaBlendFactor = .oneMinusBlendAlpha }
         let whole = fire.pipes["room"]; fire.pipes["room"] = try device.makeRenderPipelineState(descriptor: d)
-        var bare = none; bare[24] = SIMD4(0, 0, 0, bare[24].w)
+        var bare = none; bare[4 * P] = SIMD4(0, 0, 0, bare[4 * P].w)
         copy(try room(bare), fire.shown); shoot(); try write("hearth-bricks"); fire.pipes["room"] = whole
         note("pictures")
     }
     // How far it has warmed: the log's age and the heat of the coals.
     let stages = try [(0.0, 0.0), (0.012, 0.25), (0.030, 0.5), (0.065, 0.8)].map { try room(plain($0.0, $0.1)) } + [last]
     note("rooms")
-    let film = try Film("falls-\(n)"), a0 = cold[0], b0 = cold[6]
+    let film = try Film("falls-\(n)"), a0 = cold[0], b0 = cold[P]
     func pose(_ t: Double) -> [SIMD4<Float>] {
         var p = cold; let left = land - t, u = max(0, t - land)
         let mid = (SIMD3<Double>(Double(a0.x), Double(a0.y), Double(a0.z)) + SIMD3(Double(b0.x), Double(b0.y), Double(b0.z))) / 2, half = SIMD3<Double>(Double(b0.x), Double(b0.y), Double(b0.z)) - mid
         let turn = left > 0 ? -0.30 * left : 0, h = SIMD3(half.x * cos(turn) - half.y * sin(turn), half.x * sin(turn) + half.y * cos(turn), half.z)
         var a = mid - h, b = mid + h; a.z += high(t, 0.92); b.z += high(t, 0.80)
         let c = (a + b) / 2, d = normalize(b - a) * length(half); a = c - d; b = c + d
-        p[0] = SIMD4(Float(a.x), Float(a.y), Float(a.z), a0.w); p[6] = SIMD4(Float(b.x), Float(b.y), Float(b.z), b0.w)
-        let roll = atan2(Double(cold[18].y), Double(cold[18].x)) + (left > 0 ? 0.9 * left : -0.05 * sin(u * 26) * exp(-u * 8))
-        p[18].x = Float(cos(roll)); p[18].y = Float(sin(roll)); return p
+        p[0] = SIMD4(Float(a.x), Float(a.y), Float(a.z), a0.w); p[P] = SIMD4(Float(b.x), Float(b.y), Float(b.z), b0.w)
+        let roll = atan2(Double(cold[3 * P].y), Double(cold[3 * P].x)) + (left > 0 ? 0.9 * left : -0.05 * sin(u * 26) * exp(-u * 8))
+        p[3 * P].x = Float(cos(roll)); p[3 * P].y = Float(sin(roll)); return p
     }
     for i in 0..<Int(end * 60) {
         let t = Double(i) / 60
         if t <= still { copy(rack, fire.shown); fire.emberShare = 0 } else if t < 1.0 {
             // Falling: only where it is, and what it darkens, is drawn afresh; the looks are spread over the time a shutter is open.
             copy(rack, fire.next)
-            let p = pose(t), pad = 0.20, ends = [p[0], p[6]].map { SIMD3(Double($0.x), Double($0.y), Double($0.z)) }.map { Pile.seen($0) }
+            let p = pose(t), pad = 0.20, ends = [p[0], p[P]].map { SIMD3(Double($0.x), Double($0.y), Double($0.z)) }.map { Pile.seen($0) }
             let lo = simd_min(ends[0], ends[1]) - pad, hi = simd_max(ends[0], ends[1]) + pad
             let b = fire.inPoints(SIMD2(lo.x, min(lo.y, 0.02)), hi)
             draw(SIMD4(b.x, b.y, b.z - b.x, b.w - b.y)) { pose(t + Double($0) / 6 / 110) }
@@ -136,22 +136,5 @@ for n in 0..<Pile.openings.count {
         shoot(); film.put()
         if [0, 24, 30, 36, 39, 44, 60, 150, 250, 395].contains(i) { try write("look-\(n)-\(i)") }
     }
-    // The flames come just as they do in the app, but for its pops.
-    fire.held = false
-    while fire.isRising || film.count % 60 != 0 { live(); film.put(); if [420, 480, 540, 660, 840].contains(film.count) { try write("rise-\(n)-\(film.count)") } }
-    // The first of what goes round and round is the last of this one, so that they join.
-    let OVER = 45, LOOP = 300; var first: [[UInt8]] = []
-    let p = back.contents().assumingMemoryBound(to: UInt8.self)
-    for _ in 0..<OVER { live(); film.put(); first.append(Array(UnsafeBufferPointer(start: p, count: bytes))) }
-    note("falls-\(n): \(film.count) frames, \(Double(film.count) / 60) s, \(film.end()), strength \(fire.strength)")
-    let round = try Film("burns-\(n)")
-    for i in OVER..<LOOP + OVER {
-        live()
-        if i >= LOOP {
-            let k = i - LOOP, share = Int32(256 * (k + 1) / (OVER + 1))
-            first[k].withUnsafeBufferPointer { f in for j in 0..<bytes { p[j] = UInt8((Int32(p[j]) * (256 - share) + Int32(f[j]) * share + 128) >> 8) } }
-        }
-        round.put()
-    }
-    note("burns-\(n): \(round.count) frames, \(round.end())")
+    note("falls-\(n): \(film.count) frames, \(Double(film.count) / 60) s, \(film.end())")
 }

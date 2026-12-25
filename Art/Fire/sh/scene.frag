@@ -17,9 +17,7 @@ uniform sampler2D emberTex;     // the same for the embers'
 in vec2 uv;
 out vec4 color;
 
-const vec2 SEEN = vec2(1.5213, 0.8557);     // metres across and up the picture at the fire
-const vec2 SEEN_AT = vec2(-0.76065, -0.0560);
-const float FAR = 0.62, NEAR = 2.1, EMBER = 1.2;
+const float FAR = 0.88, NEAR = 2.1, EMBER = 1.2;
 
 // Smooth between the simulation's points, so an edge stays a clean curve at any size.
 vec2 soft(sampler2D t, vec2 p) {
@@ -36,7 +34,6 @@ vec2 soft(sampler2D t, vec2 p) {
 }
 
 // The fire iron, as a round bar from `a` to `b`: how near the line of sight passes, how far along it, how deep.
-const vec3 EYE = vec3(0.0, -2.62, 0.50);
 vec4 bar(vec3 dir, vec3 a, vec3 b, float ra, float rb, out vec3 n) {
     vec3 d = b - a; float len = length(d); d /= len;
     vec3 w = a - EYE; float c = dot(dir, d);
@@ -102,7 +99,7 @@ void main() {
 
     // The poker, black iron, lit by the fire it is held to.
     if (poker[0].w > 0.5) {
-        vec3 fwd = normalize(vec3(0.0, 0.0, 0.375) - EYE), right = vec3(1, 0, 0), up = cross(right, fwd);
+        vec3 fwd = normalize(AIM - EYE), right = vec3(1, 0, 0), up = cross(right, fwd);
         vec2 s = p * 2.0 - 1.0;
         vec3 dir = normalize(fwd + right * s.x * 0.290323 + up * s.y * 0.163306), n1, n2;
         vec3 tip = poker[0].xyz, hand = poker[1].xyz, along = normalize(hand - tip), side = normalize(cross(along, vec3(0, 0, 1)));
@@ -124,7 +121,51 @@ void main() {
             vec3 lit_ = fire * all_ * fall * (iron * d1 * 5.0 + 0.55 * shine + 0.16 * pow(1.0 - max(-dot(nn, dir), 0.0), 3.0) * max(dot(nn, to), 0.0)) + fire * iron * (f.z + f.w) * 0.6;
             lit_ += vec3(1.0, 0.20, 0.028) * mood.w * bed * fall * (iron * max(dot(nn, low), 0.0) * 1.6 + 0.03 * pow(max(dot(reflect(dir, nn), low), 0.0), 10.0));
             seen = mix(seen, lit_, there);
-            front.rgb = mix(front.rgb, step(vec3(at_.y), vec3(0.165, 0.0, -0.262)), there);
+            front.rgb = mix(front.rgb, step(vec3(at_.y), SHEETS), there);
+        }
+    }
+
+    // Who lives in the embers: a little lump of coal with a tuft of flame, and eyes. He is drawn, not modelled, and sits
+    // at the front of the bed, sunk in among coals much like himself, so that you have to look for him.
+    if (imp[0].z > 0.01) {
+        float big = 0.0190, up_ = imp[0].z;
+        vec2 h = (m - imp[0].xy) / big; h.y += (1.0 - up_) * 2.1;
+        h.x += 0.05 * sin(t * 2.3) * h.y + imp[1].w * 0.10 * sin(t * 21.0);
+        float low = (m.y - imp[0].y) / big, seenBy = smoothstep(-0.62, -0.36, low + 0.55 * (vnoise(m * 95.0) - 0.5));
+        if (abs(h.x) < 2.0 && h.y > -1.6 && h.y < 2.9 && seenBy > 0.0) {
+            float soft_ = 0.06, a_ = atan(h.y, h.x);
+            // The flame on his head: three tongues, lower when he is cold or frightened.
+            float hair = 0.0, tall = mix(0.95, 0.30, smoothstep(0.0, -1.0, imp[0].w)) * (1.0 + 0.35 * max(imp[0].w, 0.0));
+            for (int i = 0; i < 3; i++) {
+                float k = float(i) - 1.0, y = (h.y - 0.62) / (tall * (1.0 - 0.30 * abs(k)));
+                float x = h.x - k * 0.42 - 0.22 * sin(t * 5.0 + k * 2.0 + h.y * 2.4) * clamp(y, 0.0, 1.1);
+                hair = max(hair, (1.0 - smoothstep(0.0, soft_ * 2.0, abs(x) - 0.27 * (1.0 - y))) * smoothstep(1.02, 0.80, y) * step(-0.4, y));
+            }
+            vec3 lick = mix(vec3(1.0, 0.12, 0.008), vec3(1.0, 0.36, 0.035), smoothstep(1.6, 0.5, h.y)) * 1.0;
+            // A lumpy body, and the glow in its cracks.
+            float r = 0.92 + 0.07 * sin(a_ * 5.0 + 1.0) + 0.05 * sin(a_ * 9.0), body = 1.0 - smoothstep(r - soft_, r, length(h * vec2(0.92, 1.04)));
+            vec3 coal = vec3(0.012, 0.008, 0.007) * (0.7 + 0.6 * max(h.y, 0.0)) + vec3(0.9, 0.12, 0.012) * 0.22 * smoothstep(0.60, 0.95, length(h)) * smoothstep(0.1, -0.7, h.y);
+            coal += vec3(1.0, 0.14, 0.010) * 0.40 * smoothstep(0.10, 0.02, abs(vnoise(h * 2.6 + 7.0) - 0.5)) * smoothstep(0.35, 0.75, length(h));
+            // Eyes: tall and amber, dark in the middle, with a spark in each.
+            vec3 eyes = vec3(0.0); float eye = 0.0;
+            float wide_ = 1.0 + 0.22 * max(imp[0].w, 0.0), open_ = max(imp[1].z, 0.05);
+            for (int i = 0; i < 2; i++) {
+                vec2 q = h - vec2((float(i) - 0.5) * 0.76, 0.12) - imp[1].xy * 0.06;
+                vec2 o = q / vec2(0.27 * wide_, 0.37 * wide_ * open_);
+                float in_ = 1.0 - smoothstep(0.86, 1.0, length(o));
+                vec2 g = q - imp[1].xy * vec2(0.11, 0.13);
+                float dark = 1.0 - smoothstep(0.115, 0.150, length(g * vec2(1.0, 0.80))), spark = 1.0 - smoothstep(0.03, 0.06, length(g - vec2(-0.05, 0.09)));
+                eyes = mix(eyes, mix(mix(vec3(1.0, 0.27, 0.015), vec3(1.0, 0.44, 0.045), smoothstep(-0.8, 0.8, o.y)) * 0.70, vec3(0.012, 0.006, 0.004), dark) + vec3(1.6, 1.4, 1.0) * spark, in_);
+                eye = max(eye, in_);
+            }
+            // A mouth: a smile, or a small round one when he is startled.
+            vec2 q = h - vec2(imp[1].x * 0.05, -0.42); float gape = max(imp[0].w, 0.0);
+            float smile = 1.0 - smoothstep(0.02, 0.07, abs(q.y - (0.55 * mix(1.0, -0.6, smoothstep(0.0, -1.0, imp[0].w))) * q.x * q.x + 0.05) + max(abs(q.x) - 0.26, 0.0)), round_ = 1.0 - smoothstep(0.09, 0.13, length(q));
+            float mouth = mix(smile, round_, smoothstep(0.3, 0.7, gape));
+            coal += vec3(1.0, 0.12, 0.010) * 0.5 * smoothstep(0.15, -0.6, low);
+            vec3 him = mix(coal, vec3(1.0, 0.20, 0.015) * 0.8, mouth); him = mix(him, eyes, eye);
+            seen = mix(seen, lick * (0.55 + 0.25 * sin(t * 9.0 + h.x * 5.0)), hair * (1.0 - body) * seenBy);
+            seen = mix(seen, him, body * seenBy);
         }
     }
 

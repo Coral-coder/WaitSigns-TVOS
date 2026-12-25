@@ -5,8 +5,6 @@ uniform sampler2D litBTex;
 in vec2 uv;
 out vec4 color;
 
-const vec2 SEEN = vec2(1.5213, 0.8557);
-const vec2 SEEN_AT = vec2(-0.76065, -0.0560);
 
 void main() {
     float sum = 0.0;

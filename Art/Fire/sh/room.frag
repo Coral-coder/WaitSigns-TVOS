@@ -10,7 +10,6 @@ layout(location = 1) out vec4 litA;      // lit from the left, middle, right, an
 layout(location = 2) out vec4 litB;      // lit from the front, from the coals; its own glow
 layout(location = 3) out vec4 front;     // whether it stands before the back, middle, front flames
 
-const vec3 EYE = vec3(0.0, -2.62, 0.50);
 const float GLASS = 0.022, LOGS_AT = -0.03;      // half as wide as the lens, metres; where it is held sharp
 
 float shade(vec3 p, vec3 l, float size) {
@@ -28,7 +27,6 @@ float shade(vec3 p, vec3 l, float size) {
     return lit * lit * (3.0 - 2.0 * lit);
 }
 
-float only(vec3 p, int kind) { return kind == 0 ? logsShape(p) : (kind == 1 ? grateShape(p) : (kind == 2 ? bedShape(p) : wallShape(p))); }
 
 float lampOn(vec3 p, vec3 n, vec3 l, float size, float power) {
     vec3 d = l - p; float r2 = dot(d, d), c = dot(n, d) / sqrt(r2);
@@ -49,32 +47,44 @@ vec3 brickAt(vec2 w, float fine) {
 void main() {
     // Each time round looks from a slightly different spot in the pixel; together they make clean edges.
     vec2 s = (uv + grid.xy * grid.zw) * 2.0 - 1.0;
-    vec3 fwd = normalize(vec3(0.0, 0.0, 0.375) - EYE), right = vec3(1, 0, 0), up = cross(right, fwd);
+    vec3 fwd = normalize(AIM - EYE), right = vec3(1, 0, 0), up = cross(right, fwd);
     vec3 dir = normalize(fwd + right * s.x * 0.290323 + up * s.y * 0.163306);
     // Seen through a lens as wide open as a camera's, held on the logs: what stands before or behind them goes soft. Each look
     // is from another place on the glass.
     float far_ = (LOGS_AT - EYE.y) / dir.y, turn = now.z * 2.39996 + 6.2832 * hash1(gl_FragCoord.xy), wide_ = GLASS * sqrt(now.z / 6.0);
     vec3 eye = EYE + (right * cos(turn) + up * sin(turn)) * wide_;
     dir = normalize(EYE + dir * far_ - eye);
-    float t = 1.55; vec3 p = eye + dir * t;
-    int most = int(bed.w * 2.2);
-    for (int i = 0; i < most; i++) {
-        p = eye + dir * t;
-        float h = shape(p);
-        if (h < 0.00035 * t || t > 3.6) break;
-        // A look that only grazes an edge gets past it before its steps run out.
-        t += max(h * 0.92, i * 2 > most ? 0.012 : 0.0);
+    // The shapes are asked for in one place only: each time they are written out again, the graphics chip's own compiler takes that
+    // much longer over it, and on an old Apple TV that is minutes. First along the line of sight until something is there, then
+    // once right there, then at four points round it, for the way it faces.
+    float t = 1.55; vec3 p = eye + dir * t, n = vec3(0.0), hit = p;
+    int most = int(bed.w * 2.2), kind = 3, at = 0, turnOf = -1; float reach_ = 0.0;
+    for (int i = 0; i < most + 6; i++) {
+        vec4 d = vec4(9.0, grateShape(p), bedShape(p), wallShape(p)); int who = 0;
+        for (int k = 0; k < 14; k++) { if (segA[k].w <= 0.0) break; float h = logShape(p, k); if (h < d.x) { d.x = h; who = k; } }
+        d.x *= 0.72;
+        float h = min(min(d.x, d.y), min(d.z, d.w));
+        if (turnOf < 0) {
+            if (h < 0.00035 * t || t > 3.6 || i >= most) {
+                hit = p; at = who; kind = h == d.x ? 0 : (h == d.y ? 1 : (h == d.z ? 2 : 3)); reach_ = 0.00045 * t; turnOf = 0;
+            } else {
+                // A look that only grazes an edge gets past it before its steps run out.
+                t += max(h * 0.92, i * 2 > most ? 0.012 : 0.0);
+                p = eye + dir * t;
+                continue;
+            }
+        } else {
+            vec3 e = turnOf == 1 ? vec3(1, -1, -1) : (turnOf == 2 ? vec3(-1, -1, 1) : (turnOf == 3 ? vec3(-1, 1, -1) : vec3(1, 1, 1)));
+            n += e * (kind == 0 ? d.x : (kind == 1 ? d.y : (kind == 2 ? d.z : d.w)));
+            if (turnOf == 4) break;
+        }
+        turnOf += 1;
+        p = hit + reach_ * (turnOf == 1 ? vec3(1, -1, -1) : (turnOf == 2 ? vec3(-1, -1, 1) : (turnOf == 3 ? vec3(-1, 1, -1) : vec3(1, 1, 1))));
     }
-    float dl = logsShape(p) * 0.72, dg = grateShape(p), db = bedShape(p), dw = wallShape(p);
-    float near = min(min(dl, dg), min(db, dw));
-    vec2 e = vec2(1, -1) * 0.00045 * t;
-    int kind = near == dl ? 0 : (near == dg ? 1 : (near == db ? 2 : 3));
-    vec3 n = normalize(e.xyy * only(p + e.xyy, kind) + e.yyx * only(p + e.yyx, kind) + e.yxy * only(p + e.yxy, kind) + e.xxx * only(p + e.xxx, kind));
+    n = normalize(n); p = hit;
 
     vec3 c = vec3(0.1); float glow = 0.0, open = 1.0;
-    if (near == dl) {
-        int at = 0; float best = 9.0;
-        for (int i = 0; i < 6; i++) { float d = logShape(p, i); if (d < best) { best = d; at = i; } }
+    if (kind == 0) {
         Spot sp = spotOn(p, at);
         vec2 k = skinAt(sp, at);
         vec3 rel = textureLod(reliefTex, k, view_.x).rgb;
@@ -88,7 +98,7 @@ void main() {
             vec3 er = textureLod(endTex, vec2(0.5 + f.x * 0.5, f.y), view_.y).rgb;
             float wild = fbm(f * 6.0 + num * 40.0);
             // Burnt, it checks into small blocks like the rest.
-            vec2 cell = f * 11.0 + 1.5 * vec2(fbm(f * 5.0), fbm(f * 5.0 + 9.0)); vec2 ce = abs(fract(cell) - 0.5);
+            vec2 cell = f * 9.0 + 4.5 * vec2(fbm(f * 4.0), fbm(f * 4.0 + 9.0)); vec2 ce = abs(fract(cell) - 0.5);
             rel = vec3(0.35 + 0.5 * er.r * er.g, min(er.g, 1.0 - 0.95 * smoothstep(0.42, 0.495, max(ce.x, ce.y))) * (0.75 + 0.25 * er.r), wild);
             b = burntAt(sp, at, wild); ch = charOf(b); rawer = wild;
         }
@@ -141,14 +151,17 @@ void main() {
             vec3 d = normalize(segB[at].xyz - segA[at].xyz), o = p - segA[at].xyz;
             n = normalize(mix(normalize(o - d * dot(o, d)), n, 0.50));
         }
-    } else if (near == dg) {
-        float rust = fbm(p.xy * 26.0 + p.z * 31.0);
-        c = mix(vec3(0.020, 0.019, 0.019), vec3(0.075, 0.038, 0.022), smoothstep(0.5, 0.75, rust));
+    } else if (kind == 1) {
+        // Old iron: black scale, burnt to rust in places, rubbed bright on its edges, with ash lying on what faces up.
+        float rust = fbm(p.xy * 26.0 + p.z * 31.0), grit = vnoise(p.xy * 300.0 + p.z * 210.0);
+        c = mix(vec3(0.060, 0.054, 0.052), vec3(0.200, 0.088, 0.040), smoothstep(0.44, 0.70, rust) * 0.85) * (0.60 + 0.8 * grit);
+        c = mix(c, vec3(0.30, 0.285, 0.27), smoothstep(0.55, 0.95, n.z) * smoothstep(0.35, 0.65, fbm(p.xy * 55.0)) * 0.55);
+        c += vec3(0.110, 0.100, 0.092) * smoothstep(0.50, 0.72, max(abs(n.x * n.z), abs(n.y * n.z)) * 2.0) * grit;
         glow = bed.z * 0.028 * (0.4 + 1.2 * rust) * smoothstep(0.16, 0.08, abs(p.x) - 0.10) * smoothstep(0.02, -0.04, p.z - GRATE);
-    } else if (near == db) {
+    } else if (kind == 2) {
         vec3 k = textureLod(coalTex, p.xy * 2.0, view_.w).rgb;
         float h = heap(p.xy), grain = fbm(p.xy * 210.0);
-        float grey = clamp(smoothstep(0.42, 0.78, k.b * 0.7 + k.g * 0.45 + 0.12 * n.z) + (1.0 - smoothstep(0.02, 0.10, k.r)), 0.0, 1.0);
+        float grey = clamp(smoothstep(0.42, 0.78, k.b * 0.7 + k.g * 0.45 + 0.12 * n.z) + (1.0 - smoothstep(0.02, 0.10, k.r)), 0.0, 1.0) * mix(0.35, 1.0, keptAt(p.x));
         vec3 cinder = mix(vec3(0.010, 0.009, 0.009), vec3(0.030), k.g);
         vec3 ash = mix(vec3(0.070, 0.065, 0.061), vec3(0.23, 0.220, 0.210), grain * 0.6 + 0.4 * k.b);
         c = mix(cinder, ash, mix(1.0, grey, smoothstep(0.02, 0.25, h)));
@@ -182,14 +195,14 @@ void main() {
 
     vec4 a = vec4(0.0); vec2 g = vec2(0.0);
     // Wood gets no light here at all: only what the flames and embers right by it give, moment by moment (scene.frag).
-    if (near != dl) {
-        a.x = lampOn(p, n, vec3(-0.26, 0.00, 0.43), 0.11, 0.055);
-        a.y = lampOn(p, n, vec3(0.01, 0.01, 0.47), 0.13, 0.055);
-        a.z = lampOn(p, n, vec3(0.27, 0.00, 0.43), 0.11, 0.055);
-        a.w = lampOn(p, n, vec3(0.0, 0.04, 0.74), 0.17, 0.075);
-        // The flames that lick up in front of the logs, and the coals.
-        g.x = lampOn(p, n, vec3(0.03, -0.32, 0.29), 0.14, 0.038);
-        g.y = lampOn(p, n, vec3(0.0, 0.0, 0.085 + bed.x), 0.11, 0.020) + 0.35 * lampOn(p, n, vec3(0.0, -0.24, 0.05), 0.08, 0.010);
+    if (kind != 0) {
+        // Left, middle, right and high up; the flames that lick up in front of the logs, and the coals.
+        const vec3 LAMP[7] = vec3[7](vec3(-0.26, 0.00, 0.43), vec3(0.01, 0.01, 0.47), vec3(0.27, 0.00, 0.43), vec3(0.0, 0.04, 0.74), vec3(0.03, -0.32, 0.29), vec3(0.0, 0.0, 0.085), vec3(0.0, -0.24, 0.05));
+        const vec2 HOW[7] = vec2[7](vec2(0.11, 0.055), vec2(0.13, 0.055), vec2(0.11, 0.055), vec2(0.17, 0.075), vec2(0.14, 0.038), vec2(0.11, 0.020), vec2(0.08, 0.0035));
+        for (int i = 0; i < 7; i++) {
+            float l = lampOn(p, n, LAMP[i] + vec3(0.0, 0.0, i == 5 ? bed.x : 0.0), HOW[i].x, HOW[i].y);
+            if (i < 4) a[i] = l; else if (i == 4) g.x = l; else g.y += l;
+        }
         a *= mix(open, 1.0, 0.35); g *= mix(open, 1.0, 0.35);
     }
 
@@ -197,6 +210,5 @@ void main() {
     tint = vec4(sqrt(c), n.x * 0.5 + 0.5);
     litA = sqrt(clamp(a * 0.5, 0.0, 1.0));
     litB = vec4(sqrt(clamp(g.xy * 0.5, 0.0, 1.0)), sqrt(clamp(glow, 0.0, 1.0)), open);
-    vec3 plane = vec3(0.165, 0.000, -0.262);
-    front = vec4(smoothstep(plane + 0.012, plane - 0.012, vec3(p.y)), n.z * 0.5 + 0.5);
+        front = vec4(smoothstep(SHEETS + 0.006, SHEETS - 0.006, vec3(p.y)), n.z * 0.5 + 0.5);
 }
