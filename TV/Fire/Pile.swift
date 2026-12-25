@@ -24,6 +24,8 @@ struct Log {
     var roll = 0.0
     var spin = 0.0
     var down = true
+    /// It is being burnt through while you wait.
+    var racing = false
 
     init(seed: Double, yaw: Double, at: SIMD3<Double>, age: Double = 0) {
         self.seed = seed
@@ -65,8 +67,11 @@ struct Pile {
     /// Seconds a log burns, from the first flame to ash.
     static let life = 3600.0
     /// The most logs on the fire at once.
-    static let most = 3
-    static let floats = 27 * 4
+    static let most = 7
+    /// Pieces the shaders have room for: each log can break in two.
+    static let pieces = most * 2
+    /// Fours of numbers they are sent.
+    static let numbers = pieces * 4 + 3
     private static let grate = 0.115, g = 9.8, h = 1.0 / 60
 
     /// Something that happened to the wood, where, and how hard (0...1).
@@ -119,8 +124,13 @@ struct Pile {
     /// How many logs are still burning, or on their way in.
     var burning: Int { logs.filter { $0.age < 1 }.count }
     var isOut: Bool { burning == 0 }
+    /// How tall the flames stand: the more wood is burning, the taller.
+    var tall: Double {
+        let on = logs.reduce(0) { $0 + ease(0, 0.06, $1.age) * (1 - ease(0.75, 1, $1.age)) }
+        return min(1.2, 0.50 + 0.32 * min(1, on) + 0.06 * max(0, on - 1))
+    }
 
-    /// Throws a log in, harder for more `power` (0...1). False when three are already on.
+    /// Throws a log in, harder for more `power` (0...1). False when the rack is full.
     mutating func toss(_ power: Double) -> Bool {
         guard burning < Self.most else { return false }
         let pw = min(1, max(0, power))
@@ -130,9 +140,23 @@ struct Pile {
         switch on.count {
         case 0: ty = 0.02; sg = rng.next() < 0.5 ? 1 : -1
         case 1: ty = on[0].p[1].y > 0 ? -0.095 : 0.105; sg = way(on[0])
-        default: ty = on.reduce(0) { $0 + $1.p[1].y } / Double(on.count); sg = -way(on[0])
+        default:
+            // Where it would lie lowest: in the gap between two, or across the lot.
+            var best = (z: 9.0, y: 0.0)
+            for i in 0...13 {
+                let y = -0.10 + 0.02 * Double(i)
+                var z = Self.grate + 0.088
+                for l in on {
+                    let d = abs(l.p[1].y - y), r = l.left + 0.088
+                    if d < r { z = max(z, max(l.p[1].z, l.p[2].z) + (r * r - d * d).squareRoot()) }
+                }
+                z += 0.12 * abs(y - 0.02) + 0.015 * rng.next()
+                if z < best.z { best = (z, y) }
+            }
+            ty = best.y
+            sg = on.count % 2 == 0 ? -way(on[on.count - 1]) : way(on[on.count - 1])
         }
-        let yaw = sg * (0.20 + 0.10 * rng.next())
+        let yaw = sg * (on.count > 1 ? 0.10 + 0.12 * rng.next() : 0.20 + 0.10 * rng.next())
         let tx = (rng.next() - 0.5) * 0.06
         var top = Self.grate + 0.09
         for l in on where on.count > 1 || abs(l.p[1].y - ty) < 0.12 { top = max(top, max(l.p[1].z, l.p[2].z) + l.left + 0.09) }
@@ -165,6 +189,30 @@ struct Pile {
     mutating func clear() {
         cover = 0
         swept = 9
+        ash = min(ash, 0.0008)
+    }
+
+    /// Which way off the middle the logs lie.
+    var lean: Double { logs.reduce(0) { $0 + $1.p[0].x + $1.p[3].x } }
+
+    /// The log that has burnt the longest.
+    var oldest: Double? { logs.filter { $0.down && $0.age < 1 }.max { $0.age < $1.age }?.seed }
+
+    /// Burns the log `seed` through `share` of its life at one go; nil lets them all burn as they will. False once it is ash.
+    @discardableResult
+    mutating func race(_ seed: Double?, _ share: Double) -> Bool {
+        touched = true
+        var on = false
+        for i in logs.indices {
+            logs[i].racing = logs[i].seed == seed && logs[i].age < 1.05
+            guard logs[i].racing else { continue }
+            logs[i].age += share
+            coal = min(0.075, coal + share * 0.014)
+            heat = min(1, heat + share)
+            moving = max(moving, 0.25)
+            on = logs[i].age < 1.05
+        }
+        return on
     }
 
     /// A shove from the poker: every log moves at `v` metres a second and turns, the one it touches (by its seed) the most.
@@ -181,7 +229,7 @@ struct Pile {
 
     /// Whether `l` is on the move just now, however little.
     static func stirs(_ l: Log) -> Bool {
-        !l.down || abs(l.spin) > 0.05 || zip(l.p, l.o).contains { length_squared($0 - $1) > 4e-7 }
+        l.racing || !l.down || abs(l.spin) > 0.05 || zip(l.p, l.o).contains { length_squared($0 - $1) > 4e-7 }
     }
 
     /// How long ago a spot of a log caught, as a share of the log's life; below zero, it has yet to. The same as sinceAt in
@@ -322,7 +370,7 @@ struct Pile {
                 land(i, p)
                 logs[i].p[k].z = z
             }
-            if logs[i].down, r < 0.235, p.y - r < -0.235, logs[i].p[k].z < Self.grate + 0.12 { logs[i].p[k].y = -0.235 + r }
+            if logs[i].down, r < 0.235, p.y - r < -0.235 { logs[i].p[k].y = -0.235 + r }
             if logs[i].p[k].y + r > 0.262 { logs[i].p[k].y = 0.262 - r }
         }
     }
@@ -364,15 +412,15 @@ struct Pile {
     /// the pictures are to be read. While a new fire is catching, its log is burnt only as far as `age`, and the coals are at
     /// `warm` of their heat.
     func fill(steps: Float, fine: SIMD4<Float>, brand: Bool, age: Double? = nil, warm: Double = 1) -> [SIMD4<Float>] {
-        var out = [SIMD4<Float>](repeating: .zero, count: 27)
+        var out = [SIMD4<Float>](repeating: .zero, count: Self.numbers)
         var n = 0
         func piece(_ l: Log, _ a: SIMD3<Double>, _ b: SIMD3<Double>, _ from: Double, _ to: Double, _ broken: Float) {
             let r = l.left
-            guard n < 6, r > 0.002 else { return }
+            guard n < Self.pieces, r > 0.002 else { return }
             out[n] = SIMD4(Float(a.x), Float(a.y), Float(a.z), Float(r))
-            out[6 + n] = SIMD4(Float(b.x), Float(b.y), Float(b.z), Float(l.r0))
-            out[12 + n] = SIMD4(Float(from), Float(to), Float(min(1, l.age)), Float(l.seed))
-            out[18 + n] = SIMD4(Float(cos(l.roll)), Float(sin(l.roll)), Float(l.hot), broken)
+            out[Self.pieces + n] = SIMD4(Float(b.x), Float(b.y), Float(b.z), Float(l.r0))
+            out[Self.pieces * 2 + n] = SIMD4(Float(from), Float(to), Float(min(1, l.age)), Float(l.seed))
+            out[Self.pieces * 3 + n] = SIMD4(Float(cos(l.roll)), Float(sin(l.roll)), Float(l.hot), broken)
             n += 1
         }
         // Newest first: should there ever be more pieces than places, it is the dust of the oldest that goes.
@@ -385,20 +433,20 @@ struct Pile {
                 piece(l, l.p[0], l.p[3], -l.half, l.half, 0)
             }
         }
-        out[24] = SIMD4(Float(coal), Float(ash), Float(heat * warm), steps)
-        out[25] = fine
-        out[26] = SIMD4(brand ? 1 : 0, Float(cover), Float(heaped), Float(swept))
+        out[Self.pieces * 4] = SIMD4(Float(coal), Float(ash), Float(heat * warm), steps)
+        out[Self.pieces * 4 + 1] = fine
+        out[Self.pieces * 4 + 2] = SIMD4(brand ? 1 : 0, Float(cover), Float(heaped), Float(swept))
         return out
     }
 
     /// Where a point of the hearth is in the picture, in the shaders' metres (x across, y up).
     static func seen(_ p: SIMD3<Double>) -> SIMD2<Double> {
-        // The same eye as in room.frag: at (0, -2.62, 0.50), looking at (0, 0, 0.375).
-        let n = (2.62 * 2.62 + 0.125 * 0.125).squareRoot()
-        let fy = 2.62 / n, fz = -0.125 / n
-        let dy = p.y + 2.62, dz = p.z - 0.50
+        // The same eye as in room.frag: at (0, -2.62, 0.70), looking at (0, 0, 0.33).
+        let n = (2.62 * 2.62 + 0.37 * 0.37).squareRoot()
+        let fy = 2.62 / n, fz = -0.37 / n
+        let dy = p.y + 2.62, dz = p.z - 0.70
         let far = dy * fy + dz * fz
         let sx = p.x / far / 0.290323, sy = (dz * fy - dy * fz) / far / 0.163306
-        return SIMD2(-0.76065 + (sx * 0.5 + 0.5) * 1.5213, -0.0560 + (sy * 0.5 + 0.5) * 0.8557)
+        return SIMD2(-0.76819 + (sx * 0.5 + 0.5) * 1.5364, -0.1167 + (sy * 0.5 + 0.5) * 0.8733)
     }
 }

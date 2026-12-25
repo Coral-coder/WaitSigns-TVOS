@@ -31,7 +31,7 @@ void main() {
 
     float heat = max(texture(flameTex, uv).y, 0.0);
     // Hot gas is three to four times lighter than the room's air.
-    v.y += dt * 18.0 * mood.x * heat;
+    v.y += dt * 18.0 * mix(0.35, 1.0, view.z) * mood.x * heat;
 
     // Swirls keep their edge (vorticity confinement), more so in the flame itself.
     float wl = abs(texture(airTex, uv - vec2(2.0 * px.x, 0)).y - v0.y), wr = abs(texture(airTex, uv + vec2(2.0 * px.x, 0)).y - v0.y);

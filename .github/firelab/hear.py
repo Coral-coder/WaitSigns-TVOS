@@ -21,3 +21,9 @@ put("                m.mix(l, r, n, heard: heard)\n", """                m.mix(l
 put("            let node = AVAudioSourceNode", "            nonisolated(unsafe) var heardN = 0; nonisolated(unsafe) var heardP: Float = 0\n            let node = AVAudioSourceNode")
 put("            wanted = false\n", "            wanted = false\n            yuleNote(\"Yule log sound: stop\")\n")
 open(p, "w").write(s)
+import os
+q = os.path.join(os.path.dirname(p), "FireScreen.swift"); s = open(q).read()
+put("        for m in asked {\n", '''        if !asked.isEmpty || burning { yuleNote("Yule log %@ %@", "\\(asked) \\(burning)", show.pile.logs.map { String(format: "%.2f", $0.age) }.joined(separator: " ")) }
+        for m in asked {
+''')
+open(q, "w").write(s)

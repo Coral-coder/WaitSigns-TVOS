@@ -24,12 +24,12 @@ void main() {
     f = clamp(mix(plain, fix, 0.72), min(min(a, b), min(c, d)), max(max(a, b), max(c, d)));
 
     float fuel = f.x, heat = f.y;
-    // It burns from the outside in, where it meets air; the rich middle lasts longest.
-    float rate = mix(10.5, 6.0, smoothstep(0.20, 0.95, fuel));
+    // It burns from the outside in, where it meets air; the rich middle lasts longest. With more wood on, the flames stand taller.
+    float rate = mix(10.5, 6.0, smoothstep(0.20, 0.95, fuel)) / view.z;
     float used = min(fuel, fuel * rate * dt + 0.22 * dt);
     fuel -= used;
     heat += used * 1.30;
-    heat -= dt * (2.2 * heat + 2.6 * heat * heat * heat * heat) + 0.05 * dt;
+    heat -= (dt * (2.2 * heat + 2.6 * heat * heat * heat * heat) + 0.05 * dt) / view.z;
 
     // Gas comes off the wood in patches that swell, die down and wander.
     vec2 m = uv * BOX;
@@ -41,7 +41,7 @@ void main() {
     for (int i = 0; i < 5; i++) wood += pick(texture(woodTex, mix(uv, back, (float(i) + jets) / 5.0)).rgb, now.z);
     // The whole fire swells and sinks, slowly and never quite together.
     float swell = 0.50 + 0.70 * vnoise(vec2(m.x * 3.0 + s, now.x * 0.23)) * (0.6 + 0.8 * vnoise(vec2(s, now.x * 0.11)));
-    float give = wood * 0.50 * swell * (0.12 + 0.88 * smoothstep(0.34, 0.56, patches)) * (0.55 + 0.65 * jets) * mood.x;
+    float give = wood * 0.50 * swell * (0.12 + 0.88 * smoothstep(0.30, 0.54, patches)) * (0.55 + 0.65 * jets) * mood.x;
     float blend = 1.0 - exp(-dt * 20.0 * give);
     // Some of it comes off thin and hot, some thick and still warming.
     fuel = mix(fuel, 0.75 + 0.55 * jets, blend);

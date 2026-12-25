@@ -6,8 +6,6 @@
 out vec2 at;
 out float hot;
 
-const vec2 SEEN = vec2(1.5213, 0.8557);
-const vec2 SEEN_AT = vec2(-0.76065, -0.0560);
 const int EACH = 20;     // most sparks from one pop
 
 vec2 path(int i, vec4 r, float age) {
