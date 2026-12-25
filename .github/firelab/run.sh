@@ -15,17 +15,7 @@ udid=$(xcrun simctl list devices available | grep -E "Apple TV" | grep 4K | tail
 (xcrun -sdk macosx metal --version || { note "no Metal compiler, fetching it"; lim 420 xcodebuild -downloadComponent MetalToolchain; }) > $out/toolchain.txt 2>&1 < /dev/null; note "Metal compiler: $(xcrun -sdk macosx metal --version 2>&1 | head -1)"
 lib() { rm -rf /tmp/m-$1; mkdir -p /tmp/m-$1; python3 -c "import json;[open('/tmp/m-$1/%s.metal'%k,'w').write(v) for k,v in json.load(open('$F/Art/fire-shaders.json')).items()]"
   for m in /tmp/m-$1/*.metal; do xcrun -sdk $2 metal -std=$4 -target $3 -c "$m" -o "${m%.metal}.air" 2>&1 | grep -A3 error; done; xcrun -sdk $2 metallib /tmp/m-$1/*.air -o $out/fire-$1.metallib 2>&1 | tail -3; note "compiled for $1: $(stat -f %z $out/fire-$1.metallib)"; }
-lib mac macosx air64-apple-macos14.0 macos-metal2.3 & a=$!; lib sim appletvsimulator air64-apple-tvos17.0-simulator ios-metal2.3 & c=$!; lib tv appletvos air64-apple-tvos17.0 ios-metal2.3 & d=$!; wait $a $c $d; shasum -a 256 $F/Art/fire-shaders.json > $out/fire-tv.of
-cp $out/fire-mac.metallib $F/Art/
-lim 280 xcrun -sdk appletvos swiftc -typecheck -swift-version 5 -target arm64-apple-tvos17.0 $(find TV Shared -name "*.swift") > $out/types.txt 2>&1 & ty=$!
-for v in film timenew main; do mkdir -p /tmp/s$v/r; cp $L/$v.swift /tmp/s$v/main.swift; cp $F/FireRenderer.swift /tmp/s$v/r/; [ $v = timenew ] && sed -i '' 's/private var shown:/var shown:/' /tmp/s$v/r/FireRenderer.swift; [ $v = film ] && sed -i '' -e 's/private //' -e 's/coals = Float(/coals = emberShare * Float(/' -e 's/^    var coals: Float = 1/    var emberShare: Float = 1; var coals: Float = 1/' /tmp/s$v/r/FireRenderer.swift; done
-b=(); for v in film timenew main; do lim 280 xcrun swiftc -O -swift-version 5 -target arm64-apple-macos15.0 -o /tmp/lab-$v $F/Pile.swift $F/FireShow.swift $F/FireMixer.swift $F/FirePlaces.swift /tmp/s$v/r/FireRenderer.swift $F/TossReader.swift /tmp/s$v/main.swift > $out/build-$v.txt 2>&1 & b+=($!); done; wait "${b[@]}"; note "built $(ls /tmp/lab-film /tmp/lab-timenew /tmp/lab-main | wc -l) of 3"
-lim 900 /tmp/lab-film $ART $out > $out/film.txt 2>&1 < /dev/null; note "filmed $?"; rm -f $out/*.sb-*; save
-[ -s $out/burns-2.mp4 ] || { note "no film, stopping"; save; exit 0; }
-wait $ty; note "types $(grep -c ': error: ' $out/types.txt)"
-cp $out/falls-*.mp4 $out/burns-*.mp4 $out/hearth-*.jpg $F/Art/
-lim 160 /tmp/lab-timenew $ART > $out/time.txt 2>&1 < /dev/null; note timed
-rm $F/Art/fire-mac.metallib; cp $out/fire-sim.metallib $F/Art/fire.metallib; wait $gen
+lib sim appletvsimulator air64-apple-tvos17.0-simulator ios-metal2.3; cp $out/fire-sim.metallib $F/Art/fire.metallib; wait $gen
 # Only here: loading held up by SLOW seconds.
 sed -i '' -e 's/^        let level = min(FireDetail.all.count - 1, max(0, UserDefaults/        if let n = ProcessInfo.processInfo.environment["SLOW"].flatMap(UInt32.init) { sleep(n) }; if ProcessInfo.processInfo.environment["NOGPU"] != nil { throw FireRenderer.Unfit.graphics("lab") }\
 &/' $F/FireScreen.swift; note "held up: $(grep -c 'environment\["' $F/FireScreen.swift)"
@@ -35,16 +25,14 @@ json='{"screens":["welcome","waits","hours"],"seenScreens":["welcome","waits","g
 shot() { lim 40 xcrun simctl io "$udid" screenshot --type=jpeg "$out/$1.jpg" > /dev/null 2>> $out/shot.txt < /dev/null; note "shot $1 $?"; }
 ask() { note "$1: $(lim 10 curl -s -m 8 --retry 8 --retry-delay 1 --retry-connrefused -X POST -H 'X-Pin: 1234' "http://127.0.0.1:8080/api/screen?name=$1" | head -c 60)"; }
 hear() { local p=$(pgrep -f 'ParkWait.app/ParkWait' | head -1); note "$1: alive $p, memory $(ps -o rss= -p $p | awk '{print int($1/1024)}') MB"; lim 45 sample "$p" 1 -mayDie > /tmp/s.txt 2>/dev/null < /dev/null; note "$1: fires burning $(grep -c 'yule-log$' /tmp/s.txt), engines $(grep -c 'FireMixer.mix\|FireSound.open' /tmp/s.txt), sound threads $(grep -ci 'Thread_.*audio.IOThread' /tmp/s.txt)"; }
-run() { lim 60 env "$@" xcrun simctl launch --terminate-running-process "$udid" com.lightwave.wait -settings.v1 "<$hex>" < /dev/null > /dev/null; note "launched with $1 $2: $?"; }
+run() { lim 20 xcrun simctl terminate "$udid" com.lightwave.wait > /dev/null 2>&1; sleep 4; lim 60 env "$@" xcrun simctl launch "$udid" com.lightwave.wait -settings.v1 "<$hex>" < /dev/null > /dev/null; note "launched with $1 $2: $?"; }
 lim 120 xcrun simctl install "$udid" "$app" < /dev/null; note "installed $?"; save
 rec() { xcrun simctl io "$udid" recordVideo --codec h264 --force /tmp/$1.mov > /dev/null 2>&1 & echo $! > /tmp/rec; sleep 1.5; }
 cut_() { kill -INT $(cat /tmp/rec); sleep 3; kill -TERM $(cat /tmp/rec) 2>/dev/null; lim 120 avconvert -s /tmp/$1.mov -o $out/$1.mp4 -p Preset960x540 --replace > $out/convert.txt 2>&1 < /dev/null; note "recorded $1 $(stat -f %z /tmp/$1.mov) $(stat -f %z $out/$1.mp4)"; }
-run SIMCTL_CHILD_SLOW=0 A=1; sleep 14; rec ready; save; ask yulelog; for i in 0 1 2 3 4 5; do shot seq-$i; sleep 1.2; done; save; hear "log falling or fallen"; sleep 14; hear "fire up"; cut_ ready; save
-ask menu; sleep 2; hear menu; ask yulelog; shot again-0; sleep 3; shot again-1; ask sign; sleep 2; hear sign
-run SIMCTL_CHILD_SLOW=32 A=1; sleep 1; rec slow; ask yulelog; sleep 45; hear "after the long wait"; cut_ slow; save
-run SIMCTL_CHILD_NOGPU=1 A=1; sleep 5; ask yulelog; sleep 24; shot nogpu-0; hear "film only"; ask menu; sleep 1; hear "menu after film only"
-run SIMCTL_CHILD_SLOW=1 A=1; sleep 12; ask yulelog; sleep 5; shot left-0; ask menu; sleep 2; hear "left while the log fell"; ask yulelog; sleep 1; shot left-1; sleep 9; shot left-2
+run SIMCTL_CHILD_SLOW=32 A=1; sleep 1; ask yulelog; for i in 0 1 2 3 4 5 6 7 8 9 a b c d e; do shot slow-$i; sleep 1; done; hear "after the long wait"; shot slow-f; save
+run SIMCTL_CHILD_NOGPU=1 A=1; sleep 5; ask yulelog; sleep 24; shot nogpu-0; hear "film only"; shot nogpu-1; save; ask menu; sleep 1; hear "menu after film only"
+run SIMCTL_CHILD_SLOW=1 A=1; sleep 12; ask yulelog; sleep 5; shot left-0; ask menu; sleep 2; hear "left while the log fell"; ask yulelog; sleep 1; shot left-1; sleep 9; shot left-2; save
 run SIMCTL_CHILD_SLOW=7 A=1; sleep 11; ask yulelog; sleep 22; shot old-0; ask menu; sleep 1; xcrun simctl launch "$udid" com.apple.TVSettings > /dev/null 2>&1; sleep 3; shot elsewhere; xcrun simctl launch "$udid" com.lightwave.wait > /dev/null; ask yulelog; shot old-1; shot old-2; sleep 9; shot old-3; hear "old fire"
 lim 60 xcrun simctl spawn "$udid" log show --last 6m --predicate 'process == "ParkWait" AND (eventMessage CONTAINS "Yule log" OR messageType == fault)' --style compact 2>&1 < /dev/null | cut -c1-400 | tail -40 > $out/log-a.txt
 ls ~/Library/Logs/DiagnosticReports/ | grep -i parkwait > $out/crashes.txt 2>/dev/null; for f in ~/Library/Logs/DiagnosticReports/ParkWait*; do [ -f "$f" ] && cp "$f" $out/; done; save
-(cd $out && lim 420 /tmp/lab-main $ART > lab.txt 2>&1 < /dev/null); note "lab ran $?"; note done; save
+note done; save

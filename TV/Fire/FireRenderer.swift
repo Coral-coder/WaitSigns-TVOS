@@ -422,8 +422,8 @@ final class FireRenderer {
     /// There is fire enough for the wood to burn away and to crackle.
     var isAlight: Bool { (rising ?? Self.rise) > 4 }
 
-    /// Burns as it will, at once: it has been seen to catch already.
-    func burnUp() { rising = nil; vigour = 1; dusk = 0 }
+    /// Burns as it will from the next frame on: it has been seen to catch already.
+    func burnUp() { rising = Self.rise }
 
     /// Back to how a new fire starts: the log on the rack, embers at its bottom, not a flame yet.
     func lay() {
