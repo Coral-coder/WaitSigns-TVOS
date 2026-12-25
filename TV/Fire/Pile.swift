@@ -361,8 +361,9 @@ struct Pile {
     }
 
     /// The numbers the shaders read (the Pile block in pile.glsl). `steps` is how finely to look; `fine` how fine
-    /// the pictures are to be read.
-    func fill(steps: Float, fine: SIMD4<Float>, brand: Bool) -> [SIMD4<Float>] {
+    /// the pictures are to be read. While a new fire is catching, its log is burnt only as far as `age`, and the coals are at
+    /// `warm` of their heat.
+    func fill(steps: Float, fine: SIMD4<Float>, brand: Bool, age: Double? = nil, warm: Double = 1) -> [SIMD4<Float>] {
         var out = [SIMD4<Float>](repeating: .zero, count: 27)
         var n = 0
         func piece(_ l: Log, _ a: SIMD3<Double>, _ b: SIMD3<Double>, _ from: Double, _ to: Double, _ broken: Float) {
@@ -375,7 +376,8 @@ struct Pile {
             n += 1
         }
         // Newest first: should there ever be more pieces than places, it is the dust of the oldest that goes.
-        for l in logs.reversed() {
+        for var l in logs.reversed() {
+            if let age { l.age = min(l.age, age) }
             if l.broke {
                 piece(l, l.p[0], l.p[1], -l.half, l.cut, 2)
                 piece(l, l.p[2], l.p[3], l.cut, l.half, 1)
@@ -383,7 +385,7 @@ struct Pile {
                 piece(l, l.p[0], l.p[3], -l.half, l.half, 0)
             }
         }
-        out[24] = SIMD4(Float(coal), Float(ash), Float(heat), steps)
+        out[24] = SIMD4(Float(coal), Float(ash), Float(heat * warm), steps)
         out[25] = fine
         out[26] = SIMD4(brand ? 1 : 0, Float(cover), Float(heaped), Float(swept))
         return out

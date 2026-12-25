@@ -35,6 +35,8 @@ struct FireShow {
     private(set) var pile: Pile
     /// Seconds of the fire's own time. At half speed it runs at half the clock on the wall.
     private(set) var time = 0.0
+    /// Its log has yet to be dropped on and to catch.
+    var isUnlit: Bool { time == 0 }
     /// Pops that have happened, newest first.
     private(set) var pops: [Pop] = []
     /// Pops still to come, soonest first.

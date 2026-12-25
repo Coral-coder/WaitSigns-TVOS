@@ -15,8 +15,6 @@ final class FireSound: @unchecked Sendable {
     private var wanted = false, ended = false
     private let guardLock = NSLock()
     private var late = 0.1
-    /// How strongly the flames burnt when they were last asked; to begin with, about as one log does.
-    private var strength: Float = 0.15
     private var watchers: [NSObjectProtocol] = []
 
     /// Seconds from handing sound over to hearing it.
@@ -64,7 +62,7 @@ final class FireSound: @unchecked Sendable {
 
     /// Plays `cue` so that it is heard at `at`, seconds on the clock CACurrentMediaTime reads.
     func play(_ cue: Cue, at: Double) { guardLock.withLock { mixer }.add(cue, at: at) }
-    func roar(_ strength: Float) { guardLock.withLock { self.strength = strength; return mixer }.roar(strength) }
+    func roar(_ strength: Float) { guardLock.withLock { mixer }.roar(strength) }
 
     private func shut() {
         engine?.stop()
@@ -83,7 +81,7 @@ final class FireSound: @unchecked Sendable {
                   let format = AVAudioFormat(standardFormatWithSampleRate: FireMixer.rate, channels: 2) else { return }
             let m = FireMixer()
             try m.load(wav: Data(contentsOf: wav), index: Data(contentsOf: index))
-            m.roar(guardLock.withLock { mixer = m; return strength })
+            guardLock.withLock { mixer = m }
             let e = AVAudioEngine()
             let wait = session.outputLatency
             let node = AVAudioSourceNode(format: format) { [weak self] _, stamp, frames, list in
