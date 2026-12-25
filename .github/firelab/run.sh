@@ -20,7 +20,7 @@ cp $out/fire-mac.metallib $F/Art/
 lim 280 xcrun -sdk appletvos swiftc -typecheck -swift-version 5 -target arm64-apple-tvos17.0 $(find TV Shared -name "*.swift") > $out/types.txt 2>&1 & ty=$!
 for v in film timenew main; do mkdir -p /tmp/s$v/r; cp $L/$v.swift /tmp/s$v/main.swift; cp $F/FireRenderer.swift /tmp/s$v/r/; [ $v = timenew ] && sed -i '' 's/private var shown:/var shown:/' /tmp/s$v/r/FireRenderer.swift; [ $v = film ] && sed -i '' -e 's/private //' -e 's/coals = Float(/coals = emberShare * Float(/' -e 's/^    var coals: Float = 1/    var emberShare: Float = 1; var coals: Float = 1/' /tmp/s$v/r/FireRenderer.swift; done
 b=(); for v in film timenew main; do lim 280 xcrun swiftc -O -swift-version 5 -target arm64-apple-macos15.0 -o /tmp/lab-$v $F/Pile.swift $F/FireShow.swift $F/FireMixer.swift $F/FirePlaces.swift /tmp/s$v/r/FireRenderer.swift $F/TossReader.swift /tmp/s$v/main.swift > $out/build-$v.txt 2>&1 & b+=($!); done; wait "${b[@]}"; note "built $(ls /tmp/lab-film /tmp/lab-timenew /tmp/lab-main | wc -l) of 3"
-lim 900 /tmp/lab-film $ART $out > $out/film.txt 2>&1 < /dev/null; note "filmed $?"; save
+lim 900 /tmp/lab-film $ART $out > $out/film.txt 2>&1 < /dev/null; note "filmed $?"; rm -f $out/*.sb-*; save
 [ -s $out/burns-2.mp4 ] || { note "no film, stopping"; save; exit 0; }
 wait $ty; note "types $(grep -c ': error: ' $out/types.txt)"
 cp $out/falls-*.mp4 $out/burns-*.mp4 $out/hearth-*.jpg $F/Art/
@@ -37,8 +37,8 @@ ask() { note "$1: $(lim 10 curl -s -m 8 --retry 8 --retry-delay 1 --retry-connre
 hear() { local p=$(pgrep -f 'ParkWait.app/ParkWait' | head -1); note "$1: alive $p, memory $(ps -o rss= -p $p | awk '{print int($1/1024)}') MB"; lim 45 sample "$p" 1 -mayDie > /tmp/s.txt 2>/dev/null < /dev/null; note "$1: fires burning $(grep -c 'yule-log$' /tmp/s.txt), engines $(grep -c 'FireMixer.mix\|FireSound.open' /tmp/s.txt), sound threads $(grep -ci 'Thread_.*audio.IOThread' /tmp/s.txt)"; }
 run() { lim 60 env "$@" xcrun simctl launch --terminate-running-process "$udid" com.lightwave.wait -settings.v1 "<$hex>" < /dev/null > /dev/null; note "launched with $1 $2: $?"; }
 lim 120 xcrun simctl install "$udid" "$app" < /dev/null; note "installed $?"; save
-rec() { xcrun simctl io "$udid" recordVideo --codec h264 --force $out/$1.mp4 > /dev/null 2>&1 & echo $! > /tmp/rec; sleep 1.5; }
-cut_() { kill -INT $(cat /tmp/rec); sleep 3; kill -TERM $(cat /tmp/rec) 2>/dev/null; note "recorded $1 $(stat -f %z $out/$1.mp4)"; }
+rec() { xcrun simctl io "$udid" recordVideo --codec h264 --force /tmp/$1.mov > /dev/null 2>&1 & echo $! > /tmp/rec; sleep 1.5; }
+cut_() { kill -INT $(cat /tmp/rec); sleep 3; kill -TERM $(cat /tmp/rec) 2>/dev/null; lim 120 avconvert -s /tmp/$1.mov -o $out/$1.mp4 -p Preset960x540 --replace > $out/convert.txt 2>&1 < /dev/null; note "recorded $1 $(stat -f %z /tmp/$1.mov) $(stat -f %z $out/$1.mp4)"; }
 run SIMCTL_CHILD_SLOW=0 A=1; sleep 14; rec ready; save; ask yulelog; for i in 0 1 2 3 4 5; do shot seq-$i; sleep 1.2; done; save; hear "log falling or fallen"; sleep 14; hear "fire up"; cut_ ready; save
 ask menu; sleep 2; hear menu; ask yulelog; shot again-0; sleep 3; shot again-1; ask sign; sleep 2; hear sign
 run SIMCTL_CHILD_SLOW=32 A=1; sleep 1; rec slow; ask yulelog; sleep 45; hear "after the long wait"; cut_ slow; save
