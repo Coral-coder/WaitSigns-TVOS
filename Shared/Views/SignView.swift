@@ -10,7 +10,7 @@ enum SignSlide: Identifiable, Equatable {
     case countdown
     case photo(String)
     #if os(tvOS)
-    /// December 18 through 28, on Apple TV only.
+    /// Thanksgiving Day through December 31, on Apple TV only.
     case yuleLog
     #endif
 
@@ -58,7 +58,7 @@ protocol SignHost: AnyObject {
     #if os(tvOS)
     /// True all December on this Apple TV: the Christmas look.
     var christmas: Bool { get }
-    /// True from December 18 through 28 on this Apple TV: the yule log takes its turns.
+    /// True from Thanksgiving Day through December 31 on this Apple TV: the yule log takes its turns.
     var yuleLog: Bool { get }
     #endif
 }

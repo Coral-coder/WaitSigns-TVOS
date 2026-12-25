@@ -1,5 +1,10 @@
 import AppKit
 import Metal
+#if OLD
+let plain = false
+#else
+let plain = YuleMark.none
+#endif
 // How long the fire takes to be ready, and what a frame costs: the same for the old one and the new.
 let art = CommandLine.arguments[1], device = MTLCreateSystemDefaultDevice()!
 func picture(_ n: String) throws -> CGImage { let s = CGImageSourceCreateWithURL(URL(fileURLWithPath: "\(art)/\(n).jpg") as CFURL, nil)!; return CGImageSourceCreateImageAtIndex(s, 0, nil)! }
@@ -15,7 +20,7 @@ let fire = try FireRenderer(device: device, shaders: words, widest: 1920, start:
 var show = FireShow(seed: 5), wall = 0.0
 let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 1920, height: 1080, mipmapped: false); d.usage = [.renderTarget]; d.storageMode = .private; let to = device.makeTexture(descriptor: d)!
 func one(_ dt: Double, _ budget: Double) -> Double { show.advance(dt, speed: 1); show.cues.removeAll(); wall += dt; let c = fire.queue.makeCommandBuffer()!
-    fire.tend(show, brand: false, budget: budget, c); fire.draw(show, dt: dt, wall: wall, to: to, c); c.commit(); c.waitUntilCompleted(); return (c.gpuEndTime - c.gpuStartTime) * 1000 }
+    fire.tend(show, brand: plain, budget: budget, c); fire.draw(show, dt: dt, wall: wall, to: to, c); c.commit(); c.waitUntilCompleted(); return (c.gpuEndTime - c.gpuStartTime) * 1000 }
 #if OLD
 for i in 0..<40 { _ = one(1.0 / 40, 0.006); if i == 0 { print("first picture \(ms()) ms, line \(Int(fire.lineCost * 1e6)) us") } }
 #else

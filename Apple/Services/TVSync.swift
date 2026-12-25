@@ -11,6 +11,9 @@ final class TVSync {
     private(set) var lastResult: String?
     private(set) var syncing = false
 
+    /// The silhouette for the yule log goes to the same Apple TVs.
+    let stamp = StampSender()
+
     private var browser: NWBrowser?
     private var endpoint: NWEndpoint?
     private weak var history: HistoryStore?
@@ -25,6 +28,7 @@ final class TVSync {
             Task { @MainActor in
                 guard let self else { return }
                 self.endpoint = first?.endpoint
+                self.stamp.found(results.map(\.endpoint))
                 if case .service(let name, _, _, _)? = first?.endpoint { self.tvName = name } else { self.tvName = nil }
                 if first != nil, self.lastSync.map({ Date().timeIntervalSince($0) > 3600 }) ?? true { self.syncNow() }
             }
@@ -60,28 +64,33 @@ final class TVSync {
     }
 }
 
-/// A plain HTTP GET over a Bonjour endpoint (URLSession can't open a service endpoint directly).
+/// A plain HTTP request over a Bonjour endpoint (URLSession can't open a service endpoint directly).
 final class HTTPFetch: @unchecked Sendable {
     enum Failure: LocalizedError {
         case badResponse(String)
+        case refused(Int)
         case timedOut
         var errorDescription: String? {
             switch self {
             case .badResponse(let s): return s
+            case .refused(let n): return "the TV answered \(n)"
             case .timedOut: return "the TV didn't answer"
             }
         }
     }
 
     private let conn: NWConnection
-    private let path: String
+    private let path: String, method: String, headers: [String: String], body: Data?
     private var buffer = Data()
     private var cont: CheckedContinuation<Data, Error>?
     private let lock = NSLock()
 
-    init(endpoint: NWEndpoint, path: String) {
+    init(endpoint: NWEndpoint, path: String, method: String = "GET", headers: [String: String] = [:], body: Data? = nil) {
         conn = NWConnection(to: endpoint, using: .tcp)
         self.path = path
+        self.method = method
+        self.headers = headers
+        self.body = body
     }
 
     func run() async throws -> Data {
@@ -101,8 +110,10 @@ final class HTTPFetch: @unchecked Sendable {
     }
 
     private func sendRequest() {
-        let req = "GET \(path) HTTP/1.1\r\nHost: parkwait.local\r\nAccept: application/json\r\nConnection: close\r\n\r\n"
-        conn.send(content: Data(req.utf8), completion: .contentProcessed { [self] e in
+        var req = "\(method) \(path) HTTP/1.1\r\nHost: parkwait.local\r\nAccept: application/json\r\nConnection: close\r\n"
+        for (name, value) in headers { req += "\(name): \(value)\r\n" }
+        if let body { req += "Content-Length: \(body.count)\r\n" }
+        conn.send(content: Data((req + "\r\n").utf8) + (body ?? Data()), completion: .contentProcessed { [self] e in
             if let e { finish(.failure(e)) } else { receive() }
         })
     }
@@ -122,7 +133,7 @@ final class HTTPFetch: @unchecked Sendable {
         }
         let head = String(decoding: all[..<range.lowerBound], as: UTF8.self)
         let status = head.split(separator: " ").dropFirst().first.flatMap { Int($0) } ?? 0
-        guard status == 200 else { finish(.failure(Failure.badResponse("the TV answered \(status)"))); return }
+        guard status == 200 else { finish(.failure(Failure.refused(status))); return }
         finish(.success(Data(all[range.upperBound...])))
     }
 

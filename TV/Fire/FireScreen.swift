@@ -41,7 +41,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
     private let onLit: @Sendable () -> Void
     private let onUnfit: @Sendable () -> Void
     private let lock = NSLock()
-    private var going = true, watched = false, half = false, brand = false, moves: [Move] = []
+    private var going = true, watched = false, half = false, brand = YuleMark.none, moves: [Move] = []
     private var loop: CFRunLoop?
 
     // Only touched on the worker's thread.
@@ -81,7 +81,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         t.start()
     }
 
-    func set(watched: Bool, half: Bool, brand: Bool) {
+    func set(watched: Bool, half: Bool, brand: YuleMark) {
         lock.withLock { self.watched = watched; self.half = half; self.brand = brand }
         wake()
     }
@@ -215,7 +215,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         let at = link.targetTimestamp
         if before != 0, at - before < want * 0.75 { return }
         let dt = before == 0 ? want : min(0.10, at - before)
-        if pace.isBehind(gpu: cost.gpu, gap: dt, want: want), level < FireDetail.all.count - 1 {
+        if !fire.isBusy, pace.isBehind(gpu: cost.gpu, gap: dt, want: want), level < FireDetail.all.count - 1 {
             level += 1
             try? fire.use(FireDetail.all[level])
             let s = fire.size(of: fire.detail)
@@ -223,7 +223,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
             let f = Float(FireDetail.all[level].fps)
             link.preferredFrameRateRange = CAFrameRateRange(minimum: f, maximum: f, preferred: f)
         }
-        let (slow, marked, asked) = lock.withLock { () -> (Bool, Bool, [Move]) in
+        let (slow, marked, asked) = lock.withLock { () -> (Bool, YuleMark, [Move]) in
             defer { moves.removeAll() }
             return (half, brand, moves)
         }
@@ -272,7 +272,7 @@ final class FireUIView: UIView {
     override class var layerClass: AnyClass { CAMetalLayer.self }
     var fresh = false
     var half = false { didSet { tell() } }
-    var brand = false { didSet { tell() } }
+    var brand = YuleMark.none { didSet { tell() } }
     /// False while it is out of sight: it is made ready, then waits.
     var watched = true { didSet { if watched != oldValue { tell() } } }
     /// Whether a sideways swipe pokes the logs. In the sign it goes to the next screen instead.
@@ -357,7 +357,7 @@ private struct FireLayer: UIViewRepresentable {
     let fresh: Bool
     let watched: Bool
     let half: Bool
-    let brand: Bool
+    let brand: YuleMark
     let onUnfit: () -> Void
 
     func makeUIView(context: Context) -> FireUIView {
@@ -386,7 +386,14 @@ struct HearthView: View {
     var watched = true
     @AppStorage(YuleChoice.half) private var half = false
     @AppStorage(YuleChoice.brand) private var brand = false
+    @AppStorage(YuleStamp.idKey) private var stamp = ""
     @State private var unfit = false
+
+    /// The silhouette from the phone while the yule log is in season, the app's own stamps otherwise.
+    private var mark: YuleMark {
+        guard brand else { return .none }
+        return stamp.isEmpty || !YuleSeason.isOn() ? .drawn : .own(stamp)
+    }
 
     var body: some View {
         ZStack {
@@ -394,17 +401,11 @@ struct HearthView: View {
             if unfit {
                 if watched { YuleLogView() }
             } else {
-                FireLayer(fresh: fresh, watched: watched, half: half, brand: brand) { unfit = true }
+                FireLayer(fresh: fresh, watched: watched, half: half, brand: mark) { unfit = true }
             }
         }
         .ignoresSafeArea()
     }
-}
-
-/// The yule log's own switches, kept between launches. Both start off.
-enum YuleChoice {
-    static let half = "yule.halfSpeed"
-    static let brand = "yule.brand"
 }
 
 /// The yule log opened from the menu: any day of the year, up until it is left.

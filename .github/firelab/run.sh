@@ -11,15 +11,20 @@ xcrun simctl list devices available > $out/devices.txt 2>&1; xcrun simctl list r
 udid=$(grep -E "Apple TV" $out/devices.txt | grep 4K | tail -1 | grep -oE '[0-9A-F-]{36}'); note "$(grep "$udid" $out/devices.txt)"
 [ -f .github/firelab/quick ] || (lim 400 xcrun simctl boot "$udid"; lim 400 xcrun simctl bootstatus "$udid" -b; echo "$(date -u +%T) booted $?" >> $out/when.txt) > $out/boot.txt 2>&1 < /dev/null &
 bootjob=$!
+types() { # name, sdk, target, folders
+  local n=$1 k=$2 t=$3; shift 3; lim 280 xcrun -sdk $k swiftc -typecheck -swift-version 5 -target $t $(find "$@" -name "*.swift") > $out/types-$n.txt 2>&1; note "types $n $? $(grep -c ': error: ' $out/types-$n.txt)"; }
+T=.github/firelab/trees
+types 26-tv appletvos arm64-apple-tvos17.0 $T/26 & types 27-tv appletvos arm64-apple-tvos17.0 $T/27 & types 28-tv appletvos arm64-apple-tvos17.0 TV Shared &
+types 28-ios iphoneos arm64-apple-ios17.0 Apple Shared iOS & types 28-mac macosx arm64-apple-macos14.0 Apple Shared Mac & typejobs=$(jobs -p | tail -5)
 F=TV/Fire; L=.github/firelab
-for v in time main; do lim 300 xcrun swiftc -O -swift-version 5 $([ $v = time ] && echo "-DWARM") -target arm64-apple-macos14.0 -o /tmp/lab-$v $F/Pile.swift $F/FireShow.swift $F/FireMixer.swift $F/FirePlaces.swift $F/FireRenderer.swift $F/TossReader.swift $([ $v = time ] && cp $L/time.swift /tmp/main.swift && echo /tmp/main.swift || echo $L/main.swift) > $out/build-$v.txt 2>&1; note "lab $v built $?"; done
+for v in time main; do lim 300 xcrun swiftc -O -swift-version 5 $([ $v = time ] && echo "-DWARM") -target arm64-apple-macos14.0 -o /tmp/lab-$v $F/Pile.swift $F/FireShow.swift $F/FireMixer.swift $F/FirePlaces.swift $F/FireRenderer.swift $F/TossReader.swift TV/Services/YuleStamp.swift $([ $v = time ] && cp $L/time.swift /tmp/main.swift && echo /tmp/main.swift || echo $L/main.swift Apple/Services/Silhouette.swift Shared/Model/YuleSeason.swift) > $out/build-$v.txt 2>&1; note "lab $v built $?"; done
 mkdir -p /tmp/cold /tmp/old; cp $L/time.swift /tmp/cold/main.swift; cp $L/time.swift /tmp/old/main.swift; cp $F/Art/*.jpg $L/old/Art/
-[ -f .github/firelab/quick ] || lim 300 xcrun swiftc -O -swift-version 5 -target arm64-apple-macos14.0 -o /tmp/lab-cold $F/Pile.swift $F/FireShow.swift $F/FireMixer.swift $F/FirePlaces.swift $F/FireRenderer.swift $F/TossReader.swift /tmp/cold/main.swift >> $out/build-time.txt 2>&1
+[ -f .github/firelab/quick ] || lim 300 xcrun swiftc -O -swift-version 5 -target arm64-apple-macos14.0 -o /tmp/lab-cold $F/Pile.swift $F/FireShow.swift $F/FireMixer.swift $F/FirePlaces.swift $F/FireRenderer.swift $F/TossReader.swift TV/Services/YuleStamp.swift /tmp/cold/main.swift >> $out/build-time.txt 2>&1
 [ -f .github/firelab/quick ] || lim 300 xcrun swiftc -O -swift-version 5 -DOLD -target arm64-apple-macos14.0 -o /tmp/lab-old $L/old/*.swift /tmp/old/main.swift > $out/build-old.txt 2>&1; note "old built $?"
 wait $bootjob
 for v in time time; do echo "== $v"; (lim 120 /tmp/lab-$v "$([ $v = old ] && echo $GITHUB_WORKSPACE/$L/old/Art || echo $GITHUB_WORKSPACE/$F/Art)"); done > $out/time.txt 2>&1 < /dev/null; note "timed"
 (cd $out && lim 420 /tmp/lab-main "$GITHUB_WORKSPACE/$F/Art" > lab.txt 2>&1 < /dev/null); note "lab ran $?"; save
-[ -f .github/firelab/quick ] && { note done; save; exit 0; }
+wait $typejobs; [ -f .github/firelab/quick ] && { note done; save; exit 0; }
 command -v xcodegen >/dev/null || brew install --quiet xcodegen > /dev/null 2>&1
 xcodegen generate > /dev/null
 app_for() { # folder, derived data

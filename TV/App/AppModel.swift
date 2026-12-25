@@ -33,7 +33,7 @@ final class AppModel {
     private var started = false
     /// True all December on this Apple TV: the sign wears its Christmas look.
     private(set) var christmas = false
-    /// True from December 18 through December 28: the yule log is one of the sign's screens.
+    /// True from Thanksgiving Day through December 31: the yule log is one of the sign's screens.
     private(set) var yuleLog = false
 
     init() { checkDate() }
@@ -110,6 +110,16 @@ final class AppModel {
         if req.method == "GET", req.path == "/api/history" {
             let since = req.query["since"] ?? "0000-00-00"
             return .jsonData(history.export(since: since))
+        }
+        // The silhouette for the yule log comes from Park Pulse on a phone on this network, with no code to type. The
+        // header keeps a web page open on the network from sending one.
+        if req.path == "/api/stamp", req.headers["x-park-pulse"] == "stamp" {
+            switch req.method {
+            case "GET": return .json(["id": YuleStamp.id])
+            case "POST": return YuleStamp.keep(req.body) ? .json(["id": YuleStamp.id]) : .error(400, "Couldn't read the picture")
+            case "DELETE": YuleStamp.remove(); return .json(["id": ""])
+            default: return .error(404, "Not found")
+            }
         }
         let pin = req.headers["x-pin"] ?? req.query["pin"] ?? ""
         guard pin == settings.pin else {

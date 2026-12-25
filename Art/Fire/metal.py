@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Turns the yule log's shaders (AndroidTV/app/src/main/assets/fire) into Metal for the Apple TV app, so both
-draw the very same fire. Needs glslangValidator and spirv-cross.  python3 Art/Fire/metal.py"""
+"""Turns the yule log's shaders (Art/Fire/sh) into Metal for the Apple TV app. The Android TV app has its
+own, in AndroidTV/app/src/main/assets/fire. Needs glslangValidator and spirv-cross.  python3 Art/Fire/metal.py"""
 import json, os, re, subprocess, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SRC, OUT = f"{ROOT}/AndroidTV/app/src/main/assets/fire", f"{ROOT}/TV/Fire/Art/fire-shaders.json"
-PASSES = "push swell press settle burn glow blur light scene spark room wood copy keep".split()
+SRC, OUT = f"{ROOT}/Art/Fire/sh", f"{ROOT}/TV/Fire/Art/fire-shaders.json"
+PASSES = "push swell press settle burn glow blur light scene spark room wood copy keep ember field".split()
 read = lambda n: open(f"{SRC}/{n}").read()
 places, made = {}, {}
 

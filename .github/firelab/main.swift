@@ -98,6 +98,31 @@ do {
     _ = s.toss(0.4, speed: 1); t = 0; var caught = -1.0; while t < 900 { s.advance(0.1, speed: 1); s.cues.removeAll(); t += 0.1; if caught < 0, Pile.since(s.pile.logs[0], 0, 1) > 0 { caught = t } }
     print("a log on the embers catches after \(caught) s; at 15 minutes it is \(s.pile.logs[0].age) through"); check(caught > 10 && caught < 120, "slowly")
 }
+// The time of year.
+do {
+    func on(_ y: Int, _ m: Int, _ d: Int) -> Bool { var c = Calendar(identifier: .gregorian); c.timeZone = .current; return YuleSeason.isOn(c.date(from: DateComponents(year: y, month: m, day: d, hour: 12))!) }
+    for (y, d) in [(2025, 27), (2026, 26), (2027, 25), (2028, 23), (2029, 22), (2030, 28)] { check(on(y, 11, d) && !on(y, 11, d - 1), "Thanksgiving \(y)") }
+    check(on(2026, 12, 1) && on(2026, 12, 31) && !on(2027, 1, 1) && !on(2026, 10, 31) && on(2026, 11, 30), "season")
+}
+// A picture made into a silhouette.
+do {
+    func draw(_ back: CGColor?, _ ink: CGColor) -> CGImage {
+        let c = CGContext(data: nil, width: 900, height: 700, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        if let back { c.setFillColor(back); c.fill(CGRect(x: 0, y: 0, width: 900, height: 700)) }
+        c.setFillColor(ink); c.fill(CGRect(x: 300, y: 100, width: 60, height: 400)); c.fill(CGRect(x: 300, y: 440, width: 250, height: 60)); c.fillEllipse(in: CGRect(x: 420, y: 120, width: 140, height: 140)); return c.makeImage()!
+    }
+    func file(_ i: CGImage, _ type: NSBitmapImageRep.FileType) -> Data { NSBitmapImageRep(cgImage: i).representation(using: type, properties: [:])! }
+    let black = CGColor(red: 0, green: 0, blue: 0, alpha: 1), white = CGColor(red: 1, green: 1, blue: 1, alpha: 1), red = CGColor(red: 0.7, green: 0.1, blue: 0.1, alpha: 1)
+    var made: [(String, Data?)] = [("clear", Silhouette.make(from: file(draw(nil, black), .png))), ("on-white", Silhouette.make(from: file(draw(white, black), .jpeg))), ("on-black", Silhouette.make(from: file(draw(black, white), .jpeg))), ("red-on-white", Silhouette.make(from: file(draw(white, red), .jpeg)))]
+    let first = made[0].1
+    for (n, d) in made { check(d != nil && YuleStamp.keep(d!), "silhouette \(n)"); print("silhouette \(n): \(d?.count ?? 0) bytes") }
+    check(Silhouette.make(from: file(draw(white, white), .png)) == nil, "blank has none"); check(Silhouette.make(from: Data("no".utf8)) == nil && !YuleStamp.keep(Data("no".utf8)), "no picture")
+    let photos = (FileManager.default.enumerator(atPath: "/Library/User Pictures")?.compactMap { $0 as? String } ?? []).filter { $0.lowercased().hasSuffix("heic") || $0.hasSuffix("tif") || $0.hasSuffix("jpg") }.sorted()
+    print("photos on this Mac: \(photos.count)")
+    for (k, p) in photos.filter({ $0.contains("Animals") || $0.contains("Flowers") }).prefix(8).enumerated() { let t0 = Date(); if let d = try? Data(contentsOf: URL(fileURLWithPath: "/Library/User Pictures/" + p)) { let s = Silhouette.make(from: d); made.append(("photo-\(k)", s)); print("photo \(k) \(p): \(s?.count ?? 0) bytes in \(Date().timeIntervalSince(t0)) s"); if let i = NSBitmapImageRep(data: d) { try? i.representation(using: .jpeg, properties: [.compressionFactor: 0.6])!.write(to: URL(fileURLWithPath: "shape-photo-\(k)-from.jpg")) } } }
+    for (n, d) in made { if let d { try d.write(to: URL(fileURLWithPath: "shape-\(n).png")) } }
+    YuleStamp.remove(); check(YuleStamp.id.isEmpty && YuleStamp.picture() == nil, "removed"); check(YuleStamp.keep(first!) && YuleStamp.id == YuleStamp.name(first!), "kept")
+}
 // The sound.
 do {
     let m = FireMixer(); try m.load(wav: Data(contentsOf: URL(fileURLWithPath: art + "/crackle.wav")), index: Data(contentsOf: URL(fileURLWithPath: art + "/crackle.json")))
@@ -122,13 +147,13 @@ var t = Date(); let fire = try FireRenderer(device: device, shaders: Data(conten
 var show = FireShow(seed: 5), wall = 0.0
 func canvas(_ m: MTLStorageMode) -> MTLTexture { let s = fire.size(of: fire.detail); let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: s.x, height: s.y, mipmapped: false); d.usage = [.renderTarget, .shaderRead]; d.storageMode = m; return device.makeTexture(descriptor: d)! }
 var to = canvas(.private); var times: [Double] = []
-func run(_ n: Int, speed: Double = 1, brand: Bool = false, budget: Double = 0.02, each: ((Int) -> Void)? = nil) {
+func run(_ n: Int, speed: Double = 1, brand: YuleMark = .none, budget: Double = 0.02, each: ((Int) -> Void)? = nil) {
     for i in 0..<n { show.advance(1.0 / 60, speed: speed); show.cues.removeAll(); wall += 1.0 / 60; let c = fire.queue.makeCommandBuffer()!
         fire.tend(show, brand: brand, budget: budget, c); fire.draw(show, dt: speed / 60, wall: wall, to: to, c); c.commit(); c.waitUntilCompleted()
         if let e = c.error { print("ERROR \(e)") }; times.append(c.gpuEndTime - c.gpuStartTime); each?(i) }
 }
 /// The room as it stands, drawn whole however slow this machine's graphics are.
-func settle(brand: Bool = false) { let t = times; for i in 0..<240 { run(1, brand: brand, budget: 0.8); if i > 40, show.pile.moving == 0 { break } }; run(50, brand: brand, budget: 0.8); times = t }
+func settle(brand: YuleMark = .none) { let t = times; for i in 0..<240 { run(1, brand: brand, budget: 0.8); if i > 40, show.pile.moving == 0 { break } }; run(50, brand: brand, budget: 0.8); times = t }
 func save(_ name: String) {
     let w = to.width, h = to.height, b = device.makeBuffer(length: w * h * 4)!, c = fire.queue.makeCommandBuffer()!, e = c.makeBlitCommandEncoder()!
     e.copy(from: to, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: w, height: h, depth: 1), to: b, destinationOffset: 0, destinationBytesPerRow: w * 4, destinationBytesPerImage: w * h * 4)
@@ -138,12 +163,13 @@ func save(_ name: String) {
 }
 func say(_ w: String) { let s = times.sorted(); print("\(w): middle \(s[s.count / 2] * 1000) ms, worst \(s.last! * 1000) ms, line \(fire.lineCost * 1e6) us, strength \(fire.strength), logs \(show.pile.logs.map { ($0.age * 100).rounded() / 100 })"); times = [] }
 run(60); settle(); save("1-start"); say("one log")
-_ = show.toss(0.6, speed: 1); run(24); save("2-flying"); run(100); show.poke(-1); run(28); save("3-poke"); run(60)
+_ = show.toss(0.6, speed: 1); run(24); save("2-flying"); say("in flight"); var falls = 0; while show.pile.moving > 0 { run(1, budget: 0.0035); falls += 1 }; var sharp = 0; while fire.isBusy, sharp < 900 { run(1, budget: 0.0035); sharp += 1 }; print("landed after \(falls) frames, sharp again \(sharp) frames later"); save("2-landed"); times = []; show.poke(-1); run(28); save("3-poke"); run(60)
 _ = show.toss(0.9, speed: 1); run(90); settle(); save("4-three-new"); show.advance(420, speed: 1); show.cues.removeAll(); settle(); run(60); save("5-three-burning"); say("three logs")
 show.settle(); run(30); save("6-settle"); run(60)
 for (name, minutes) in [("7-half", 18.0), ("8-late", 14.0)] { show.advance(minutes * 60, speed: 1); show.cues.removeAll(); settle(); run(40); save(name) }
 show.advance(3000, speed: 1); show.cues.removeAll(); settle(); save("9-ash"); show.settle(); run(100); save("a-rake"); run(170); save("b-heap")
 _ = show.toss(0.4, speed: 1); run(100); settle(); save("c-fresh-on-embers"); show.advance(60, speed: 1); show.cues.removeAll(); settle(); run(40); save("d-catching"); show.advance(400, speed: 1); show.cues.removeAll(); settle(); run(40); save("e-caught")
+show = FireShow(seed: 5); run(200); settle(brand: .drawn); save("g-triangles"); _ = show.toss(0.4, speed: 1); run(200); settle(brand: .drawn); save("h-both"); settle(brand: .own(YuleStamp.id)); save("i-own")
 try fire.use(FireDetail.all[0]); to = canvas(.private); settle(); save("f-4k"); say("4K")
 
 print("done")

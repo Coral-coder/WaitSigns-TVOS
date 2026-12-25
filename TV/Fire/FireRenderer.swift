@@ -194,6 +194,10 @@ final class FireRenderer {
         for (name, file) in [("barkTex", "bark"), ("reliefTex", "relief"), ("endTex", "end"), ("brickTex", "brick"), ("brickReliefTex", "brickrelief"), ("coalTex", "coal")] {
             surfaces[name] = try upload(try picture(file), setup)
         }
+        // Blank until a silhouette is sent.
+        let blank = try Self.canvas(device, 4, 4, .rgba8Unorm)
+        clear(blank, setup)
+        surfaces["stampTex"] = blank
         setup.commit()
         setup.waitUntilCompleted()
         try use(start)
@@ -401,18 +405,34 @@ final class FireRenderer {
     private var round = 0, row = 0, fade = 0
     private var idle = true
     private var drawnAt = -1e9
-    private var drawnBrand = false
+    private var drawnBrand = YuleMark.none
+    /// Which silhouette `stampTex` holds.
+    private var stamped = ""
     private var wasMoving = false, rough = false
-    private var lastBox = SIMD4<Int>.zero
+    private var lastBox: SIMD4<Int>?
+    /// Everywhere something has moved since it all began to (left, bottom, right, top); and the part being drawn again.
+    private var dirty: SIMD4<Int>?
+    private var area = SIMD4<Int>.zero
+    private var beat = 0
+    /// The whole room is still as coarse as it was first drawn.
+    private var coarse = true
+    /// True while something moves, and until where it moved is sharp again: frames then cost more than they usually do.
+    var isBusy: Bool { wasMoving || rough }
     /// Seconds of the graphics chip's time that one line of the room takes, at its slowest.
     private(set) var lineCost = 0.0
 
     private func bakeNow() { drawnAt = -1e9; idle = true; fade = 0 }
 
-    private func sendPile(_ show: FireShow, _ brand: Bool, look: Float, shrink: Float) {
+    private func sendPile(_ show: FireShow, _ brand: YuleMark, look: Float, shrink: Float) {
         let px = 2.45 * 2 * 0.290323 / (Float(roomW) * shrink), w = Float(surfaces["barkTex"]!.width)
         let fine = SIMD4<Float>(log2(px * w / 0.96), log2(px * w / 3 / 0.24), log2(px * w / 2.4) + 0.2, log2(px * w))
-        pileNumbers = show.pile.fill(steps: look, fine: simd_max(fine, .zero), brand: brand)
+        let mark: Float
+        switch brand {
+        case .none: mark = 0
+        case .drawn: mark = 1
+        case .own(let id): mark = id == stamped ? 2 : 0
+        }
+        pileNumbers = show.pile.fill(steps: look, fine: simd_max(fine, .zero), brand: mark)
     }
 
     private func four(_ to: [MTLTexture], _ cmd: MTLCommandBuffer) -> MTLRenderCommandEncoder? {
@@ -454,7 +474,11 @@ final class FireRenderer {
 
     /// Keeps the picture of the logs up with the logs, spending about `budget` seconds of the graphics chip's time. Call
     /// before `draw`.
-    func tend(_ show: FireShow, brand: Bool, budget: Double, _ cmd: MTLCommandBuffer) {
+    func tend(_ show: FireShow, brand: YuleMark, budget: Double, _ cmd: MTLCommandBuffer) {
+        if case .own(let id) = brand, id != stamped, let p = YuleStamp.picture(), let t = try? upload(p, cmd) {
+            surfaces["stampTex"] = t
+            stamped = id
+        }
         if drawnAt < -1e8 {
             // The first picture: all of it, timed, so later strips can be cut to fit. A little coarse, so that it is up
             // sooner; the first whole look takes its place while the fire burns.
@@ -479,6 +503,8 @@ final class FireRenderer {
             drawnBrand = brand
             round = 0; row = 0; idle = false; fade = 0
             rough = true
+            area = whole
+            coarse = true
             return
         }
         if show.pile.moving > 0 {
@@ -488,7 +514,11 @@ final class FireRenderer {
             return
         }
         if wasMoving || brand != drawnBrand || (idle && abs(show.time - drawnAt) > Self.again) {
+            // After a throw or a poke only the part that moved is drawn, so it is sharp again at once; the rest follows in its turn.
+            if wasMoving, !coarse, brand == drawnBrand, let d = dirty { area = SIMD4(d.x, d.y, d.z - d.x, d.w - d.y) } else { area = whole }
             wasMoving = false
+            dirty = nil
+            lastBox = nil
             sendPile(show, brand, look: detail.look, shrink: 1)
             run("wood", wood, cmd, surfaces)
             drawnAt = show.time
@@ -497,44 +527,56 @@ final class FireRenderer {
         }
         if idle { return }
         if fade > 0 {
-            keep(1 / Float(fade), whole, .one, cmd)
+            keep(1 / Float(fade), area, .one, cmd)
             fade -= 1
             if fade == 0 { if rough { rough = false } else { idle = true } }
             return
         }
-        let lines = min(roomH - row, max(2, Int(budget / max(lineCost, 1e-7))))
-        roomPass(round, SIMD4(0, row, roomW, lines), roomW, roomH, cmd)
+        let spend = budget * (rough && area.z < roomW ? 2.5 : 1), line = lineCost * Double(area.z) / Double(roomW)
+        let lines = min(area.w - row, max(2, Int(spend / max(line, 1e-7))))
+        roomPass(round, SIMD4(area.x, area.y + row, area.z, lines), roomW, roomH, cmd)
         row += lines
-        if row >= roomH {
+        if row >= area.w {
             row = 0
             round += 1
             // What was drawn in a hurry while a log was moving gives way to the first whole look.
-            if round == 1, rough { fade = Self.fadeFrames / 2 }
+            if area.z == roomW { coarse = false }
+            if round == 1, rough { fade = area.z < roomW ? 3 : Self.fadeFrames / 2 }
             if round == Self.looks { fade = Self.fadeFrames }
         }
     }
 
     /// Something is flying, falling or settling: the part of the room it is in is drawn afresh every frame.
-    private func follow(_ show: FireShow, _ brand: Bool, _ budget: Double, _ cmd: MTLCommandBuffer) {
+    private func follow(_ show: FireShow, _ brand: YuleMark, _ budget: Double, _ cmd: MTLCommandBuffer) {
         idle = false
+        // At sixty frames a second every other one is enough for the wood, and it can then be drawn twice as well.
+        beat += 1
+        if detail.fps > 40, beat % 2 == 1, lastBox != nil { return }
+        let spend = detail.fps > 40 ? budget * 2.8 : budget * 1.4
         var lo = SIMD2(9.0, 9.0), hi = SIMD2(-9.0, -9.0)
         func around(_ p: SIMD3<Double>, _ r: Double) {
             let m = Pile.seen(p), near = 2.62 / max(0.6, p.y + 2.62) * r
             lo = simd_min(lo, m - near)
             hi = simd_max(hi, m + near)
         }
-        for l in show.pile.logs { for q in l.p { around(q, 0.13) } }
-        around(SIMD3(-0.40, 0, 0.05), 0.10)
-        around(SIMD3(0.40, 0, 0.05), 0.10)
+        // Only what is really moving, so that all the rest stays as sharp as it was.
+        for l in show.pile.logs where Pile.stirs(l) { for q in l.p { around(q, 0.12) } }
+        if show.pile.logs.isEmpty {
+            around(SIMD3(-0.40, 0, 0.05), 0.10)
+            around(SIMD3(0.40, 0, 0.05), 0.10)
+        }
+        guard lo.x < hi.x || lastBox != nil else { return }
         func across(_ v: Double) -> Int { min(roomW, max(0, Int((v + 0.76065) / 1.5213 * Double(roomW)))) }
         func up(_ v: Double) -> Int { min(roomH, max(0, Int((v + 0.0560) / 0.8557 * Double(roomH)))) }
-        let box = SIMD4(min(across(lo.x), roomW - 2), min(up(lo.y), roomH - 2), max(2, across(hi.x)), max(2, up(hi.y)))
+        let box = lo.x > hi.x ? lastBox! : SIMD4(min(across(lo.x), roomW - 2), min(up(lo.y), roomH - 2), max(2, across(hi.x)), max(2, up(hi.y)))
         // Where it was a moment ago has to be put right as well.
-        let b = wasMoving ? SIMD4(min(box.x, lastBox.x), min(box.y, lastBox.y), max(box.z, lastBox.z), max(box.w, lastBox.w)) : box
+        func with(_ a: SIMD4<Int>, _ b: SIMD4<Int>?) -> SIMD4<Int> { b.map { SIMD4(min(a.x, $0.x), min(a.y, $0.y), max(a.z, $0.z), max(a.w, $0.w)) } ?? a }
+        let b = with(box, lastBox)
         lastBox = box
+        dirty = with(b, dirty)
         let w = b.z - b.x, h = b.w - b.y
         let cost = lineCost * Double(h) * Double(w) / Double(roomW)
-        let shrink = cost <= budget ? 1 : max(0.30, (budget / cost).squareRoot())
+        let shrink = cost <= spend ? 1 : max(0.5, (spend / cost).squareRoot())
         sendPile(show, brand, look: detail.look * (shrink < 1 ? 0.8 : 1), shrink: Float(shrink))
         run("wood", wood, cmd, surfaces)
         let wide = Int(Double(roomW) * shrink), high = Int(Double(roomH) * shrink)
