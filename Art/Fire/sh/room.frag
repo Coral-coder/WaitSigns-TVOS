@@ -11,6 +11,7 @@ layout(location = 2) out vec4 litB;      // lit from the front, from the coals; 
 layout(location = 3) out vec4 front;     // whether it stands before the back, middle, front flames
 
 const vec3 EYE = vec3(0.0, -2.62, 0.50);
+const float GLASS = 0.022, LOGS_AT = -0.03;      // half as wide as the lens, metres; where it is held sharp
 
 float shade(vec3 p, vec3 l, float size) {
     vec3 d = l - p; float far = length(d); d /= far;
@@ -39,13 +40,10 @@ float lampOn(vec3 p, vec3 n, vec3 l, float size, float power) {
 
 float brokenAt(Spot s, int i) { float k = segR[i].w; return (s.along < 0.0 ? (k == 1.0 || k == 3.0) : k >= 2.0) ? 1.0 : 0.0; }
 
-// Red clay, each brick fired a little differently; grey joints.
+// The wall's own colour, brick and joint alike.
 vec3 brickAt(vec2 w, float fine) {
-    vec2 k = w / vec2(2.4, 1.2);
-    vec3 c = textureLod(brickTex, k, fine).rgb; c = c * c * 0.5;
-    float clay = smoothstep(0.25, 0.6, textureLod(brickReliefTex, k, fine).r), tone = dot(c, vec3(0.5, 0.35, 0.15)) / 0.2;
-    float grit = 0.72 + 0.56 * vnoise(w * 340.0) * (0.5 + vnoise(w * 90.0));
-    return mix(vec3(0.085, 0.070, 0.058), vec3(0.150, 0.029, 0.017) * pow(tone, 1.9), clay) * grit;
+    vec3 c = textureLod(brickTex, w / vec2(2.4, 1.2), fine).rgb;
+    return c * c * 0.5;
 }
 
 void main() {
@@ -53,10 +51,15 @@ void main() {
     vec2 s = (uv + grid.xy * grid.zw) * 2.0 - 1.0;
     vec3 fwd = normalize(vec3(0.0, 0.0, 0.375) - EYE), right = vec3(1, 0, 0), up = cross(right, fwd);
     vec3 dir = normalize(fwd + right * s.x * 0.290323 + up * s.y * 0.163306);
-    float t = 1.55; vec3 p = EYE + dir * t;
+    // Seen through a lens as wide open as a camera's, held on the logs: what stands before or behind them goes soft. Each look
+    // is from another place on the glass.
+    float far_ = (LOGS_AT - EYE.y) / dir.y, turn = now.z * 2.39996 + 6.2832 * hash1(gl_FragCoord.xy), wide_ = GLASS * sqrt(now.z / 6.0);
+    vec3 eye = EYE + (right * cos(turn) + up * sin(turn)) * wide_;
+    dir = normalize(EYE + dir * far_ - eye);
+    float t = 1.55; vec3 p = eye + dir * t;
     int most = int(bed.w * 2.2);
     for (int i = 0; i < most; i++) {
-        p = EYE + dir * t;
+        p = eye + dir * t;
         float h = shape(p);
         if (h < 0.00035 * t || t > 3.6) break;
         // A look that only grazes an edge gets past it before its steps run out.
