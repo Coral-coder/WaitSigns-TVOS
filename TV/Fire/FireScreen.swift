@@ -275,6 +275,8 @@ final class FireUIView: UIView {
     var brand = false { didSet { tell() } }
     /// False while it is out of sight: it is made ready, then waits.
     var watched = true { didSet { if watched != oldValue { tell() } } }
+    /// Whether a sideways swipe pokes the logs. In the sign it goes to the next screen instead.
+    var pokes = false
     var onUnfit: (() -> Void)?
     private var worker: FireWorker?
     private let reader = TossReader()
@@ -345,7 +347,7 @@ final class FireUIView: UIView {
         listening = on
         if on { reader.start { [weak self] move in
             guard let self else { return }
-            guard case .toss = move else { return }
+            if case .poke = move, !pokes { return }
             worker?.make(move)
         } } else { reader.stop() }
     }
@@ -361,6 +363,7 @@ private struct FireLayer: UIViewRepresentable {
     func makeUIView(context: Context) -> FireUIView {
         let v = FireUIView()
         v.fresh = fresh
+        v.pokes = fresh
         v.watched = watched
         v.half = half
         v.brand = brand
@@ -375,8 +378,8 @@ private struct FireLayer: UIViewRepresentable {
     }
 }
 
-/// The yule log, full screen: real logs, a simulated fire, its crackle, and the remote's flick. `fresh` is for
-/// its own screen: it lights a log if the last fire has burnt out. An Apple TV that can't draw it gets the painted one that came before.
+/// The yule log, full screen: real logs, a simulated fire, its crackle, and the remote's flicks and swipes. `fresh` is
+/// for its own screen: it lights a log if the last fire has burnt out, and a sideways swipe pokes the logs. An Apple TV that can't draw it gets the painted one that came before.
 struct HearthView: View {
     var fresh = false
     /// False while it is only being made ready for its turn.
