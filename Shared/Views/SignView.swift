@@ -128,11 +128,15 @@ struct SignView: View {
             }
             #if os(tvOS)
             // Over everything, edge to edge.
-            if !slides.isEmpty, slides[min(index, slides.count - 1)] == .yuleLog {
-                YuleLogView()
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
+            if !slides.isEmpty {
+                let at = min(index, slides.count - 1)
+                let on = slides[at] == .yuleLog
+                // Lit one screen early, so it is already burning when its turn comes.
+                if on || slides[(at + 1) % slides.count] == .yuleLog {
+                    HearthView(watched: on)
+                        .opacity(on ? 1 : 0)
+                        .allowsHitTesting(false)
+                }
             }
             #endif
             if paused {
