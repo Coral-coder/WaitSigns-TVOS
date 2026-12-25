@@ -17,7 +17,9 @@ final class Hearth: @unchecked Sendable {
     func take(fresh: Bool) -> FireShow {
         lock.withLock {
             if let kept, !(fresh && kept.pile.isOut) { return kept }
-            return FireShow(seed: UInt64(Date().timeIntervalSince1970 * 1000))
+            let new = FireShow(seed: UInt64(Date().timeIntervalSince1970 * 1000))
+            kept = new
+            return new
         }
     }
     func keep(_ show: FireShow) { lock.withLock { kept = show } }
@@ -105,7 +107,6 @@ final class FireStove: @unchecked Sendable {
                                     widest: widest, start: FireDetail.all[level], picture: Self.picture)
         // Lets it catch before it is first seen.
         let show = Hearth.shared.take(fresh: false)
-        Hearth.shared.keep(show)
         let hurry = { [self] in turn.withLock { wanted > 0 } }
         try fire.kindle(show, frames: 24, hurry: hurry)
         fire.ready(show, hurry: hurry)
@@ -212,7 +213,6 @@ private final class FireWorker: NSObject, @unchecked Sendable {
             level = ready.level
             layer.device = fire.device
             show = Hearth.shared.take(fresh: fresh)
-            Hearth.shared.keep(show)
             guard isGoing else { return FireStove.shared.give(ready) }
             UserDefaults.standard.set(UserDefaults.standard.integer(forKey: FireStove.trying) + 1, forKey: FireStove.trying)
             if UserDefaults.standard.object(forKey: FireStove.detail) == nil {
@@ -454,7 +454,6 @@ final class FireUIView: UIView {
     private func begin(_ native: Int) {
         guard worker == nil else { return }
         let show = Hearth.shared.take(fresh: fresh), began = CACurrentMediaTime()
-        Hearth.shared.keep(show)
         cover = FireCover(show, half: half, frame: bounds.isEmpty ? window?.bounds ?? .zero : bounds)
         if let cover { layer.addSublayer(cover.layer) }
         layer.opacity = cover == nil ? 0 : 1
