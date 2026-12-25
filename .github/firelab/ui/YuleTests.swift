@@ -8,16 +8,9 @@ final class YuleTests: XCTestCase {
     func testRemote() throws {
         let app = XCUIApplication(); app.launchArguments = ["-settings.v1", try String(contentsOfFile: "/tmp/settings.txt", encoding: .utf8)]
         app.launch(); note("launched"); sleep(9); let r = XCUIRemote.shared
-        ask("menu"); sleep(2); shot("menu"); ask("yulelog"); sleep(24); shot("one")
-        r.press(.up); note("up"); usleep(700_000); shot("throw"); sleep(4); shot("two")
-        r.press(.left); note("left"); usleep(300_000); shot("poke"); sleep(3)
-        r.press(.right); note("right"); usleep(700_000); shot("stoke"); sleep(4)
-        r.press(.down); note("down"); usleep(700_000); shot("sweep"); sleep(4); shot("swept")
-        note("hold"); r.press(.select, forDuration: 4); note("let go"); shot("half"); sleep(3); shot("half-later")
-        r.press(.select, forDuration: 7); note("held again"); shot("through"); sleep(2)
-        for i in 0..<8 { r.press(.up); note("up \(i)"); sleep(3) }
-        shot("seven"); sleep(10); shot("seven-later"); sleep(30); shot("seven-40"); sleep(60); shot("seven-100")
-        r.press(.menu); sleep(3); shot("back")
+        ask("yulelog"); sleep(22); shot("one")
+        note("hold"); r.press(.select, forDuration: 10); note("let go"); sleep(2); shot("gone"); sleep(25); shot("waiting")
+        r.press(.up); note("up"); sleep(4); shot("thrown"); sleep(45); shot("after-50"); sleep(45); shot("after-95"); sleep(50); shot("after-145")
         note("state \(app.state.rawValue)")
     }
 }
