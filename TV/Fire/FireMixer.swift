@@ -1,7 +1,6 @@
 import Foundation
 
-/// Puts the crackles and the roar together, one short piece of sound at a time. The Android app's FireMixer.kt is
-/// the same. `mix` runs on the sound system's own thread, so nothing in it waits or makes anything new.
+/// Puts the crackles and the roar together, one short piece of sound at a time. `mix` runs on the sound system's own thread, so nothing in it waits or makes anything new.
 final class FireMixer: @unchecked Sendable {
     static let rate = 44100.0
     private struct Voice {

@@ -25,7 +25,7 @@ void main() {
 
     float fuel = f.x, heat = f.y;
     // It burns from the outside in, where it meets air; the rich middle lasts longest.
-    float rate = mix(8.8, 3.3, smoothstep(0.20, 0.95, fuel));
+    float rate = mix(9.6, 4.0, smoothstep(0.20, 0.95, fuel));
     float used = min(fuel, fuel * rate * dt + 0.22 * dt);
     fuel -= used;
     heat += used * 1.30;
@@ -39,7 +39,9 @@ void main() {
     // Taken along the way the gas came this step, or a thin line of wood would leave stripes in a fast flame.
     float wood = 0.0;
     for (int i = 0; i < 5; i++) wood += pick(texture(woodTex, mix(uv, back, (float(i) + jets) / 5.0)).rgb, now.z);
-    float give = wood * 0.2 * (0.05 + 0.95 * smoothstep(0.36, 0.57, patches)) * (0.55 + 0.65 * jets) * mood.x;
+    // The whole fire swells and sinks, slowly and never quite together.
+    float swell = 0.50 + 1.0 * vnoise(vec2(m.x * 3.0 + s, now.x * 0.23)) * (0.6 + 0.8 * vnoise(vec2(s, now.x * 0.11)));
+    float give = wood * 0.50 * swell * (0.12 + 0.88 * smoothstep(0.34, 0.56, patches)) * (0.55 + 0.65 * jets) * mood.x;
     float blend = 1.0 - exp(-dt * 20.0 * give);
     // Some of it comes off thin and hot, some thick and still warming.
     fuel = mix(fuel, 0.75 + 0.55 * jets, blend);
@@ -51,7 +53,7 @@ void main() {
         if (s_ <= 0.0 || popAge(i) > 0.1) break;
         if (popAge(i) > 0.09 || abs(popHow[i].y - now.z) > 0.5) continue;
         vec2 d = BOX_AT + m - popAt[i].xy - popHow[i].zw * popAge(i) * 0.5; float r = 0.006 + 0.016 * s_;
-        float k = exp(-dot(d, d) / (r * r)) * min(1.0, dt * 40.0);
+        float k = exp(-dot(d, d) / (r * r)) * min(1.0, dt * 40.0) * smoothstep(0.10, 0.45, s_);
         fuel = mix(fuel, 1.1, k); heat = mix(heat, 0.85, k);
     }
 

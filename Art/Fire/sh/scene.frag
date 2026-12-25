@@ -12,11 +12,14 @@ uniform sampler2D flame1Tex;
 uniform sampler2D flame2Tex;
 uniform sampler2D glowTex;
 uniform sampler2D lightTex;
+uniform sampler2D fieldTex;     // which way the flames' light comes, and how much
+uniform sampler2D emberTex;     // the same for the embers'
 in vec2 uv;
 out vec4 color;
 
 const vec2 SEEN = vec2(1.5213, 0.8557);     // metres across and up the picture at the fire
 const vec2 SEEN_AT = vec2(-0.76065, -0.0560);
+const float FAR = 0.62, NEAR = 2.4, EMBER = 1.2;
 
 // Smooth between the simulation's points, so an edge stays a clean curve at any size.
 vec2 soft(sampler2D t, vec2 p) {
@@ -30,6 +33,17 @@ vec2 soft(sampler2D t, vec2 p) {
            + texture(t, vec2(p12.x, p3.y)).xy * w12.x * w3.y;
     float k = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
     return max(r / k, 0.0);
+}
+
+// The fire iron, as a round bar from `a` to `b`: how near the line of sight passes, how far along it, how deep.
+const vec3 EYE = vec3(0.0, -2.62, 0.50);
+vec4 bar(vec3 dir, vec3 a, vec3 b, float ra, float rb, out vec3 n) {
+    vec3 d = b - a; float len = length(d); d /= len;
+    vec3 w = a - EYE; float c = dot(dir, d);
+    float t = clamp((c * dot(w, dir) - dot(w, d)) / max(1.0 - c * c, 0.001), 0.0, len), far = dot(a + d * t - EYE, dir);
+    vec3 off = EYE + dir * far - a - d * t; float r = mix(ra, rb, t / len), k = length(off) / r;
+    n = off / r - dir * sqrt(max(1.0 - k * k, 0.0));
+    return vec4(k, t, far, r);
 }
 
 vec2 lamp(float n) { return texture(lightTex, vec2((n + 0.5) / 4.0, 0.5)).xy; }
@@ -48,10 +62,11 @@ void main() {
     float hy = texture(flame0Tex, b + e.yx).y - texture(flame0Tex, b - e.yx).y;
     vec2 q = p + vec2(hx, hy) * 0.0022 * inside;
 
-    vec3 tint = texture(tintTex, q).rgb; tint *= tint;
+    vec4 t4 = texture(tintTex, q); vec3 tint = t4.rgb * t4.rgb;
     vec4 a = texture(litATex, q); a *= a;
-    vec3 c = texture(litBTex, q).rgb; c *= c;
-    vec3 front = texture(frontTex, p).rgb;
+    vec4 c4 = texture(litBTex, q); vec3 c = c4.rgb * c4.rgb;
+    vec4 front = texture(frontTex, p);
+    vec3 n = vec3(t4.a, 0.0, front.a) * 2.0 - 1.0; n.y = -sqrt(max(1.0 - n.x * n.x - n.z * n.z, 0.0));
 
     // Embers breathe: slow waves of heat across them, quicker flickers down in the cracks.
     float t = now.x;
@@ -70,25 +85,60 @@ void main() {
         flash += f * 0.05 / (0.05 + r); spot += f * exp(-r / 0.0011);
     }
     vec3 fire = vec3(1.0, 0.50, 0.185);
-    float lit = 2.0 * (dot(a, vec4(l0.x, l1.x, l2.x, l3.x) * vec4(2.0, 1.3, 2.0, 1.6)) + c.r * (0.22 * (l0.x + l1.x + l2.x) + fore * 2.6 + flash * 0.9) + a.y * flash * 0.6);
-    vec3 seen = tint * (fire * lit * 4.6 + vec3(1.0, 0.22, 0.035) * c.g * bed * 1.5 * mood.w);
+    float lit = 2.0 * (dot(a, vec4(l0.x, l1.x, l2.x, l3.x) * vec4(2.0, 1.3, 2.0, 1.6)) + c.r * (0.12 * (l0.x + l1.x + l2.x) + fore * 1.7 + flash * 0.9) + a.y * flash * 0.6);
+    // The flames right by it: their light rakes across the wood from wherever they stand at this moment.
+    vec2 fp = clamp((m - FIELD_AT) / FIELD, 0.0, 1.0);
+    vec4 f = texture(fieldTex, fp), k = texture(emberTex, fp);
+    float side = mix(-1.0, 1.0, front.g);
+    float near = max(dot(f.xy, n.xz) + side * n.y * f.z, 0.0) + 0.05 * f.z + f.w * max(-n.y, 0.0) * (1.0 - front.b);
+    float coalsNear = max(dot(k.xy, n.xz) - n.y * k.z * 0.6, 0.0) + 0.06 * k.z;
+    near *= mix(0.35, 1.0, c4.a); coalsNear *= mix(0.35, 1.0, c4.a);
+    vec3 seen = tint * (fire * (lit * FAR + near * NEAR) + vec3(1.0, 0.20, 0.028) * (c.g * bed * 1.5 * mood.w + coalsNear * breath * EMBER));
+    // Embers glow by their heat: dull red, then orange, then nearly yellow.
     float heat = c.b * (breath + spot * 2.5);
-    seen += vec3(1.0, 0.13, 0.010) * heat * 2.4 + vec3(1.0, 0.30, 0.040) * heat * heat * 3.6;
+    seen += vec3(1.0, 0.055 + 0.30 * heat, 0.003 + 0.050 * heat * heat) * (heat * 1.5 + heat * heat * 4.0);
+
+    // The poker, black iron, lit by the fire it is held to.
+    if (poker[0].w > 0.5) {
+        vec3 fwd = normalize(vec3(0.0, 0.0, 0.375) - EYE), right = vec3(1, 0, 0), up = cross(right, fwd);
+        vec2 s = p * 2.0 - 1.0;
+        vec3 dir = normalize(fwd + right * s.x * 0.290323 + up * s.y * 0.163306), n1, n2;
+        vec3 tip = poker[0].xyz, hand = poker[1].xyz, along = normalize(hand - tip), side = normalize(cross(along, vec3(0, 0, 1)));
+        // A straight shaft that thins to a point, and the hook beside it.
+        vec4 k1 = bar(dir, tip, hand, 0.0022, 0.0022, n1), k2 = bar(dir, tip + along * 0.055, tip + along * 0.030 + side * 0.040 + vec3(0, 0, 0.012), 0.0060, 0.0025, n2);
+        float r1 = mix(0.0022, 0.0068, smoothstep(0.0, 0.060, k1.y)); k1.x *= 0.0022 / r1;
+        bool hook = k2.x < k1.x && k2.x < 1.0;
+        vec4 b_ = hook ? k2 : k1; vec3 nn = hook ? n2 : n1;
+        if (!hook) { vec3 ax = tip + along * k1.y, off = EYE + dir * k1.z - ax; nn = off / r1 - dir * sqrt(max(1.0 - k1.x * k1.x, 0.0)); }
+        float edge = max(fwidth(b_.x), 0.02), there = 1.0 - smoothstep(1.0 - edge, 1.0 + edge * 0.3, b_.x);
+        if (there > 0.0) {
+            vec3 at_ = EYE + dir * b_.z; float dy = at_.y + 0.05;
+            nn = normalize(nn + 0.10 * (vec3(vnoise(at_.xz * 420.0), vnoise(at_.zy * 420.0), vnoise(at_.yx * 420.0)) - 0.5));
+            // Towards the fire: up and in, from wherever the hand is.
+            vec3 to = normalize(vec3(0.0, 0.02, 0.36) - at_), low = normalize(vec3(0.0, 0.0, 0.06) - at_);
+            float all_ = l0.x + l1.x + l2.x + fore, fall = 1.0 / (1.0 + dy * dy * 5.0);
+            float d1 = max(dot(nn, to) * 0.8 + 0.2, 0.0), shine = pow(max(dot(reflect(dir, nn), to), 0.0), 12.0);
+            vec3 iron = vec3(0.040, 0.037, 0.035) * (0.7 + 0.6 * vnoise(vec2(b_.y * 160.0, nn.z * 3.0)));
+            vec3 lit_ = fire * all_ * fall * (iron * d1 * 5.0 + 0.55 * shine + 0.16 * pow(1.0 - max(-dot(nn, dir), 0.0), 3.0) * max(dot(nn, to), 0.0)) + fire * iron * (f.z + f.w) * 0.6;
+            lit_ += vec3(1.0, 0.20, 0.028) * mood.w * bed * fall * (iron * max(dot(nn, low), 0.0) * 1.6 + 0.03 * pow(max(dot(reflect(dir, nn), low), 0.0), 10.0));
+            seen = mix(seen, lit_, there);
+            front.rgb = mix(front.rgb, step(vec3(at_.y), vec3(0.165, 0.0, -0.262)), there);
+        }
+    }
 
     vec3 flames = glowOf(f0) * (1.0 - front.r);
     flames += glowOf(f1) * (1.0 - front.g);
     flames += glowOf(f2) * (1.0 - front.b);
     // Thick flame hides a little of what is behind it.
     float thick = clamp(dot(flames, vec3(0.10)), 0.0, 0.55);
-    seen = seen * (1.0 - thick) + flames * 0.62;
+    seen = seen * (1.0 - thick) + flames * 1.25;
     seen += texture(glowTex, clamp(b, 0.0, 1.0)).rgb * 0.008 * smoothstep(-0.25, 0.1, b.x) * smoothstep(-0.25, 0.1, 1.0 - b.x);
 
     vec2 v = uv - 0.5;
     seen *= 1.0 - 0.55 * dot(v, v);
     // Bright light rolls off the way film does, going from orange to yellow to near white.
-    // The eye settles to a big fire and opens up to a small one.
-    float all = l0.x + l1.x + l2.x + fore;
-    seen = 1.0 - exp(-seen * 1.5 / (0.62 + 0.30 * all));
+    // The eye settles, slowly, to a big fire and opens up to a small one.
+    seen = 1.0 - exp(-seen * 1.35 / (0.30 + 0.66 * min(mood.y * 2.0, 1.0) + 0.42 * mood.y));
     vec3 s = mix(seen * 12.92, 1.055 * pow(max(seen, 1e-5), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, seen));
     s += (hash1(uv * 1931.0 + fract(t) * 7.0) - 0.5) / 255.0;
     color = vec4(s, 1.0);

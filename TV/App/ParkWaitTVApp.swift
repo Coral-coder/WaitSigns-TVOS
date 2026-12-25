@@ -15,6 +15,8 @@ struct ParkWaitTVApp: App {
                     model.start()
                     // A sign stays on; the screen saver would hide it.
                     UIApplication.shared.isIdleTimerDisabled = true
+                    // So the yule log is up sooner when it is asked for.
+                    FireKit.warm()
                 }
                 .onChange(of: phase) { _, new in
                     if new == .active {
