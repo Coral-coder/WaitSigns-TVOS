@@ -86,11 +86,13 @@ var t = Date(); let fire = try FireRenderer(device: device, shaders: Data(conten
 var show = FireShow(seed: 5), wall = 0.0
 func canvas(_ m: MTLStorageMode) -> MTLTexture { let s = fire.size(of: fire.detail); let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: s.x, height: s.y, mipmapped: false); d.usage = [.renderTarget, .shaderRead]; d.storageMode = m; return device.makeTexture(descriptor: d)! }
 var to = canvas(.private); var times: [Double] = []
-func run(_ n: Int, speed: Double = 1, brand: Bool = false, each: ((Int) -> Void)? = nil) {
+func run(_ n: Int, speed: Double = 1, brand: Bool = false, budget: Double = 0.02, each: ((Int) -> Void)? = nil) {
     for i in 0..<n { show.advance(1.0 / 60, speed: speed); show.cues.removeAll(); wall += 1.0 / 60; let c = fire.queue.makeCommandBuffer()!
-        fire.tend(show, brand: brand, budget: 0.02, c); fire.draw(show, dt: speed / 60, wall: wall, to: to, c); c.commit(); c.waitUntilCompleted()
+        fire.tend(show, brand: brand, budget: budget, c); fire.draw(show, dt: speed / 60, wall: wall, to: to, c); c.commit(); c.waitUntilCompleted()
         if let e = c.error { print("ERROR \(e)") }; times.append(c.gpuEndTime - c.gpuStartTime); each?(i) }
 }
+/// The room as it stands, drawn whole however slow this machine's graphics are.
+func settle(brand: Bool = false) { let t = times; for i in 0..<480 { run(1, brand: brand, budget: 0.8); if i > 40, show.pile.moving == 0 { break } }; run(50, brand: brand, budget: 0.8); times = t }
 func save(_ name: String) {
     let w = to.width, h = to.height, b = device.makeBuffer(length: w * h * 4)!, c = fire.queue.makeCommandBuffer()!, e = c.makeBlitCommandEncoder()!
     e.copy(from: to, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: w, height: h, depth: 1), to: b, destinationOffset: 0, destinationBytesPerRow: w * 4, destinationBytesPerImage: w * h * 4)
@@ -99,11 +101,12 @@ func save(_ name: String) {
     try! NSBitmapImageRep(cgImage: g.makeImage()!).representation(using: .jpeg, properties: [.compressionFactor: 0.9])!.write(to: URL(fileURLWithPath: name + ".jpg"))
 }
 func say(_ w: String) { let s = times.sorted(); print("\(w): middle \(s[s.count / 2] * 1000) ms, worst \(s.last! * 1000) ms, line \(fire.lineCost * 1e6) us, strength \(fire.strength), logs \(show.pile.logs.map { ($0.age * 100).rounded() / 100 })"); times = [] }
-run(120); say("one log"); save("1-one")
+run(120); say("one log"); settle(); save("1-one")
 _ = show.toss(0.6, speed: 1); run(24); save("2-flying"); run(10); save("3-landed"); say("throwing"); run(110)
-_ = show.toss(0.9, speed: 1); run(90); save("4-three"); say("three logs")
+_ = show.toss(0.9, speed: 1); run(90); say("three logs"); settle(); save("4-three")
 run(24) { i in if i % 4 == 0 { save("5-motion-\(i / 4)") } }
-for (name, minutes) in [("6-quarter", 15.0), ("7-half", 18.0), ("8-late", 14.0), ("9-coals", 16.0)] { show.advance(minutes * 60, speed: 1); show.cues.removeAll(); run(260); save(name); say(name) }
-show = FireShow(seed: 8); run(200, brand: true); save("a-brand"); say("brand")
-for k in [0, 5] { try fire.use(FireDetail.all[k]); to = canvas(.private); run(90); save("b-level-\(k)"); say("level \(k)") }
+for (name, minutes) in [("6-quarter", 15.0), ("7-half", 18.0), ("8-late", 14.0), ("9-coals", 16.0)] { show.advance(minutes * 60, speed: 1); show.cues.removeAll(); run(60); say(name); settle(); save(name) }
+show = FireShow(seed: 8); run(60, brand: true); say("brand"); settle(brand: true); save("a-brand")
+for k in [0, 5] { try fire.use(FireDetail.all[k]); to = canvas(.private); run(90); say("level \(k)"); settle(); save("b-level-\(k)") }
+
 print("done")

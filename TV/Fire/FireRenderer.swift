@@ -343,7 +343,7 @@ final class FireRenderer {
     private var idle = true
     private var drawnAt = -1e9
     private var drawnBrand = false
-    private var wasMoving = false
+    private var wasMoving = false, rough = false
     private var lastBox = SIMD4<Int>.zero
     /// Seconds of the graphics chip's time that one line of the room takes, at its slowest.
     private(set) var lineCost = 0.0
@@ -400,16 +400,17 @@ final class FireRenderer {
             // The first picture: all of it, timed, so later strips can be cut to fit.
             sendPile(show, brand, look: detail.look, shrink: 1)
             let strip = max(8, roomH / 24)
-            var worst = 0.0, y = 0
+            var took: [Double] = [], y = 0
             while y < roomH {
                 guard let c = queue.makeCommandBuffer() else { return }
                 roomPass(0, SIMD4(0, y, roomW, min(strip, roomH - y)), roomW, roomH, c)
                 c.commit()
                 c.waitUntilCompleted()
-                worst = max(worst, (c.gpuEndTime - c.gpuStartTime) / Double(strip))
+                took.append((c.gpuEndTime - c.gpuStartTime) / Double(strip))
                 y += strip
             }
-            lineCost = worst
+            // One strip can have had to wait for something else, so the slowest but one stands for the slowest.
+            lineCost = took.sorted().dropLast().last ?? 0.001
             keep(1, whole, .one, cmd)
             run("wood", wood, cmd, surfaces)
             drawnAt = show.time
@@ -420,6 +421,7 @@ final class FireRenderer {
         if show.pile.moving > 0 {
             follow(show, brand, budget, cmd)
             wasMoving = true
+            rough = true
             return
         }
         if wasMoving || brand != drawnBrand || (idle && abs(show.time - drawnAt) > Self.again) {
@@ -434,15 +436,17 @@ final class FireRenderer {
         if fade > 0 {
             keep(1 / Float(fade), whole, .one, cmd)
             fade -= 1
-            if fade == 0 { idle = true }
+            if fade == 0 { if rough { rough = false } else { idle = true } }
             return
         }
-        let lines = min(roomH - row, max(4, Int(budget / max(lineCost, 1e-7))))
+        let lines = min(roomH - row, max(2, Int(budget / max(lineCost, 1e-7))))
         roomPass(round, SIMD4(0, row, roomW, lines), roomW, roomH, cmd)
         row += lines
         if row >= roomH {
             row = 0
             round += 1
+            // What was drawn in a hurry while a log was moving gives way to the first whole look.
+            if round == 1, rough { fade = Self.fadeFrames / 2 }
             if round == Self.looks { fade = Self.fadeFrames }
         }
     }
