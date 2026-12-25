@@ -32,6 +32,7 @@ struct FlickSense {
         if up > 0.55, speed > 5.5, across < up * 0.75 {
             thrown = true
             lastThrow = t
+            pulled = nil
             return .toss(min(1, max(0, (speed - 5.5) / 14)))
         }
         if let pulled { return t - pulled > 0.15 ? settled(t) : nil }

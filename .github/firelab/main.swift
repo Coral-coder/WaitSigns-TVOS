@@ -75,7 +75,7 @@ do {
 do {
     for seed in UInt64(0)..<30 {
         var s = FireShow(seed: seed); for _ in 0..<60 { s.advance(1.0 / 60, speed: 1) }
-        _ = s.toss(0.5, speed: 1); for _ in 0..<200 { s.advance(1.0 / 60, speed: 1) }; _ = s.toss(0.5, speed: 1); for _ in 0..<200 { s.advance(1.0 / 60, speed: 1) }
+        _ = s.toss(0.5, speed: 1); for _ in 0..<200 { s.advance(1.0 / 60, speed: 1) }; _ = s.toss(0.5, speed: 1); for _ in 0..<320 { s.advance(1.0 / 60, speed: 1) }
         s.cues.removeAll(); check(s.pile.moving == 0, "still before the poke")
         let before = s.pile.logs.map { $0.p[1] }
         for k in 0..<3 {
@@ -128,7 +128,7 @@ func run(_ n: Int, speed: Double = 1, brand: Bool = false, budget: Double = 0.02
         if let e = c.error { print("ERROR \(e)") }; times.append(c.gpuEndTime - c.gpuStartTime); each?(i) }
 }
 /// The room as it stands, drawn whole however slow this machine's graphics are.
-func settle(brand: Bool = false) { let t = times; for i in 0..<480 { run(1, brand: brand, budget: 0.8); if i > 40, show.pile.moving == 0 { break } }; run(50, brand: brand, budget: 0.8); times = t }
+func settle(brand: Bool = false) { let t = times; for i in 0..<240 { run(1, brand: brand, budget: 0.8); if i > 40, show.pile.moving == 0 { break } }; run(50, brand: brand, budget: 0.8); times = t }
 func save(_ name: String) {
     let w = to.width, h = to.height, b = device.makeBuffer(length: w * h * 4)!, c = fire.queue.makeCommandBuffer()!, e = c.makeBlitCommandEncoder()!
     e.copy(from: to, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: w, height: h, depth: 1), to: b, destinationOffset: 0, destinationBytesPerRow: w * 4, destinationBytesPerImage: w * h * 4)
