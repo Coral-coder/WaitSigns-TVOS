@@ -9,13 +9,16 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
 import com.lightwave.wait.core.AppModel
+import com.lightwave.wait.core.Christmas
 import com.lightwave.wait.core.ClockText
 import com.lightwave.wait.core.MapMath
 import com.lightwave.wait.core.ParkBoard
@@ -85,6 +88,13 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
     private var running = false
     private val started = SystemClock.uptimeMillis()
 
+    // Christmas Day only.
+    private var christmas = false
+    /** Every park on the sign has closed: the yule log stays up instead of taking turns. */
+    private var parksClosed = false
+    private var garland: Bitmap? = null
+    private val log = YuleLog(context.assets) { postInvalidate() }
+
     init {
         isFocusable = true
         isFocusableInTouchMode = true
@@ -108,6 +118,7 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
 
     override fun onHidden() {
         running = false
+        log.burn(false)
     }
 
     override fun onResume() {
@@ -117,6 +128,7 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
 
     override fun onPause() {
         running = false
+        log.burn(false)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -154,9 +166,11 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
 
     private fun rebuild(nowUp: Long, now: Long) {
         lastBuild = nowUp
+        dress(Christmas.isOn(now))
         val s = model.settings
         val boards = model.parks.boards
-        val list = SignLogic.buildSlides(s, boards, model.parks.places, model.media.photos, photoCursor, now)
+        parksClosed = christmas && Christmas.allParksClosed(boards, now)
+        val list = SignLogic.buildSlides(s, boards, model.parks.places, model.media.photos, photoCursor, now, christmas)
         var i = currentId?.let { id -> list.indexOfFirst { it.id == id } } ?: -1
         if (i < 0) {
             // The slide on screen is gone (or this is the first build): show what took its place.
@@ -177,6 +191,15 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
             tickerWidth = ink.width(line, 28f, Face.medium)
         }
         photos.forget(model.media.photos.toSet())
+    }
+
+    /** Puts the Christmas look on, or takes it off again. Her own settings are never touched. */
+    private fun dress(on: Boolean) {
+        Tint.christmas = on
+        if (on == christmas) return
+        christmas = on
+        backdrop = null
+        garland = if (on) ChristmasArt.load(context.assets, "garland.png") else null
     }
 
     private fun show(i: Int, nowUp: Long) {
@@ -221,7 +244,10 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
         }
         // One screen alone still steps: that is what moves a photos-only sign on to its next photo.
         if (!paused && slides.isNotEmpty() && nowUp - shownAt >= (model.settings.secondsPerScreen * 1000).toLong()) {
-            step(1, nowUp)
+            // Once the parks have closed the sign goes to the yule log and stays there. The remote and the
+            // phone can still bring up another screen, which has its turn before the log is back.
+            val log = if (parksClosed) slides.indexOf(SignSlide.YuleLog) else -1
+            if (log < 0) step(1, nowUp) else if (log != index) show(log, nowUp)
         }
         if (index >= slides.size) index = maxOf(0, slides.size - 1)
     }
@@ -239,6 +265,7 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
         drawBackdrop(canvas)
         canvas.save()
         canvas.scale(u, u)
+        if (christmas) snow(canvas, t)
 
         val top = if (s.streamers) 56f else 0f
         val bottom = H - (if (s.ticker) 48f else 0f)
@@ -261,16 +288,42 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
             slide(canvas, current, top, bottom, now, t)
         }
 
-        if (s.streamers) streamers(canvas, t)
+        if (s.streamers && !(christmas && garland(canvas, t))) streamers(canvas, t)
         val tickerOn = s.ticker && ticker.isNotEmpty()
         if (tickerOn) tickerBar(canvas, t)
+        val logOn = yuleLog(canvas, current, if (fading) from else null, p, t)
         if (paused) held(canvas)
         canvas.restore()
 
         if (running) {
-            if (s.streamers || tickerOn || fading || current is SignSlide.Countdown) postInvalidateOnAnimation()
+            if (logOn && !fading) postInvalidateDelayed(YuleLog.FRAME_MS)
+            else if (s.streamers || tickerOn || fading || current is SignSlide.Countdown || christmas) postInvalidateOnAnimation()
             else postInvalidateDelayed(500)
         }
+    }
+
+    /**
+     * The yule log fills the whole screen, over the garland and the moving line, and fades in and out
+     * with its turn. True while any of it shows.
+     */
+    private fun yuleLog(c: Canvas, current: SignSlide?, from: SignSlide?, p: Float, t: Double): Boolean {
+        val show = when {
+            current == SignSlide.YuleLog -> if (from == null || from == SignSlide.YuleLog) 1f else p
+            from == SignSlide.YuleLog -> 1f - p
+            else -> 0f
+        }
+        // Lit one screen early, so it is already burning when its turn comes.
+        val next = if (slides.isEmpty()) null else slides[(index + 1) % slides.size]
+        log.burn(running && (show > 0f || next == SignSlide.YuleLog || parksClosed))
+        if (show <= 0f) return false
+        if (show >= 1f) {
+            log.draw(c, W, H, t)
+        } else {
+            val n = c.saveLayerAlpha(0f, 0f, W, H, (show * 255).toInt())
+            log.draw(c, W, H, t)
+            c.restoreToCount(n)
+        }
+        return true
     }
 
     private fun drawBackdrop(canvas: Canvas) {
@@ -284,6 +337,18 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
                 intArrayOf(Tint.deep, Tint.night, Tint.glow), null, Shader.TileMode.CLAMP,
             )
             c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), sky)
+            val night = if (christmas) ChristmasArt.load(context.assets, "night.jpg") else null
+            if (night != null) {
+                val cover = maxOf(width / night.width.toFloat(), height / night.height.toFloat())
+                val w = night.width * cover
+                val h = night.height * cover
+                rect.set((width - w) / 2, height - h, (width + w) / 2, height.toFloat())
+                c.drawBitmap(night, null, rect, bitmapPaint)
+                night.recycle()
+                backdrop = b
+                canvas.drawBitmap(b, 0f, 0f, null)
+                return
+            }
             val rng = SeededRandom(7)
             val star = Paint(Paint.ANTI_ALIAS_FLAG)
             for (i in 0 until 220) {
@@ -332,6 +397,8 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
             SignSlide.Hours -> hours(c, top, bottom, boards, now)
             SignSlide.Countdown -> countdown(c, top, bottom, now, t)
             is SignSlide.Photo -> photo(c, top, bottom, slide.name)
+            // Drawn last, over everything, by yuleLog().
+            SignSlide.YuleLog -> {}
         }
     }
 
@@ -513,14 +580,14 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
         }
     }
 
-    private val burstColors = intArrayOf(
-        Tint.gold, Tint.teal, Tint.rose, Tint.white, Tint.rgb(0.6, 0.5, 1.0), Tint.rgb(0.4, 1.0, 0.5),
-    )
+    private val burstColors: IntArray
+        get() = intArrayOf(Tint.gold, Tint.teal, Tint.rose, Tint.white, Tint.rgb(0.6, 0.5, 1.0), Tint.rgb(0.4, 1.0, 0.5))
 
     /** Bursts that rise, open and fade, on a loop. */
     private fun fireworks(c: Canvas, top: Float, bottom: Float, t: Double) {
         val w = W.toDouble()
         val h = (bottom - top).toDouble()
+        val burstColors = burstColors
         for (slot in 0 until 6) {
             val period = 3.2 + slot * 0.37
             val shifted = t + slot * 1.1
@@ -647,10 +714,10 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
         c.drawRoundRect(rect, 30f, 30f, stroke)
     }
 
-    private val ribbonColors = intArrayOf(Tint.gold, Tint.teal, Tint.rose, Tint.violet)
 
     /** Two rows of party streamers along the top, swaying a little. */
     private fun streamers(c: Canvas, t: Double) {
+        val ribbonColors = intArrayOf(Tint.gold, Tint.teal, Tint.rose, Tint.violet)
         val w = W / 4
         stroke.strokeCap = Paint.Cap.ROUND
         for (row in 0..1) {
@@ -699,6 +766,75 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
             }
         }
         stroke.strokeCap = Paint.Cap.BUTT
+    }
+
+    // Christmas Day
+
+    private val flake: Bitmap by lazy { softDot(32) }
+    private val softDotPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val bulbPaints: Array<Paint> by lazy {
+        intArrayOf(Tint.rgb(1.0, 0.25, 0.20), Tint.rgb(1.0, 0.76, 0.30), Tint.rgb(0.30, 0.88, 0.46), Tint.rgb(0.40, 0.68, 1.0))
+            .map { color ->
+                Paint(Paint.FILTER_BITMAP_FLAG).apply {
+                    colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN)
+                }
+            }.toTypedArray()
+    }
+
+    /** A white dot that fades out to its edge; snowflakes and the bulbs' light are drawn with it. */
+    private fun softDot(size: Int): Bitmap {
+        val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val r = size / 2f
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.shader = RadialGradient(
+            r, r, r, intArrayOf(Tint.white, Tint.a(Tint.white, 0.55), Tint.a(Tint.white, 0.0)),
+            floatArrayOf(0f, 0.4f, 1f), Shader.TileMode.CLAMP,
+        )
+        Canvas(b).drawCircle(r, r, r, p)
+        return b
+    }
+
+    /** Snow falling behind the sign's cards: far flakes small, faint and slow, near ones larger. */
+    private fun snow(c: Canvas, t: Double) {
+        val rng = SeededRandom(25)
+        for (i in 0 until 90) {
+            val near = rng.next()
+            val size = 5 + near * near * 13
+            val speed = 26 + near * 62
+            val x0 = rng.next() * (W + 80)
+            val y0 = rng.next() * (H + 40)
+            val sway = rng.next() * 6.28
+            val x = (x0 + sin(t * (0.25 + near * 0.3) + sway) * (14 + near * 26) + t * 6) % (W + 80) - 40
+            val y = (y0 + t * speed) % (H + 40) - 20
+            softDotPaint.alpha = (55 + near * 120).toInt()
+            rect.set((x - size / 2).toFloat(), (y - size / 2).toFloat(), (x + size / 2).toFloat(), (y + size / 2).toFloat())
+            c.drawBitmap(flake, null, rect, softDotPaint)
+        }
+    }
+
+    /**
+     * The evergreen garland in the streamers' place; its bulbs glow and dim in turn. False when its
+     * picture couldn't be opened, so the streamers go up instead.
+     */
+    private fun garland(c: Canvas, t: Double): Boolean {
+        val picture = garland ?: return false
+        rect.set(0f, 0f, W, 150f)
+        c.drawBitmap(picture, null, rect, bitmapPaint)
+        // The bulbs hang where Art/christmas_art.py drew them: 4 swags, 6 bulbs on each.
+        for (i in 0 until 4) {
+            for (n in 1..6) {
+                val q = n / 7.0
+                val x = (i + q) * W / 4
+                val y = 6 + 200 * q * (1 - q) + 25
+                val beat = 0.5 + 0.5 * sin(t * 1.4 + (n + i) % 4 * PI / 2 + i * 0.7)
+                val paint = bulbPaints[(n + i) % 4]
+                val r = 18 + 14 * beat
+                paint.alpha = (60 + 130 * beat).toInt()
+                rect.set((x - r).toFloat(), (y - r).toFloat(), (x + r).toFloat(), (y + r).toFloat())
+                c.drawBitmap(flake, null, rect, paint)
+            }
+        }
+        return true
     }
 
     /** The moving line along the bottom. */

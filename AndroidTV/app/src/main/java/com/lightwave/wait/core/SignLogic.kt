@@ -8,7 +8,8 @@ import java.util.TimeZone
 /** One page of the rotating sign. */
 sealed class SignSlide {
     abstract val id: String
-    abstract val screen: SignScreen
+    /** The kind of screen in the settings; null for the yule log, which no setting names. */
+    abstract val screen: SignScreen?
 
     object Welcome : SignSlide() {
         override val id = "welcome"
@@ -43,6 +44,12 @@ sealed class SignSlide {
     data class Photo(val name: String) : SignSlide() {
         override val id get() = "photo-$name"
         override val screen get() = SignScreen.PHOTOS
+    }
+
+    /** Christmas Day only. */
+    object YuleLog : SignSlide() {
+        override val id = "yule-log"
+        override val screen: SignScreen? = null
     }
 }
 
@@ -123,6 +130,7 @@ object SignLogic {
         photos: List<String>,
         photoCursor: Int,
         now: Long,
+        christmas: Boolean = false,
     ): List<SignSlide> {
         val out = ArrayList<SignSlide>()
         for (screen in settings.screens) {
@@ -151,6 +159,7 @@ object SignLogic {
                 }
             }
         }
+        if (christmas) out.add(SignSlide.YuleLog)
         return out
     }
 

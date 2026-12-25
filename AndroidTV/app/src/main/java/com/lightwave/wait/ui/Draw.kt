@@ -7,22 +7,47 @@ import android.graphics.Typeface
 import android.text.TextPaint
 import android.text.TextUtils
 
-/** The sign's colours: the same night-sky palette Park Pulse uses on Apple TV. */
+/** The sign's colours: the same palettes Park Pulse uses on Apple TV. */
 object Tint {
     fun rgb(r: Double, g: Double, b: Double): Int =
         Color.rgb((r * 255 + 0.5).toInt(), (g * 255 + 0.5).toInt(), (b * 255 + 0.5).toInt())
 
-    val night = rgb(0.04, 0.07, 0.19)
-    val deep = rgb(0.02, 0.03, 0.10)
-    val card = rgb(0.09, 0.13, 0.30)
-    val line = rgb(0.18, 0.23, 0.48)
-    val gold = rgb(1.00, 0.78, 0.34)
-    val teal = rgb(0.25, 0.84, 0.78)
-    val rose = rgb(1.00, 0.45, 0.52)
-    val dim = rgb(0.62, 0.66, 0.86)
-    val glow = rgb(0.10, 0.08, 0.28)
-    val orange = rgb(1.0, 0.6, 0.3)
-    val violet = rgb(0.62, 0.52, 1.0)
+    /** One set of the sign's colours. */
+    class Look(
+        val night: Int, val deep: Int, val card: Int, val line: Int, val gold: Int, val teal: Int, val rose: Int,
+        val dim: Int, val glow: Int, val orange: Int, val violet: Int,
+    )
+
+    private val everyDay = Look(
+        night = rgb(0.04, 0.07, 0.19), deep = rgb(0.02, 0.03, 0.10), card = rgb(0.09, 0.13, 0.30),
+        line = rgb(0.18, 0.23, 0.48), gold = rgb(1.00, 0.78, 0.34), teal = rgb(0.25, 0.84, 0.78),
+        rose = rgb(1.00, 0.45, 0.52), dim = rgb(0.62, 0.66, 0.86), glow = rgb(0.10, 0.08, 0.28),
+        orange = rgb(1.0, 0.6, 0.3), violet = rgb(0.62, 0.52, 1.0),
+    )
+
+    /** Christmas Day: evergreen, holly red and candle gold. */
+    private val christmasDay = Look(
+        night = rgb(0.02, 0.10, 0.11), deep = rgb(0.01, 0.05, 0.05), card = rgb(0.03, 0.16, 0.13),
+        line = rgb(0.62, 0.17, 0.18), gold = rgb(1.00, 0.83, 0.42), teal = rgb(0.42, 0.90, 0.54),
+        rose = rgb(1.00, 0.42, 0.40), dim = rgb(0.76, 0.87, 0.80), glow = rgb(0.07, 0.19, 0.18),
+        orange = rgb(1.0, 0.6, 0.3), violet = rgb(0.80, 0.90, 0.95),
+    )
+
+    /** Which look is on. The sign sets this from the TV's date; nothing about it is saved. */
+    var christmas = false
+    private val look: Look get() = if (christmas) christmasDay else everyDay
+
+    val night: Int get() = look.night
+    val deep: Int get() = look.deep
+    val card: Int get() = look.card
+    val line: Int get() = look.line
+    val gold: Int get() = look.gold
+    val teal: Int get() = look.teal
+    val rose: Int get() = look.rose
+    val dim: Int get() = look.dim
+    val glow: Int get() = look.glow
+    val orange: Int get() = look.orange
+    val violet: Int get() = look.violet
     const val white = Color.WHITE
 
     /** Colour for a wait: short is calm, long is hot. */
