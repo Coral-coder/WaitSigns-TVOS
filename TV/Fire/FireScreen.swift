@@ -112,7 +112,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
     private func work() {
         lock.withLock { loop = CFRunLoopGetCurrent() }
         do {
-            guard let device = MTLCreateSystemDefaultDevice(), let library = device.makeDefaultLibrary() else { throw FireRenderer.Unfit.graphics("none") }
+            guard let device = MTLCreateSystemDefaultDevice(), let words = Bundle.main.url(forResource: "fire-shaders", withExtension: "json") else { throw FireRenderer.Unfit.graphics("none") }
             layer.device = device
             // Should the graphics bring the whole app down, twice running, they aren't tried again.
             let tries = UserDefaults.standard.integer(forKey: Self.trying)
@@ -121,7 +121,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
             let saved = UserDefaults.standard.object(forKey: "yule.detail") as? Int
             let last = FireDetail.all.count - 1
             level = min(last, max(0, saved ?? 2))
-            fire = try FireRenderer(device: device, library: library, widest: native, start: FireDetail.all[level], picture: Self.picture)
+            fire = try FireRenderer(device: device, shaders: Data(contentsOf: words), widest: native, start: FireDetail.all[level], picture: Self.picture)
             show = Hearth.shared.take(fresh: fresh)
             Hearth.shared.keep(show)
             guard isGoing else { return }
