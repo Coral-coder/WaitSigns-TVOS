@@ -585,8 +585,8 @@ final class FireRenderer {
     private var pricing = false, priced = 0.0
 
     private func sendPile(_ show: FireShow, _ brand: Bool, look: Float, shrink: Float) {
-        let px = 2.45 * 2 * 0.290323 / (Float(roomW) * shrink), w = Float(surfaces["barkTex"]!.width)
-        let fine = SIMD4<Float>(log2(px * w / 0.96), log2(px * w / 3 / 0.24), log2(px * w / 2.4) + 0.2, log2(px * w))
+        let px = 2.45 * 2 * 0.290323 / (Float(roomW) * shrink), w = Float(surfaces["barkTex"]!.width), b = Float(surfaces["brickTex"]!.width)
+        let fine = SIMD4<Float>(log2(px * w / 0.96), log2(px * w / 3 / 0.24), log2(px * b / 2.4) + 1.2, log2(px * w))
         pileNumbers = show.pile.fill(steps: look, fine: simd_max(fine, .zero), brand: brand)
     }
 
@@ -604,7 +604,8 @@ final class FireRenderer {
     private func roomPass(_ look: Int, _ box: SIMD4<Int>, _ wide: Int, _ high: Int, _ cmd: MTLCommandBuffer) {
         let k = Float(max(0, look))
         let j = look < 0 ? SIMD2<Float>.zero : SIMD2(fmodf(k * 0.618034 + 0.5, 1) - 0.5, fmodf(k * 0.6494 + 0.5, 1) - 0.5)
-        set(SIMD4(j.x, j.y, 1 / Float(wide), 1 / Float(high)))
+        // Which look it is goes along: each is seen through another part of the lens.
+        set(SIMD4(j.x, j.y, 1 / Float(wide), 1 / Float(high)), sheet: Int(k))
         guard box.z > 0, box.w > 0, let e = four(next, cmd) else { return }
         e.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(wide), height: Double(high), znear: 0, zfar: 1))
         e.setScissorRect(MTLScissorRect(x: box.x, y: box.y, width: box.z, height: box.w))
