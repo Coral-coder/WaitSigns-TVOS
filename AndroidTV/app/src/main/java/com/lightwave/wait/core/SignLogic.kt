@@ -132,6 +132,9 @@ object SignLogic {
         now: Long,
         christmas: Boolean = false,
     ): List<SignSlide> {
+        if (christmas && logTurn == LogTurn.PARKS_CLOSED && Christmas.allParksClosed(boards, now)) {
+            return listOf(SignSlide.YuleLog)
+        }
         val out = ArrayList<SignSlide>()
         for (screen in settings.screens) {
             when (screen) {
