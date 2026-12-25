@@ -274,7 +274,9 @@ private final class FireWorker: NSObject, @unchecked Sendable {
     }
 
     @objc private func tick(_ link: CADisplayLink) {
-        guard isGoing else { return }
+        // It is ready, and under what comes before it: the graphics chip is left to that until its flames may come.
+        let (go, wait) = lock.withLock { (going, held) }
+        guard go, !(lit && wait) else { return }
         let want = 1 / FireDetail.all[level].fps
         // The last two frames are still being drawn: let this beat go by, and take a longer step next time.
         guard room.wait(timeout: .now()) == .success else { return }
