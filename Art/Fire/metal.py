@@ -4,7 +4,7 @@ own, in AndroidTV/app/src/main/assets/fire. Needs glslangValidator and spirv-cro
 import json, os, re, subprocess, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SRC, OUT = f"{ROOT}/Art/Fire/sh", f"{ROOT}/TV/Fire/Art/fire-shaders.json"
-PASSES = "push swell press settle burn glow blur light scene spark room wood copy keep".split()
+PASSES = "push swell press settle burn glow blur light scene spark room wood copy keep ember field".split()
 read = lambda n: open(f"{SRC}/{n}").read()
 places, made = {}, {}
 

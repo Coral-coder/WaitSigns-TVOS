@@ -49,7 +49,7 @@ void main() {
     v += dt * stir * (0.05 + 0.80 * smoothstep(0.05, 0.6, heat));
 
     // The chimney draws: air over the logs is pulled steadily up, faster the higher it gets.
-    float column = exp(-pow((m.x + BOX_AT.x) / 0.52, 2.0)) * smoothstep(0.06, 0.30, m.y);
+    float off = (m.x + BOX_AT.x) / 0.52, column = exp(-off * off) * smoothstep(0.06, 0.30, m.y);
     v.y += dt * 1.6 * max(column * (0.7 + 0.8 * uv.y) - v.y, 0.0);
 
     // A draught that wanders, so the whole fire leans and recovers.

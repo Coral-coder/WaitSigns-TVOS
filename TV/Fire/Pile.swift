@@ -59,8 +59,8 @@ struct Chance {
 }
 
 /// The logs on the fire: how they fly, land, settle, burn, break and fall in. Each log keeps its own age and they
-/// all burn at the same rate. Nothing here draws; it says where the wood is and how far it has burnt. The Android
-/// app's Pile.kt is the same, line for line.
+/// all burn at the same rate once they have caught. Nothing here draws; it says where the wood is and how far it has
+/// burnt.
 struct Pile {
     /// Seconds a log burns, from the first flame to ash.
     static let life = 3600.0
@@ -81,6 +81,12 @@ struct Pile {
     private(set) var coal = 0.036
     private(set) var ash = 0.006
     private(set) var heat = 0.95
+    /// How deep the embers lie under ash, how far they are raked together, and where along x the poker has swept to.
+    private(set) var cover = 0.0
+    private(set) var heaped = 0.0
+    private(set) var swept = 9.0
+    /// How hot the embers still are under their ash, for hours after the last flame.
+    private static let core = 0.8
     var events: [Event] = []
     /// Above zero while something is moving, so the picture of the wood has to keep up.
     private(set) var moving = 0.0
@@ -130,9 +136,45 @@ struct Pile {
         return true
     }
 
+    /// What the poker is doing to the embers: swept as far as `to` along x, `heap` of the way raked together, and blown on.
+    mutating func rake(to: Double, heap: Double, air: Double) {
+        swept = to
+        heaped = max(heaped, heap)
+        coal = max(coal, 0.030)
+        heat = max(heat, min(Self.core, heat + air))
+        moving = max(moving, 0.25)
+    }
+
+    /// The ash is off.
+    mutating func clear() {
+        cover = 0
+        swept = 9
+    }
+
+    /// A shove from the poker: every log moves at `v` metres a second and turns, the one it touches (by its seed) the most.
+    mutating func shove(_ first: Double?, _ v: SIMD3<Double>, turn: Double) {
+        for i in logs.indices where logs[i].down {
+            let s = first == nil || logs[i].seed == first ? 1.0 : 0.35
+            for k in 0..<4 { logs[i].o[k] = logs[i].p[k] - v * s * Self.h }
+            logs[i].spin += turn * s
+        }
+        moving = max(moving, 1.2)
+        rest = 0
+    }
+
+    /// How long ago a spot of a log caught, as a share of the log's life; below zero, it has yet to. The same as sinceAt in
+    /// pile.glsl, for wood that is slow to catch. `u` is how far along it from the middle, `under` 1 below and -1 on top.
+    static func since(_ l: Log, _ u: Double, _ under: Double) -> Double {
+        let x = (u - 0.05 * sin(l.seed * 40)) / 0.45
+        return l.age - (0.002 + (0.006 + 0.15 * x * x + 0.030 * (1 - under)) * (0.15 + 1.7 * 0.72))
+    }
+
     /// Moves on by a sixtieth of a second of falling and `dt` seconds of burning.
     mutating func step(_ dt: Double) {
-        for i in logs.indices where logs[i].down { logs[i].age += dt / Self.life }
+        // A new log takes its time to catch: longer over embers alone, longest with ash on them.
+        let flames = logs.reduce(0) { $0 + ($1.down ? ease(0.02, 0.10, $1.age) * (1 - ease(0.60, 0.95, $1.age)) : 0) }
+        let warmth = min(1, 0.16 + 0.44 * heat * (1 - 0.75 * cover) + 0.40 * min(1, flames))
+        for i in logs.indices where logs[i].down { logs[i].age += dt / Self.life * (warmth + (1 - warmth) * ease(0.015, 0.06, logs[i].age)) }
         let alight = logs.reduce(0) { $0 + ease(0, 0.06, $1.age) * (1 - ease(0.75, 1, $1.age)) }
         let falling = logs.reduce(0) { $0 + ease(0.15, 0.45, $1.age) * (1 - ease(0.95, 1.05, $1.age)) }
         coal = min(0.075, coal + dt * (falling * 0.052 / Self.life * 1.4 - coal * 0.65 / Self.life))
@@ -140,6 +182,12 @@ struct Pile {
         let want = min(1, 0.55 * alight + 0.45 * min(1, falling) + 0.25 * min(1, alight))
         heat += (want - heat) * (1 - exp(-dt / (want > heat ? 40 : 900)))
         logs.removeAll { $0.age >= 1.05 }
+        if isOut {
+            cover = min(1, cover + dt / 240)
+        } else {
+            cover = max(0, cover - dt / 90)
+            heaped = max(0, heaped - dt / 1500)
+        }
         for i in logs.indices where !logs[i].broke && logs[i].age > logs[i].breaksAt {
             logs[i].broke = true
             logs[i].brokeAt = logs[i].age
@@ -315,7 +363,7 @@ struct Pile {
         }
         out[24] = SIMD4(Float(coal), Float(ash), Float(heat), steps)
         out[25] = fine
-        out[26] = SIMD4(brand ? 1 : 0, 0, 0, 0)
+        out[26] = SIMD4(brand ? 1 : 0, Float(cover), Float(heaped), Float(swept))
         return out
     }
 

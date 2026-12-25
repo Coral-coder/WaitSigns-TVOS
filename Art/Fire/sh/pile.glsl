@@ -7,7 +7,7 @@ layout(std140) uniform Pile {
     vec4 segR[6];    // how it is turned about its length (cos, sin); how hot; which ends are broken (1, 2, 3)
     vec4 bed;        // height of the coals, of the ash, how hot, how finely to look (steps)
     vec4 view_;      // how fine the pictures of bark, ends, brick and coal should be read (log2 of texels to a pixel)
-    vec4 extra;      // whether the logs carry a brand
+    vec4 extra;      // whether the logs carry a brand; how deep the embers lie under ash; how far they are raked together; where the poker has swept to
 };
 
 uniform sampler2D barkTex;
@@ -18,6 +18,7 @@ uniform sampler2D brickReliefTex;
 uniform sampler2D coalTex;      // lumps' height, which lump, ash
 
 const float TAU = 6.2831853;
+vec3 pow2(vec3 v) { return v * v; }
 const float GRATE = 0.115;
 
 // Where a point is on a piece of log: along it, around it, and how far out from its heart.
@@ -45,12 +46,18 @@ Spot spotOn(vec3 p, int i) {
 // Each log shows its own side of the bark, and some lie the other way round.
 vec2 skinAt(Spot s, int i) { return vec2((fract(segU[i].w * 5.3) < 0.5 ? s.u : -s.u) / 0.96 + 0.5, s.v + segU[i].w * 0.61); }
 
-// How far this spot has burnt: from the middle and the underside outward, ragged at the edge.
-float burntAt(Spot s, int i, float wild) {
-    float age = segU[i].z;
-    float mid = 0.05 * sin(segU[i].w * 40.0);
-    return clamp(age * 1.80 - 0.02 - 0.62 * abs(s.u - mid) / 0.45 * (1.15 - age) + (wild - 0.5) * 0.42 + 0.13 * s.under * (1.0 - age), 0.0, 1.0);
+// Everything about how a log burns follows from one thing: how long ago this very spot caught, as a share of the
+// log's life; below zero, it has yet to. Fire takes hold underneath, in the middle, and creeps along and up, ragged.
+float sinceAt(float u, float under, int i, float wild) {
+    float x = (u - 0.05 * sin(segU[i].w * 40.0)) / 0.45;
+    return segU[i].z - (0.002 + (0.006 + 0.15 * x * x + 0.030 * (1.0 - under)) * (0.15 + 1.7 * wild));
 }
+float burntAt(Spot s, int i, float wild) { return clamp(sinceAt(s.u, s.under, i, wild) * 1.55, 0.0, 1.0); }
+// How black it is, how much burning gas it gives off, and how hot its embers are.
+float charOf(float b) { return smoothstep(0.002, 0.040, b); }
+float gasOf(float since) { return smoothstep(0.0, 0.020, since) * (1.0 - 0.82 * smoothstep(0.26, 0.50, since)) * (1.0 - smoothstep(0.55, 0.82, since)); }
+// Gas does not come out evenly but from vents that open, wander and close as the log burns down.
+float ventAt(float u, float v, int i) { return smoothstep(0.34, 0.60, fbm(vec2(u * 9.0, v * 4.0 + segU[i].z * 5.0) + segU[i].w * 50.0)); }
 
 // The saw cut the ends at a slant that faces you. How far out from the cut a point is, and where on it.
 const vec2 CUT = vec2(0.8988, 0.4384);
@@ -69,7 +76,7 @@ float logShape(vec3 p, int i) {
     if (rough > 0.05) return rough;
     vec3 rel = textureLod(reliefTex, skinAt(s, i), view_.x).rgb;
     float b = burntAt(s, i, rel.b);
-    float ch = smoothstep(0.03, 0.14, b);
+    float ch = charOf(b);
     float a = s.v * TAU, k = segU[i].w;
     // No log is a pipe: it swells, bends in and out, and carries a knot or two.
     float r = r0 * (1.0 + 0.045 * sin(a * 2.0 + k * 9.0) + 0.030 * sin(a * 3.0 - k * 5.0 + s.u * 6.0) - 0.16 * b * smoothstep(0.42, 0.62, rel.b) + 0.040 * sin(s.u * 9.0 + k * 21.0) + 0.022 * sin(s.u * 23.0 + a + k * 3.0));
@@ -112,15 +119,22 @@ float grateShape(vec3 p) {
 }
 
 float heap(vec2 p) {
-    vec2 q = vec2(p.x / 0.30, (p.y - 0.02) / 0.135);
-    return exp(-dot(q, q));
+    // Raked together, it stands higher and closer.
+    vec2 q = vec2(p.x / mix(0.30, 0.135, extra.z), (p.y - 0.02) / mix(0.135, 0.095, extra.z));
+    return exp(-dot(q, q)) * mix(1.0, 1.7, extra.z);
 }
 
+// The floor is brick too, laid flat; ash lies on it only round about the coals, thinning out in drifts.
+vec2 floorAt(vec2 p) { return vec2(p.x + 0.07, (p.y + 1.0) * 0.62); }
+float ashOn(vec2 p, vec3 c) {
+    vec2 q = p * vec2(2.9, 5.6) - vec2(0.0, 0.10);
+    return smoothstep(0.16, 0.60, exp(-dot(q, q)) + 0.55 * (c.b - 0.5) + 0.35 * (c.g - 0.5) * (1.0 - c.b));
+}
 float bedHeight(vec2 p) {
     vec3 c = textureLod(coalTex, p * 2.0, view_.w).rgb;
-    float h = heap(p), wide = exp(-dot(p * vec2(1.9, 3.2), p * vec2(1.9, 3.2)));
-    float lumps = c.r * (0.026 * smoothstep(0.02, 0.35, h) * min(1.0, bed.x * 16.0) + 0.008 * wide);
-    return bed.x * h * 1.0 + bed.y * wide * (0.65 + 0.7 * c.b) + lumps + 0.004 * c.b;
+    float h = heap(p), on = ashOn(p, c);
+    float lumps = c.r * (0.026 * smoothstep(0.02, 0.35, h) * min(1.0, bed.x * 16.0) + 0.007 * on);
+    return bed.x * h + bed.y * on * (0.65 + 0.7 * c.b) + lumps + 0.0085 * (1.0 - 0.8 * on) * textureLod(brickReliefTex, floorAt(p) / vec2(2.4, 1.2), view_.z).r;
 }
 
 float bedShape(vec3 p) {
@@ -136,14 +150,14 @@ vec3 wallAt(vec3 p) {
     float s = -(q.x * -SPLAY.y + q.y * SPLAY.x);
     if (s < r.z) r = vec3(dot(q, SPLAY) + (p.x > 0.0 ? 1.83 : 0.33), p.z + 0.05, s);
     // Old bricks: worn, chipped edges.
-    if (r.z < 0.04) r.xy += 0.0030 * (vec2(vnoise(r.xy * 75.0), vnoise(r.xy * 75.0 + 40.0)) - 0.5) + 0.0018 * (vec2(vnoise(r.xy * 260.0), vnoise(r.xy * 260.0 + 90.0)) - 0.5);
+    if (r.z < 0.022) r.xy += 0.0115 * (textureLod(brickReliefTex, r.xy * vec2(3.1, 5.3) + 0.37, view_.z + 1.0).gb - 0.5);
     return r;
 }
 
 float wallShape(vec3 p) {
     vec3 w = wallAt(p);
-    if (w.z > 0.03) return w.z - 0.012;
-    return (w.z - 0.0085 * textureLod(brickReliefTex, w.xy / vec2(2.4, 1.2), view_.z).r - 0.0022 * vnoise(w.xy * 120.0)) * 0.8;
+    if (w.z > 0.022) return w.z - 0.012;
+    return (w.z - 0.0085 * textureLod(brickReliefTex, w.xy / vec2(2.4, 1.2), view_.z).r - 0.0030 * textureLod(brickReliefTex, w.xy * 2.3, view_.z).b) * 0.8;
 }
 
 float logsShape(vec3 p) {
@@ -160,7 +174,7 @@ float logPlain(vec3 p, int i) {
     if (left <= 0.0) return 9.0;
     vec3 d = segB[i].xyz - segA[i].xyz; float len = max(length(d), 1e-4); d /= len;
     float t = dot(p - segA[i].xyz, d), u = mix(segU[i].x, segU[i].y, clamp(t / len, 0.0, 1.0)), age = segU[i].z;
-    float b = clamp(age * 1.80 - 0.02 - 0.62 * abs(u - 0.05 * sin(segU[i].w * 40.0)) / 0.45 * (1.15 - age), 0.0, 1.0);
+    float b = clamp(sinceAt(u, 0.3, i, 0.5) * 1.55, 0.0, 1.0);
     vec2 q = vec2(length(p - segA[i].xyz - d * t) - left * 0.955 * (1.0 - 0.34 * smoothstep(0.20, 1.0, b)), abs(t - 0.5 * len) - 0.5 * len + 0.004);
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0));
 }

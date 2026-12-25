@@ -41,7 +41,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
     private let onLit: @Sendable () -> Void
     private let onUnfit: @Sendable () -> Void
     private let lock = NSLock()
-    private var going = true, watched = false, half = false, brand = false, tosses: [Double] = []
+    private var going = true, watched = false, half = false, brand = false, moves: [Move] = []
     private var loop: CFRunLoop?
 
     // Only touched on the worker's thread.
@@ -86,7 +86,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         wake()
     }
 
-    func toss(_ power: Double) { lock.withLock { if watched, tosses.count < 3 { tosses.append(power) } } }
+    func make(_ move: Move) { lock.withLock { if watched, moves.count < 3 { moves.append(move) } } }
 
     func finish() {
         lock.withLock { going = false }
@@ -143,7 +143,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
                 UserDefaults.standard.set(level, forKey: "yule.detail")
             }
             // Lets it catch before it is first seen.
-            for _ in 0..<40 where isGoing { _ = frame(1.0 / 40, 0, probe) }
+            for _ in 0..<18 where isGoing { _ = frame(1.0 / 30, 0, probe) }
             let s = fire.size(of: fire.detail)
             layer.drawableSize = CGSize(width: s.x, height: s.y)
         } catch {
@@ -223,9 +223,9 @@ private final class FireWorker: NSObject, @unchecked Sendable {
             let f = Float(FireDetail.all[level].fps)
             link.preferredFrameRateRange = CAFrameRateRange(minimum: f, maximum: f, preferred: f)
         }
-        let (slow, marked, thrown) = lock.withLock { () -> (Bool, Bool, [Double]) in
-            defer { tosses.removeAll() }
-            return (half, brand, tosses)
+        let (slow, marked, asked) = lock.withLock { () -> (Bool, Bool, [Move]) in
+            defer { moves.removeAll() }
+            return (half, brand, moves)
         }
         guard let drawable = layer.nextDrawable(), let cmd = fire.queue.makeCommandBuffer() else { return }
         before = at
@@ -235,7 +235,13 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         // What is drawn now is on the screen about a beat after this one.
         let seen = at + link.duration
         show.lead = max(0.25, sound.delay + 0.12)
-        for p in thrown { _ = show.toss(p, speed: speed) }
+        for m in asked {
+            switch m {
+            case .toss(let power): _ = show.toss(power, speed: speed)
+            case .poke(let way): show.poke(way)
+            case .settle: show.settle()
+            }
+        }
         show.advance(dt, speed: speed)
         for c in show.cues { sound.play(c, at: seen + c.wait) }
         show.cues.removeAll()
@@ -337,7 +343,11 @@ final class FireUIView: UIView {
         let on = worker != nil && watched
         guard on != listening else { return }
         listening = on
-        if on { reader.start { [weak self] power in self?.worker?.toss(power) } } else { reader.stop() }
+        if on { reader.start { [weak self] move in
+            guard let self else { return }
+            guard case .toss = move else { return }
+            worker?.make(move)
+        } } else { reader.stop() }
     }
 }
 
@@ -365,8 +375,8 @@ private struct FireLayer: UIViewRepresentable {
     }
 }
 
-/// The yule log, full screen: real logs, a simulated fire, its crackle, and the remote's flick. `fresh` lights a log if
-/// the last fire has burnt out. An Apple TV that can't draw it gets the painted one that came before.
+/// The yule log, full screen: real logs, a simulated fire, its crackle, and the remote's flick. `fresh` is for
+/// its own screen: it lights a log if the last fire has burnt out. An Apple TV that can't draw it gets the painted one that came before.
 struct HearthView: View {
     var fresh = false
     /// False while it is only being made ready for its turn.
@@ -406,7 +416,7 @@ struct YuleLogScreen: View {
             .focusable()
             .focused($focused)
             .onAppear { focused = true }
-            // A flick throws a log; nothing else a thumb does moves anything here.
+            // The remote's flicks and swipes are read by the fire itself; they move nothing else here.
             .onMoveCommand { _ in }
             .onExitCommand { leaving = true; model.route = .menu }
     }

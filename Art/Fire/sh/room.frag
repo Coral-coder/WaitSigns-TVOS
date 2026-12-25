@@ -39,17 +39,28 @@ float lampOn(vec3 p, vec3 n, vec3 l, float size, float power) {
 
 float brokenAt(Spot s, int i) { float k = segR[i].w; return (s.along < 0.0 ? (k == 1.0 || k == 3.0) : k >= 2.0) ? 1.0 : 0.0; }
 
+// Red clay, each brick fired a little differently; grey joints.
+vec3 brickAt(vec2 w, float fine) {
+    vec2 k = w / vec2(2.4, 1.2);
+    vec3 c = textureLod(brickTex, k, fine).rgb; c = c * c * 0.5;
+    float clay = smoothstep(0.25, 0.6, textureLod(brickReliefTex, k, fine).r), tone = dot(c, vec3(0.5, 0.35, 0.15)) / 0.2;
+    float grit = 0.72 + 0.56 * vnoise(w * 340.0) * (0.5 + vnoise(w * 90.0));
+    return mix(vec3(0.085, 0.070, 0.058), vec3(0.150, 0.029, 0.017) * pow(tone, 1.9), clay) * grit;
+}
+
 void main() {
     // Each time round looks from a slightly different spot in the pixel; together they make clean edges.
     vec2 s = (uv + grid.xy * grid.zw) * 2.0 - 1.0;
     vec3 fwd = normalize(vec3(0.0, 0.0, 0.375) - EYE), right = vec3(1, 0, 0), up = cross(right, fwd);
     vec3 dir = normalize(fwd + right * s.x * 0.290323 + up * s.y * 0.163306);
     float t = 1.55; vec3 p = EYE + dir * t;
-    for (int i = 0; i < int(bed.w * 2.2); i++) {
+    int most = int(bed.w * 2.2);
+    for (int i = 0; i < most; i++) {
         p = EYE + dir * t;
         float h = shape(p);
         if (h < 0.00035 * t || t > 3.6) break;
-        t += h * 0.92;
+        // A look that only grazes an edge gets past it before its steps run out.
+        t += max(h * 0.92, i * 2 > most ? 0.012 : 0.0);
     }
     float dl = logsShape(p) * 0.72, dg = grateShape(p), db = bedShape(p), dw = wallShape(p);
     float near = min(min(dl, dg), min(db, dw));
@@ -64,7 +75,8 @@ void main() {
         Spot sp = spotOn(p, at);
         vec2 k = skinAt(sp, at);
         vec3 rel = textureLod(reliefTex, k, view_.x).rgb;
-        float b = burntAt(sp, at, rel.b), ch = smoothstep(0.03, 0.14, b), age = segU[at].z, hot = segR[at].z, num = segU[at].w;
+        float b = burntAt(sp, at, rel.b), ch = charOf(b), age = segU[at].z, hot = segR[at].z, num = segU[at].w;
+        float rawer = rel.b;
         bool jag, capped; { float brk = segR[at].w; jag = sp.along < 0.0 ? (brk == 1.0 || brk == 3.0) : brk >= 2.0; }
         capped = jag ? abs(sp.along) > sp.half_ - 0.030 && sp.out_ < segA[at].w * 0.90 : cutAt(sp) > -0.009 && sp.out_ < segA[at].w * 0.985;
         if (capped && !jag) {
@@ -75,12 +87,12 @@ void main() {
             // Burnt, it checks into small blocks like the rest.
             vec2 cell = f * 11.0 + 1.5 * vec2(fbm(f * 5.0), fbm(f * 5.0 + 9.0)); vec2 ce = abs(fract(cell) - 0.5);
             rel = vec3(0.35 + 0.5 * er.r * er.g, min(er.g, 1.0 - 0.95 * smoothstep(0.42, 0.495, max(ce.x, ce.y))) * (0.75 + 0.25 * er.r), wild);
-            b = burntAt(sp, at, wild); ch = smoothstep(0.03, 0.14, b);
+            b = burntAt(sp, at, wild); ch = charOf(b); rawer = wild;
         }
         c = textureLod(barkTex, k, view_.x).rgb; c = c * c * 0.5;
         c *= mix(vec3(0.82, 0.86, 0.88), vec3(1.10, 1.0, 0.92), fract(num * 7.7));
         // Bark near the fire is dried and scorched before it catches.
-        c *= mix(1.0, 0.42, smoothstep(0.0, 0.05, b));
+        c *= mix(1.0, 0.16, smoothstep(-0.050, 0.004, sinceAt(sp.u, sp.under, at, rawer)));
         if (capped && !jag) {
             vec2 f = clamp(faceAt(sp), 0.002, 0.998);
             c = textureLod(endTex, vec2(f.x * 0.5, f.y), view_.y).rgb; c *= c;
@@ -101,10 +113,14 @@ void main() {
         if (jag && capped) { black *= 0.8; crack = max(crack, 0.55 * rel.b); }
         c = mix(c, black, ch);
         // Heat moves about in the wood: some stretches glow, others have gone dark.
-        float patchy = smoothstep(0.36, 0.72, fbm(vec2(sp.u * 8.0, sp.v * 5.0) + num * 50.0) + 0.20 * smoothstep(0.35, -0.75, n.z) + 0.10 * (0.6 - age));
-        float reach = smoothstep(0.08, 0.34, b) * hot * patchy;
-        float below = smoothstep(0.35, -0.75, n.z);
-        glow = reach * (crack * (0.22 + 0.80 * below) + 0.85 * below * smoothstep(0.38, 0.66, rel.b)) * (1.0 - 0.75 * ash);
+        // It glows where the gas leaves it, and goes on glowing after the flames have gone.
+        float since = sinceAt(sp.u, sp.under, at, rawer), vent = ventAt(sp.u, sp.v, at);
+        float reach = smoothstep(0.004, 0.045, since) * hot * mix(0.10, 1.0, vent) * (1.0 - 0.45 * smoothstep(0.55, 1.0, since));
+        float below = smoothstep(0.10, -0.85, n.z);
+        // Only here and there does a stretch of it glow; most of the char is black.
+        float live = smoothstep(0.50, 0.72, fbm(vec2(sp.u * 7.0, sp.v * 5.0 - age * 9.0) + num * 23.0) + 0.16 * below);
+        float deep = 1.0 - smoothstep(0.18, 0.50, rel.g);
+        glow = reach * (deep * live * (0.35 + 0.5 * below) + 0.80 * below * live * smoothstep(0.36, 0.62, rel.b)) * (1.0 - 0.75 * ash);
         glow += reach * smoothstep(0.55, 1.0, age) * 0.30 * smoothstep(0.40, 0.70, 1.0 - rel.b);
         // Where it burnt through, the heart still glows, deep in and unevenly.
         float torn = brokenAt(sp, at) * smoothstep(0.045, 0.004, sp.half_ - abs(sp.along));
@@ -122,21 +138,25 @@ void main() {
         float h = heap(p.xy), grain = fbm(p.xy * 210.0);
         float grey = clamp(smoothstep(0.42, 0.78, k.b * 0.7 + k.g * 0.45 + 0.12 * n.z) + (1.0 - smoothstep(0.02, 0.10, k.r)), 0.0, 1.0);
         vec3 cinder = mix(vec3(0.010, 0.009, 0.009), vec3(0.030), k.g);
-        vec3 ash = mix(vec3(0.115, 0.108, 0.103), vec3(0.36, 0.348, 0.335), grain * 0.6 + 0.4 * k.b);
+        vec3 ash = mix(vec3(0.070, 0.065, 0.061), vec3(0.23, 0.220, 0.210), grain * 0.6 + 0.4 * k.b);
         c = mix(cinder, ash, mix(1.0, grey, smoothstep(0.02, 0.25, h)));
+        // Bare brick shows where no ash lies, dusted and scorched.
+        float on = max(ashOn(p.xy, k), smoothstep(0.03, 0.12, h));
+        vec3 paved = brickAt(floorAt(p.xy), view_.z) * mix(1.0, 0.45, smoothstep(0.35, 0.65, fbm(p.xy * vec2(6.0, 9.0))));
+        c = mix(mix(paved, ash, 0.10 + 0.18 * k.b), c, on);
         float mott = fbm(p.xy * 75.0 + p.z * 60.0);
         float warm = bed.z * smoothstep(0.10, 0.55, h) * (0.22 + 1.25 * smoothstep(0.30, 0.68, mott));
+        // With no log on, ash settles over the embers until the poker sweeps it off.
+        float over = extra.y * smoothstep(-0.03, 0.03, extra.w + 0.05 * (mott - 0.5) - p.x);
+        c = mix(c, ash * (0.75 + 0.5 * mott), over * smoothstep(0.02, 0.25, h) * 0.96);
+        warm *= 1.0 - over * (0.80 + 0.20 * smoothstep(0.62, 0.40, mott));
         glow = warm * (smoothstep(0.30, 0.85, k.g) * (0.55 + 0.45 * k.r) * (1.0 - 0.8 * grey) + 0.85 * smoothstep(0.24, 0.04, k.r) * smoothstep(0.25, 0.7, h) + 0.20 * smoothstep(0.5, -0.2, n.z));
         open = mix(0.35, 1.0, smoothstep(0.0, 0.5, k.r + 1.0 - smoothstep(0.05, 0.3, h)));
     } else {
         vec3 w = wallAt(p);
         vec2 k = w.xy / vec2(2.4, 1.2);
-        c = textureLod(brickTex, k, view_.z).rgb; c = c * c * 0.5;
         vec3 rel = textureLod(brickReliefTex, k, view_.z).rgb;
-        // Red clay, each brick fired a little differently; grey joints.
-        float clay = smoothstep(0.25, 0.6, rel.r), tone = dot(c, vec3(0.5, 0.35, 0.15)) / 0.2;
-        float grit = 0.72 + 0.56 * vnoise(w.xy * 340.0) * (0.5 + vnoise(w.xy * 90.0));
-        c = mix(vec3(0.085, 0.070, 0.058), vec3(0.150, 0.029, 0.017) * pow(tone, 1.9), clay) * grit;
+        c = brickAt(w.xy, view_.z);
         // Years of soot: heaviest over the fire and up the back, in drifts.
         float soot = smoothstep(0.80, 0.05, abs(p.x)) * 0.55 + (rel.b - 0.5) * 1.1 + (fbm(w.xy * vec2(9.0, 4.0)) - 0.5) * 1.6 + smoothstep(0.0, 0.7, p.z) * 0.20;
         c = mix(c, vec3(0.010, 0.0075, 0.0065), clamp(soot, 0.0, 1.0) * 0.86);
@@ -148,23 +168,23 @@ void main() {
     for (int i = 1; i <= 4; i++) { float h = 0.012 * float(i * i); ao += q * max(h - min(blocks(p + n * h), wallShape(p + n * h)) * 1.15, 0.0); q *= 0.45; }
     open *= clamp(1.0 - 9.0 * ao, 0.05, 1.0);
 
-    vec4 a; vec3 g = vec3(0.0);
-    a.x = lampOn(p, n, vec3(-0.26, 0.00, 0.43), 0.11, 0.055);
-    a.y = lampOn(p, n, vec3(0.01, 0.01, 0.47), 0.13, 0.055);
-    a.z = lampOn(p, n, vec3(0.27, 0.00, 0.43), 0.11, 0.055);
-    a.w = lampOn(p, n, vec3(0.0, 0.04, 0.74), 0.17, 0.075);
-    // The flames that lick up in front of the logs light their faces.
-    g.x = lampOn(p, n, vec3(-0.17, -0.30, 0.27), 0.10, 0.014) + lampOn(p, n, vec3(0.05, -0.32, 0.31), 0.10, 0.016) + lampOn(p, n, vec3(0.24, -0.30, 0.26), 0.10, 0.011);
-    g.y = lampOn(p, n, vec3(-0.15, 0.0, 0.085 + bed.x), 0.07, 0.010) + lampOn(p, n, vec3(0.15, 0.0, 0.085 + bed.x), 0.07, 0.010) + 0.35 * lampOn(p, n, vec3(0.0, -0.24, 0.05), 0.08, 0.010);
-    // Light that has already bounced off the bricks.
-    vec3 m = p - vec3(0.0, 0.05, 0.40); float round_ = 0.030 / (0.10 + dot(m, m)) * open * (0.65 + 0.35 * dot(n, normalize(vec3(0, -0.5, 0.6))));
-    a += round_ * vec4(0.55, 0.65, 0.55, 0.60);
-    g.xy += round_ * vec2(0.42, 0.16);
-    a *= mix(open, 1.0, 0.35); g.xy *= mix(open, 1.0, 0.35);
+    vec4 a = vec4(0.0); vec2 g = vec2(0.0);
+    // Wood gets no light here at all: only what the flames and embers right by it give, moment by moment (scene.frag).
+    if (near != dl) {
+        a.x = lampOn(p, n, vec3(-0.26, 0.00, 0.43), 0.11, 0.055);
+        a.y = lampOn(p, n, vec3(0.01, 0.01, 0.47), 0.13, 0.055);
+        a.z = lampOn(p, n, vec3(0.27, 0.00, 0.43), 0.11, 0.055);
+        a.w = lampOn(p, n, vec3(0.0, 0.04, 0.74), 0.17, 0.075);
+        // The flames that lick up in front of the logs, and the coals.
+        g.x = lampOn(p, n, vec3(0.03, -0.32, 0.29), 0.14, 0.038);
+        g.y = lampOn(p, n, vec3(0.0, 0.0, 0.085 + bed.x), 0.11, 0.020) + 0.35 * lampOn(p, n, vec3(0.0, -0.24, 0.05), 0.08, 0.010);
+        a *= mix(open, 1.0, 0.35); g *= mix(open, 1.0, 0.35);
+    }
 
-    tint = vec4(sqrt(c), 1.0);
+    // The way it faces goes along too, for the light of each moment's flames.
+    tint = vec4(sqrt(c), n.x * 0.5 + 0.5);
     litA = sqrt(clamp(a * 0.5, 0.0, 1.0));
-    litB = vec4(sqrt(clamp(g.xy * 0.5, 0.0, 1.0)), sqrt(clamp(glow, 0.0, 1.0)), 1.0);
-    vec3 plane = vec3(0.165, 0.000, -0.185);
-    front = vec4(smoothstep(plane + 0.012, plane - 0.012, vec3(p.y)), 1.0);
+    litB = vec4(sqrt(clamp(g.xy * 0.5, 0.0, 1.0)), sqrt(clamp(glow, 0.0, 1.0)), open);
+    vec3 plane = vec3(0.165, 0.000, -0.262);
+    front = vec4(smoothstep(plane + 0.012, plane - 0.012, vec3(p.y)), n.z * 0.5 + 0.5);
 }
