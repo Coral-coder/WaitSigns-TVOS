@@ -29,16 +29,21 @@ final class AppModel {
     var jumpRequest: (screen: SignScreen, stamp: Int)?
     private var jumpCounter = 0
     private var started = false
-    /// True while it is December 25 on this Apple TV: the sign wears its Christmas look.
+    /// True all December on this Apple TV: the sign wears its Christmas look.
     private(set) var christmas = false
+    /// True from December 18 through December 28: the yule log is one of the sign's screens.
+    private(set) var yuleLog = false
 
     init() { checkDate() }
 
     /// Puts the Christmas look on or takes it off by the TV's own date. No setting is touched.
     func checkDate() {
-        let on = Christmas.isOn(Date())
+        let now = Date()
+        let on = Christmas.lookIsOn(now)
+        let log = Christmas.logIsOn(now)
         Palette.holiday = on ? Christmas.palette : nil
         if on != christmas { christmas = on }
+        if log != yuleLog { yuleLog = log }
     }
 
     private func watchDate() {

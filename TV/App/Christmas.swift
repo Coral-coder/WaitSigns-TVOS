@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Christmas Day on the sign. Nothing is saved and no setting is touched: the app keeps asking whether
-/// it is December 25 on this Apple TV, so the look comes on at midnight and is gone at the next one.
+/// Christmas on the sign: the look all December, the yule log from December 18 through December 28,
+/// every year. Nothing is saved and no setting is touched: the app keeps asking what day it is on this
+/// Apple TV, so each comes on at its first midnight and is gone after its last.
 enum Christmas {
     /// The TV's own calendar day, whatever calendar the TV is set to show.
     private static var calendar: Calendar {
@@ -10,10 +11,17 @@ enum Christmas {
         return c
     }
 
-    static func isOn(_ date: Date) -> Bool {
+    /// The day of December on this Apple TV; 0 in any other month.
+    private static func decemberDay(_ date: Date) -> Int {
         let day = calendar.dateComponents([.month, .day], from: date)
-        return day.month == 12 && day.day == 25
+        return day.month == 12 ? (day.day ?? 0) : 0
     }
+
+    /// The Christmas look: all of December.
+    static func lookIsOn(_ date: Date) -> Bool { decemberDay(date) > 0 }
+
+    /// The yule log: the week before Christmas through three days after.
+    static func logIsOn(_ date: Date) -> Bool { (18...28).contains(decemberDay(date)) }
 
     static func secondsToMidnight(from date: Date) -> Double {
         let c = calendar
@@ -44,7 +52,7 @@ enum Christmas {
 
     /// Evergreen, holly red and candle gold.
     static let palette = Palette(
-        id: "christmas", name: "Christmas Day",
+        id: "christmas", name: "Christmas",
         night: Color(red: 0.02, green: 0.10, blue: 0.11), deep: Color(red: 0.01, green: 0.05, blue: 0.05),
         card: Color(red: 0.03, green: 0.16, blue: 0.13), line: Color(red: 0.62, green: 0.17, blue: 0.18),
         gold: Color(red: 1.00, green: 0.83, blue: 0.42), teal: Color(red: 0.42, green: 0.90, blue: 0.54),

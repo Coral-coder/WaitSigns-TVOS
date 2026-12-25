@@ -4,6 +4,11 @@
 # with no drawn map shows Apple Maps.
 set -uo pipefail
 mkdir -p Apple/Maps
+# The Apple TV app has no park maps, so a build of it alone doesn't wait for them.
+if [ "$(printf '%s' "${PLATFORMS:-all}" | tr '[:upper:]' '[:lower:]' | tr -d ' ')" = tvos ]; then
+  echo "Apple TV only: no park maps needed."
+  exit 0
+fi
 if ! python3 .github/scripts/park-maps.py Apple/Maps/ParkMaps.json .github/park-maps/last-good.json; then
   echo "::warning::Park maps could not be fetched; this build shows Apple Maps."
 fi

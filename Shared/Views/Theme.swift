@@ -50,7 +50,7 @@ struct Palette: Identifiable, Equatable {
     static private(set) var current: Palette = all.first { $0.id == UserDefaults.standard.string(forKey: key) } ?? all[0]
 
     #if os(tvOS)
-    /// Christmas Day's colours while it is December 25 on this Apple TV; nil every other day. The TV
+    /// The Christmas colours while it is December on this Apple TV; nil the rest of the year. The TV
     /// app sets it from the date and nothing about it is saved.
     static var holiday: Palette?
     #endif
