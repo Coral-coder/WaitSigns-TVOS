@@ -282,7 +282,7 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
             slide(canvas, current, top, bottom, now, t)
         }
 
-        if (s.streamers) { if (christmas) garland(canvas, t) else streamers(canvas, t) }
+        if (s.streamers && !(christmas && garland(canvas, t))) streamers(canvas, t)
         val tickerOn = s.ticker && ticker.isNotEmpty()
         if (tickerOn) tickerBar(canvas, t)
         val logOn = yuleLog(canvas, current, if (fading) from else null, p, t)
@@ -806,9 +806,12 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
         }
     }
 
-    /** The evergreen garland in the streamers' place; its bulbs glow and dim in turn. */
-    private fun garland(c: Canvas, t: Double) {
-        val picture = garland ?: return
+    /**
+     * The evergreen garland in the streamers' place; its bulbs glow and dim in turn. False when its
+     * picture couldn't be opened, so the streamers go up instead.
+     */
+    private fun garland(c: Canvas, t: Double): Boolean {
+        val picture = garland ?: return false
         rect.set(0f, 0f, W, 150f)
         c.drawBitmap(picture, null, rect, bitmapPaint)
         // The bulbs hang where Art/christmas_art.py drew them: 4 swags, 6 bulbs on each.
@@ -825,6 +828,7 @@ class SignView(context: Context, private val model: AppModel, tileDir: File, use
                 c.drawBitmap(flake, null, rect, paint)
             }
         }
+        return true
     }
 
     /** The moving line along the bottom. */

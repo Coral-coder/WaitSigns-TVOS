@@ -256,12 +256,15 @@ def night():
         for n in range(int(h / 9)):
             v = 0.12 + 0.82 * np.sqrt(rng.uniform())
             px, py = x + rng.uniform(-1, 1) * h * 0.25 * v ** 0.92, g + 50 - h * (1 - v)
-            if not (14 < px < W - 15 and 14 < py < H - 15):
-                continue
+            if not (14 < px < W - 15 and 14 < py < H - 15) or (px < 370 and 870 < py < 990):
+                continue                            # none behind the small "Updated" line
             p = (slice(int(py) - 13, int(py) + 14), slice(int(px) - 13, int(px) + 14))
             r2 = (XX[p] - px) ** 2 + (YY[p] - py) ** 2
             hue = [rgb(1.0, 0.75, 0.35), rgb(1.0, 0.28, 0.22), rgb(0.35, 0.9, 0.5), rgb(1.0, 0.82, 0.5)][n % 4]
             img[p] += (0.75 * np.exp(-r2 / 5) + 0.16 * np.exp(-r2 / 45))[..., None] * hue
+    # Calmer behind the small "Updated" line at the lower left, so it stays easy to read.
+    calm = smooth(420, 330, XX) * smooth(860, 890, YY) * smooth(1000, 970, YY)
+    img *= (1 - 0.55 * calm)[..., None]
     return np.clip(img, 0, 1)
 
 
