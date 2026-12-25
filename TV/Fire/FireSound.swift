@@ -103,8 +103,9 @@ final class FireSound: @unchecked Sendable {
             try e.start()
             engine = e
         } catch {
-            // No sound to be had: the fire burns on without it.
+            // No sound to be had just now, as when the app has only this moment come back: the fire burns on, and it is tried again.
             engine = nil
+            work.asyncAfter(deadline: .now() + 2) { [self] in if wanted, engine == nil { open() } }
         }
     }
 }
