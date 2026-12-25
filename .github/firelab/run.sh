@@ -1,12 +1,14 @@
 #!/bin/bash
 # CHECK BRANCH ONLY, never merged: films the fire's opening moments, checks its sums and runs the app with its loading held up.
 set -uo pipefail
+# It may have waited long for a Mac: whatever is newest by now is what gets checked.
+if [ -z "${NEWEST:-}" ]; then git fetch -q --depth 1 origin claude/fire-check && git reset -q --hard FETCH_HEAD; NEWEST=1 exec bash .github/firelab/run.sh; fi
 best=$(ls -d /Applications/Xcode*.app | grep -iv beta | sort -V | tail -1); sudo xcode-select -s "$best/Contents/Developer"
 out=/tmp/lab; rm -rf $out; mkdir -p $out; F=TV/Fire; L=.github/firelab; ART=$GITHUB_WORKSPACE/$F/Art
 lim() { local t=$1; shift; perl -e 'alarm shift; exec @ARGV' "$t" "$@"; }
 note() { echo "$(date -u +%T) $*" | tee -a "$out/when.txt"; }
 save() { export GIT_INDEX_FILE=/tmp/lab-index; rm -f $GIT_INDEX_FILE; git --work-tree="$out" add -A -f . && t=$(git write-tree) && c=$(git -c user.name=ci -c user.email=ci@users.noreply.github.com commit-tree -m "Fire check" "$t") && lim 90 git push -q -f origin "$c:refs/heads/ci-shots"; unset GIT_INDEX_FILE; }
-note "$(xcodebuild -version | tr '\n' ' ') $(sw_vers -productVersion) $(sysctl -n machdep.cpu.brand_string)"
+note "$(git log -1 --format=%h\ %s) $(xcodebuild -version | tr '\n' ' ') $(sw_vers -productVersion) $(sysctl -n machdep.cpu.brand_string)"
 udid=$(xcrun simctl list devices available | grep -E "Apple TV" | grep 4K | tail -1 | grep -oE '[0-9A-F-]{36}')
 (lim 300 xcrun simctl boot "$udid"; lim 400 xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1; note booted) & boot=$!
 (command -v xcodegen >/dev/null || for i in 1 2 3; do brew install --quiet xcodegen > /dev/null 2>&1 && break; sleep 5; done; note "xcodegen $(command -v xcodegen)") & gen=$!
@@ -19,13 +21,13 @@ lim 280 xcrun -sdk appletvos swiftc -typecheck -swift-version 5 -target arm64-ap
 for v in film timenew main; do mkdir -p /tmp/s$v/r; cp $L/$v.swift /tmp/s$v/main.swift; cp $F/FireRenderer.swift /tmp/s$v/r/; [ $v = timenew ] && sed -i '' 's/private var shown:/var shown:/' /tmp/s$v/r/FireRenderer.swift; [ $v = film ] && sed -i '' -e 's/private //' -e 's/coals = Float(/coals = emberShare * Float(/' -e 's/^    var coals: Float = 1/    var emberShare: Float = 1; var coals: Float = 1/' /tmp/s$v/r/FireRenderer.swift; done
 b=(); for v in film timenew main; do lim 280 xcrun swiftc -O -swift-version 5 -target arm64-apple-macos15.0 -o /tmp/lab-$v $F/Pile.swift $F/FireShow.swift $F/FireMixer.swift $F/FirePlaces.swift /tmp/s$v/r/FireRenderer.swift $F/TossReader.swift /tmp/s$v/main.swift > $out/build-$v.txt 2>&1 & b+=($!); done; wait "${b[@]}"; note "built $(ls /tmp/lab-film /tmp/lab-timenew /tmp/lab-main | wc -l) of 3"
 lim 900 /tmp/lab-film $ART $out > $out/film.txt 2>&1 < /dev/null; note "filmed $?"; save
-[ -s $out/falls-2.mp4 ] || { note "no film, stopping"; save; exit 0; }
+[ -s $out/burns-2.mp4 ] || { note "no film, stopping"; save; exit 0; }
 wait $ty; note "types $(grep -c ': error: ' $out/types.txt)"
-cp $out/falls-*.mp4 $out/hearth-*.jpg $F/Art/
+cp $out/falls-*.mp4 $out/burns-*.mp4 $out/hearth-*.jpg $F/Art/
 lim 160 /tmp/lab-timenew $ART > $out/time.txt 2>&1 < /dev/null; note timed
 rm $F/Art/fire-mac.metallib; cp $out/fire-sim.metallib $F/Art/fire.metallib; wait $gen
 # Only here: loading held up by SLOW seconds.
-sed -i '' -e 's/^        let level = min(FireDetail.all.count - 1, max(0, UserDefaults/        if let n = ProcessInfo.processInfo.environment["SLOW"].flatMap(UInt32.init) { sleep(n) }\
+sed -i '' -e 's/^        let level = min(FireDetail.all.count - 1, max(0, UserDefaults/        if let n = ProcessInfo.processInfo.environment["SLOW"].flatMap(UInt32.init) { sleep(n) }; if ProcessInfo.processInfo.environment["NOGPU"] != nil { throw FireRenderer.Unfit.graphics("lab") }\
 &/' $F/FireScreen.swift; note "held up: $(grep -c 'environment\["' $F/FireScreen.swift)"
 xcodegen generate > /dev/null; lim 700 xcodebuild -project ParkWait.xcodeproj -scheme ParkWait-tvOS -configuration Release -destination "generic/platform=tvOS Simulator" -derivedDataPath /tmp/dd ARCHS=arm64 CODE_SIGNING_ALLOWED=NO ENABLE_PREVIEWS=NO build > /tmp/dd.log 2>&1; note "app built $?"; grep -E ': error: ' /tmp/dd.log | sort -u | head -20 > $out/app-errors.txt
 app=$(find /tmp/dd/Build/Products -maxdepth 2 -name "ParkWait.app" -path "*appletvsimulator*" | head -1); ls "$app" > $out/app.txt; save; wait $boot
@@ -37,9 +39,10 @@ run() { lim 60 env "$@" xcrun simctl launch --terminate-running-process "$udid" 
 lim 120 xcrun simctl install "$udid" "$app" < /dev/null; note "installed $?"
 rec() { xcrun simctl io "$udid" recordVideo --codec h264 --force $out/$1.mp4 > /dev/null 2>&1 & echo $! > /tmp/rec; sleep 1.5; }
 cut_() { kill -INT $(cat /tmp/rec); sleep 2; note "recorded $1 $(stat -f %z $out/$1.mp4)"; }
-run SIMCTL_CHILD_SLOW=1 A=1; sleep 14; rec ready; ask yulelog; sleep 9; hear "log falling or fallen"; sleep 14; hear "fire up"; cut_ ready; save
+run SIMCTL_CHILD_SLOW=0 A=1; sleep 14; rec ready; ask yulelog; sleep 9; hear "log falling or fallen"; sleep 14; hear "fire up"; cut_ ready; save
 ask menu; sleep 2; hear menu; ask yulelog; shot again-0; sleep 3; shot again-1; ask sign; sleep 2; hear sign
-run SIMCTL_CHILD_SLOW=16 A=1; sleep 1; rec slow; ask yulelog; sleep 30; cut_ slow; save
+run SIMCTL_CHILD_SLOW=32 A=1; sleep 1; rec slow; ask yulelog; sleep 45; hear "after the long wait"; cut_ slow; save
+run SIMCTL_CHILD_NOGPU=1 A=1; sleep 5; ask yulelog; sleep 24; shot nogpu-0; hear "film only"; ask menu; sleep 1; hear "menu after film only"
 run SIMCTL_CHILD_SLOW=1 A=1; sleep 12; ask yulelog; sleep 5; shot left-0; ask menu; sleep 2; hear "left while the log fell"; ask yulelog; sleep 1; shot left-1; sleep 9; shot left-2
 run SIMCTL_CHILD_SLOW=7 A=1; sleep 11; ask yulelog; sleep 22; shot old-0; ask menu; sleep 1; xcrun simctl launch "$udid" com.apple.TVSettings > /dev/null 2>&1; sleep 3; shot elsewhere; xcrun simctl launch "$udid" com.lightwave.wait > /dev/null; ask yulelog; shot old-1; shot old-2; sleep 9; shot old-3; hear "old fire"
 lim 60 xcrun simctl spawn "$udid" log show --last 6m --predicate 'process == "ParkWait" AND (eventMessage CONTAINS "Yule log" OR messageType == fault)' --style compact 2>&1 < /dev/null | cut -c1-400 | tail -40 > $out/log-a.txt

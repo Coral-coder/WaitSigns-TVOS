@@ -4,10 +4,12 @@ import Metal
 import simd
 // Films how a new fire comes together, for the yule log to show until the fire itself can be drawn: hearth-bricks.jpg, the bricks
 // alone; hearth-rack.jpg, with the rack and its cold coals; and falls-N.mp4 for each of Pile.openings: a log falls into the rack,
-// warms, and its embers start to glow, up to the very picture the live fire begins with. Everything is drawn by the app's own code.
+// warms, and its embers start to glow, up to the very picture the live fire begins with; then, for a fire that can't be drawn yet,
+// its flames come. burns-N.mp4 goes on from there, round and round without a seam. Everything is drawn by the app's own code.
 //   film ART OUT, on a Mac. Build it as main.swift with Pile, FireShow, FireMixer, FirePlaces, TossReader and FireRenderer with every
 // "private" taken out; ART is TV/Fire/Art with fire-mac.metallib in it, the words of fire-shaders.json compiled for macOS. Film it
-// again whenever the shaders, the opening pictures or how a fire begins change. FireCover.lands is when the log lands.
+// again whenever the shaders, the opening pictures or how a fire begins change. FireCover.lands, embers and burns are when the log
+// lands, the embers are there, and the film ends.
 setvbuf(stdout, nil, _IOLBF, 0)
 let art = CommandLine.arguments[1], out = CommandLine.arguments[2], device = MTLCreateSystemDefaultDevice()!, began = Date()
 func note(_ s: String) { print(String(format: "%6.1f ", Date().timeIntervalSince(began)) + s) }
@@ -30,7 +32,7 @@ final class Film {
         let url = URL(fileURLWithPath: "\(out)/\(name).mp4"); try? FileManager.default.removeItem(at: url)
         writer = try AVAssetWriter(outputURL: url, fileType: .mp4); writer.shouldOptimizeForNetworkUse = true
         let colour: [String: Any] = [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_IEC_sRGB, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2]
-        let how: [String: Any] = [AVVideoAverageBitRateKey: 10_000_000, AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel, AVVideoExpectedSourceFrameRateKey: 60, AVVideoMaxKeyFrameIntervalKey: 60]
+        let how: [String: Any] = [AVVideoAverageBitRateKey: 8_000_000, AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel, AVVideoExpectedSourceFrameRateKey: 60, AVVideoMaxKeyFrameIntervalKey: 60]
         input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: W, AVVideoHeightKey: H, AVVideoColorPropertiesKey: colour, AVVideoCompressionPropertiesKey: how])
         input.expectsMediaDataInRealTime = false
         feed = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: W, kCVPixelBufferHeightKey as String: H])
@@ -78,7 +80,8 @@ for n in 0..<Pile.openings.count {
     }
     func plain(_ age: Double, _ warm: Double) -> [SIMD4<Float>] { fire.sendPile(show, false, look: fire.detail.look, shrink: 1, age: age, warm: warm); return fire.pileNumbers }
     func room(_ numbers: [SIMD4<Float>]) throws -> [MTLTexture] { draw(fire.whole) { _ in numbers }; let t = try new(); copy(fire.next, t); return t }
-    func shoot() { let c = fire.queue.makeCommandBuffer()!; fire.held = true; fire.draw(show, dt: 1.0 / 60, wall: 0, to: to, c); let e = c.makeBlitCommandEncoder()!
+    func shoot() { fire.held = true; live() }
+    func live() { let c = fire.queue.makeCommandBuffer()!; fire.draw(show, dt: 1.0 / 60, wall: 0, to: to, c); let e = c.makeBlitCommandEncoder()!
         e.copy(from: to, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: W, height: H, depth: 1), to: back, destinationOffset: 0, destinationBytesPerRow: W * 4, destinationBytesPerImage: bytes); e.endEncoding(); c.commit(); c.waitUntilCompleted() }
 
     let last = try new(); copy(fire.shown, last)
@@ -133,5 +136,22 @@ for n in 0..<Pile.openings.count {
         shoot(); film.put()
         if [0, 24, 30, 36, 39, 44, 60, 150, 250, 395].contains(i) { try write("look-\(n)-\(i)") }
     }
-    note("falls-\(n): \(film.count) frames, \(film.end())")
+    // The flames come just as they do in the app, but for its pops.
+    fire.held = false
+    while fire.isRising || film.count % 60 != 0 { live(); film.put(); if [420, 480, 540, 660, 840].contains(film.count) { try write("rise-\(n)-\(film.count)") } }
+    // The first of what goes round and round is the last of this one, so that they join.
+    let OVER = 45, LOOP = 300; var first: [[UInt8]] = []
+    let p = back.contents().assumingMemoryBound(to: UInt8.self)
+    for _ in 0..<OVER { live(); film.put(); first.append(Array(UnsafeBufferPointer(start: p, count: bytes))) }
+    note("falls-\(n): \(film.count) frames, \(Double(film.count) / 60) s, \(film.end()), strength \(fire.strength)")
+    let round = try Film("burns-\(n)")
+    for i in OVER..<LOOP + OVER {
+        live()
+        if i >= LOOP {
+            let k = i - LOOP, share = Int32(256 * (k + 1) / (OVER + 1))
+            first[k].withUnsafeBufferPointer { f in for j in 0..<bytes { p[j] = UInt8((Int32(p[j]) * (256 - share) + Int32(f[j]) * share + 128) >> 8) } }
+        }
+        round.put()
+    }
+    note("burns-\(n): \(round.count) frames, \(round.end())")
 }

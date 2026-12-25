@@ -32,15 +32,23 @@ struct FireDetail {
 
 /// The fire's shaders, made ready for this Apple TV once and kept. They come already compiled, in fire.metallib; the words
 /// they were made from are only compiled here should that not load. The one that draws the logs and the bricks takes by far
-/// the longest, so it is made on the side: the fire is up, with the picture it opens on, before that one is needed.
+/// the longest, so it is made on the side, once the fire is up with the picture it opens on.
 final class FireKit: @unchecked Sendable {
     static let shared = FireKit()
     private let lock = NSLock(), side = NSLock()
     private var made: [MTLPixelFormat: [String: MTLRenderPipelineState]] = [:]
     private var last: Result<MTLRenderPipelineState, Error>?
 
-    /// The one for the logs and the bricks: nothing while it is still being made.
-    func room() throws -> MTLRenderPipelineState? { try side.withLock { try last?.get() } }
+    private var start: (() -> Void)?
+
+    /// The one for the logs and the bricks, which starts being made when it is first asked for: nothing until it is there.
+    func room() throws -> MTLRenderPipelineState? {
+        try side.withLock {
+            start?()
+            start = nil
+            return try last?.get()
+        }
+    }
 
     /// Whoever asks second waits for what the first is already making.
     func pipes(_ device: MTLDevice, _ screen: MTLPixelFormat, _ shaders: URL, _ compiled: URL?) throws -> [String: MTLRenderPipelineState] {
@@ -67,14 +75,19 @@ final class FireKit: @unchecked Sendable {
         }
         made[screen] = got
         let source = from!
-        DispatchQueue.global(qos: .userInitiated).async { [self] in
-            let r = Result {
-                do { return try source.pipe(Self.room) } catch {
-                    guard source.ready != nil else { throw error }
-                    return try spelled().pipe(Self.room)
+        side.withLock {
+            guard last == nil else { return }
+            start = { [self] in
+                DispatchQueue.global(qos: .userInitiated).async { [self] in
+                    let r = Result {
+                        do { return try source.pipe(Self.room) } catch {
+                            guard source.ready != nil else { throw error }
+                            return try spelled().pipe(Self.room)
+                        }
+                    }
+                    side.withLock { last = r }
                 }
             }
-            side.withLock { last = r }
         }
         return got!
     }
@@ -408,6 +421,9 @@ final class FireRenderer {
     var isRising: Bool { rising != nil }
     /// There is fire enough for the wood to burn away and to crackle.
     var isAlight: Bool { (rising ?? Self.rise) > 4 }
+
+    /// Burns as it will, at once: it has been seen to catch already.
+    func burnUp() { rising = nil; vigour = 1; dusk = 0 }
 
     /// Back to how a new fire starts: the log on the rack, embers at its bottom, not a flame yet.
     func lay() {
