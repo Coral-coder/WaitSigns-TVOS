@@ -100,6 +100,7 @@ struct FireShow {
         }
         work()
         flare = max(0, flare - real / 6)
+        imp.near = pile.heaped
         imp.live(real, cold: pile.isOut || pile.heat < 0.35)
         plan(speed)
         while let p = coming.first, p.due <= time { pops.insert(p, at: 0); coming.removeFirst() }
@@ -373,6 +374,8 @@ struct Imp {
     private static let nooks: [SIMD2<Double>] = [SIMD2(0.245, -0.008), SIMD2(-0.205, -0.006), SIMD2(0.335, -0.018), SIMD2(0.075, -0.006), SIMD2(-0.345, -0.018)]
     private var rng = Chance(UInt64.random(in: 0...UInt64.max))
     private var nook = 0
+    /// How far the embers he sits among are raked together.
+    var near = 0.0
     /// How far out he is, and means to be; how he feels, from -1 (cold) by way of 0 to 1 (startled).
     private var out = 0.0, want = 0.0, mood = 0.0, cold = 0.0, fright = 0.0
     private var look = SIMD2<Double>.zero, eyes = SIMD2<Double>.zero
@@ -418,6 +421,6 @@ struct Imp {
     func fill() -> (SIMD4<Float>, SIMD4<Float>) {
         let at = Self.nooks[nook], hop = fright > 0.02 ? 0.006 * abs(sin(fright * 7)) : 0
         let open = (1 - 0.55 * cold) * (1 - min(1, 2 * min(blink, 1 - blink) * 1.3))
-        return (SIMD4(Float(at.x), Float(at.y + hop), Float(out), Float(mood)), SIMD4(Float(look.x), Float(look.y), Float(open), Float(max(fright, cold * 0.5))))
+        return (SIMD4(Float(at.x * (1 - 0.5 * near)), Float(at.y + hop), Float(out), Float(mood)), SIMD4(Float(look.x), Float(look.y), Float(open), Float(max(fright, cold * 0.5))))
     }
 }
