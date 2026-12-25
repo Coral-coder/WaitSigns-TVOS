@@ -10,10 +10,12 @@ sealed class Route {
     object Sign : Route()
     object Menu : Route()
     object Multiview : Route()
+    /** The yule log, opened from the menu. */
+    object YuleLog : Route()
     data class Show(val id: String) : Route()
     data class Stream(val id: String) : Route()
 
-    val isVideo: Boolean get() = this is Show || this is Stream || this is Multiview
+    val isVideo: Boolean get() = this is Show || this is Stream || this is Multiview || this is YuleLog
 }
 
 /** The Bluetooth link to the ESP32 transmitter, as the rest of the app sees it. */
@@ -40,6 +42,7 @@ class AppModel(
     val parks: ParksService = ParksService(),
 ) {
     val store = SettingsStore(kv)
+    val yule = YuleChoices(kv)
     val media = MediaStore(File(root, "Media"))
     /** Waits recorded all day; iPhone, iPad and Mac copy them to learn from. */
     val history = HistoryStore(File(root, "History"))
@@ -246,6 +249,7 @@ class AppModel(
                     "sign" -> route = Route.Sign
                     "menu" -> route = Route.Menu
                     "multiview" -> route = Route.Multiview
+                    "yulelog" -> route = Route.YuleLog
                     else -> jump(SignScreen.from(name) ?: return HttpResponse.error(400, "Unknown screen"))
                 }
                 return state()
@@ -301,6 +305,7 @@ class AppModel(
             Route.Sign -> out.put("route", "sign")
             Route.Menu -> out.put("route", "menu")
             Route.Multiview -> out.put("route", "multiview")
+            Route.YuleLog -> out.put("route", "yulelog")
             is Route.Show -> out.put("route", "show").put("playing", r.id)
             is Route.Stream -> out.put("route", "stream").put("playing", r.id)
         }
