@@ -299,6 +299,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         let at = link.targetTimestamp
         if before != 0, at - before < want * 0.75 { return }
         let dt = before == 0 ? want : min(0.10, at - before)
+        fire.mend(at)
         if !fire.isBusy, pace.isBehind(gpu: cost.gpu, gap: dt, want: want), level < FireDetail.all.count - 1 {
             level += 1
             try? fire.use(FireDetail.all[level])
@@ -343,12 +344,14 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         show.cues.removeAll()
         sound.roar(fire.strength)
 
-        fire.tend(show, brand: marked, budget: want > 0.02 ? 0.007 : 0.0035, cmd)
+        fire.begin()
+        let toll = fire.toll
+        fire.job { fire.tend(show, brand: marked, budget: want > 0.02 ? 0.007 : 0.0035, $0) }
         fire.draw(show, dt: dt * speed, wall: at - since, to: drawable.texture, cmd)
         cmd.present(drawable)
         let done = room, clock = cost
         cmd.addCompletedHandler { c in
-            clock.gpu = c.gpuEndTime - c.gpuStartTime
+            clock.gpu = toll(c)
             done.signal()
         }
         handed = true
@@ -359,21 +362,25 @@ private final class FireWorker: NSObject, @unchecked Sendable {
     }
 
     /// Whether the picture keeps up, two seconds at a time; twice running that it doesn't, or a throw that has to wait, is told.
-    private var tally = (from: 0.0, frames: 0, gpu: 0.0, bad: 0)
+    private var tally = (from: 0.0, frames: 0, gpu: 0.0, bad: 0, lost: 0)
     private func watch(_ at: Double, _ want: Double, _ waiting: Bool) {
-        if tally.from == 0 { tally = (at, 0, 0, tally.bad) }
+        if tally.from == 0 { tally = (at, 0, 0, tally.bad, tally.lost) }
         tally.frames += 1
         tally.gpu += cost.gpu
         let long = at - tally.from
         guard long > 2 else { return }
         let fps = Double(tally.frames) / long, need = 1 / want
         tally.bad = fps < need * 0.7 ? tally.bad + 1 : 0
+        let trouble = fire.trouble
+        tally.lost = trouble == nil ? 0 : tally.lost + 1
         if waiting {
             FireTrace.shared.lagging("Logs can't be moved yet: \(FireTrace.shared.now ?? "getting ready")")
+        } else if tally.lost > 1 {
+            FireTrace.shared.lagging("The graphics chip isn't drawing the fire: \(trouble ?? "")")
         } else if tally.bad > 1 {
             FireTrace.shared.lagging(String(format: "Fire is lagging: %.0f of %.0f frames a second, graphics %.0f ms a frame, detail %d of %d", fps, need, tally.gpu / Double(tally.frames) * 1000, level + 1, FireDetail.all.count))
         } else { FireTrace.shared.lagging(nil) }
-        tally = (at, 0, 0, tally.bad)
+        tally = (at, 0, 0, tally.bad, tally.lost)
     }
 }
 
