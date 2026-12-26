@@ -16,7 +16,8 @@ sub("""        cmd.addCompletedHandler { c in
             clock.gpu = c.gpuEndTime - c.gpuStartTime
             Lab.shared.frame(n, ft, c, how)
 """)
-sub("""        if drawn == 120 {""","""        if drawn % 300 == 0 { Lab.shared.say(String(format: "frame %d fire %.0f s level %d size %.0f logs %d broke %d moving %.2f busy %d strength %.2f gpu mem %d MB", drawn, show.time, level, layer.drawableSize.width, show.pile.logs.count, show.pile.logs.filter { $0.broke }.count, show.pile.moving, fire.isBusy ? 1 : 0, fire.strength, fire.device.currentAllocatedSize >> 20)) }
+sub("""        if drawn == 120 {""","""        _ = Unmanaged.passRetained(Canary()).autorelease()
+        if drawn % 300 == 0 { Lab.shared.say("left over from \\(drawn) frames: \\(Canary.alive)"); Lab.shared.say(String(format: "frame %d fire %.0f s level %d size %.0f logs %d broke %d moving %.2f busy %d strength %.2f gpu mem %d MB", drawn, show.time, level, layer.drawableSize.width, show.pile.logs.count, show.pile.logs.filter { $0.broke }.count, show.pile.moving, fire.isBusy ? 1 : 0, fire.strength, fire.device.currentAllocatedSize >> 20)) }
         if let k = Lab.env("SKIPTO"), show.time > 40, show.time < k { while show.time < k { show.advance(1.0 / 60, speed: 1); show.cues.removeAll() }; Lab.shared.say("skipped to \\(show.time)") }
         if drawn == 120 {""")
 sub("""        if !fire.isBusy, pace.isBehind(gpu: cost.gpu, gap: dt, want: want), level < FireDetail.all.count - 1 {""","""        let forced = Lab.env("DROP").map { Double(drawn) / 30 > $0 * Double(Lab.drops + 1) } ?? false
@@ -26,6 +27,11 @@ sub("""        for m in asked {""","""        var asked = asked
         if let k = Lab.env("TOSS"), able, !fire.isRising, show.time > (Lab.env("SKIPTO") ?? 0), at - Lab.tossed > k { Lab.tossed = at; asked.append(.toss(0.6)); Lab.shared.say("thrown at \\(show.time)") }
         for m in asked {""")
 s+="""
+final class Canary: NSObject {
+    nonisolated(unsafe) static var alive = 0
+    override init() { super.init(); Canary.alive += 1 }
+    deinit { Canary.alive -= 1 }
+}
 final class Lab: @unchecked Sendable {
     static let shared = Lab()
     nonisolated(unsafe) static var drops = 0, tossed = 0.0
