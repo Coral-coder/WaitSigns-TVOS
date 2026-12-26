@@ -1,13 +1,16 @@
+best=$(ls -d /Applications/Xcode*.app | grep -iv beta | sort -V | tail -1); export TVOS_DEPLOYMENT_TARGET=17.0
+say() { echo "$*" | tee -a $out/tt.txt; }; : > $out/tt.txt
 lib() { rm -rf /tmp/m-$1; mkdir -p /tmp/m-$1; python3 -c "import json;[open('/tmp/m-$1/%s.metal'%k,'w').write(v) for k,v in json.load(open('$F/Art/fire-shaders.json')).items()]"
   for m in /tmp/m-$1/*.metal; do xcrun -sdk $2 metal -std=$4 -target $3 -c "$m" -o "${m%.metal}.air" 2>&1 | grep -A3 error; done; xcrun -sdk $2 metallib /tmp/m-$1/*.air -o $out/fire-$1.metallib 2>&1 | tail -3; note "compiled for $1: $(stat -f %z $out/fire-$1.metallib)"; }
-git checkout -q -- TV; lim 280 xcrun -sdk appletvos swiftc -typecheck -swift-version 5 -target arm64-apple-tvos17.0 $(find TV Shared -name "*.swift") > $out/types.txt 2>&1; note "types $(grep -c ': error: ' $out/types.txt)"; save
-[ -f $out/fire-mac.metallib ] || lib mac macosx air64-apple-macos14.0 macos-metal2.3
-build() { local v=$1 from=$2; rm -rf /tmp/s-$v; mkdir -p /tmp/s-$v; cp $F/Pile.swift $F/FireMixer.swift $F/FirePlaces.swift $F/FireTrace.swift /tmp/s-$v/
-  sed -e 's/Chance(UInt64.random(in: 0...UInt64.max))/Chance(77)/' $F/FireShow.swift > /tmp/s-$v/FireShow.swift; sed -e 's/^    private var costNow: Double {.*$/    private var costNow: Double { 1.2e-3 * (0.7 + 0.3 * Double(max(1, pieces))) }/' -e 's/private //' -e 's/^        jobs.append(c)$/        jobs.append(c); bandsMade += 1/' $from > /tmp/s-$v/FireRenderer.swift
-  if [ $v = new ]; then FR='fire.tend(show, brand: false, budget: 0.007, c); fire.draw(show, dt: 1.0 / 30, wall: wall, to: to, c)' TI='(c.gpuEndTime - c.gpuStartTime)'; else FR='fire.tend(show, brand: false, budget: 0.007, c); fire.draw(show, dt: 1.0 / 30, wall: wall, to: to, c)' TI='(c.gpuEndTime - c.gpuStartTime)'; fi
-  FR="$FR" TI="$TI" python3 -c "import os;s=open('$L/same.swift').read().replace('    FRAME\n','    '+os.environ['FR']+'\n').replace('TIME *',os.environ['TI']+' *');open('/tmp/s-$v/main.swift','w').write(s)"
-  lim 280 xcrun swiftc -O -swift-version 5 -target arm64-apple-macos15.0 -o /tmp/same-$v /tmp/s-$v/*.swift > $out/build-$v.txt 2>&1; note "$v built $? $(grep -c 'costNow: Double { 1.2e-3' /tmp/s-$v/FireRenderer.swift)"; }
-build was $L/was/FireRenderer.swift & a=$!; build new $F/FireRenderer.swift & b=$!; wait $a $b; save
-for v in was new; do lim 260 /tmp/same-$v $ART $out/fire-mac.metallib /tmp/pic-$v > $out/same-$v.txt 2>&1 < /dev/null; note "$v ran $? $(grep TIMES $out/same-$v.txt)"; save; done
-python3 $L/cmpraw.py /tmp/pic-was /tmp/pic-new > $out/pictures.txt 2>&1; diff <(grep picture $out/same-was.txt) <(grep picture $out/same-new.txt) > $out/hashes.txt; note "$(tr '\n' ';' < $out/pictures.txt) pictures that differ: $(grep -c '^<' $out/hashes.txt) of $(grep -c picture $out/same-was.txt)"; save
-for r in 1 2; do for v in new was; do lim 260 /tmp/same-$v $ART $out/fire-mac.metallib /tmp/again-$v > $out/again-$v.txt 2>&1 < /dev/null; note "$v again $? $(grep TIMES $out/again-$v.txt)"; done; save; done
+lib tv appletvos air64-apple-tvos17.0 ios-metal2.3 & a=$!; lib sim appletvsimulator air64-apple-tvos17.0-simulator ios-metal2.3 & c=$!; wait $a $c; shasum -a 256 $F/Art/fire-shaders.json > $out/fire-tv.of; save
+rm -rf /tmp/v; mkdir -p /tmp/v; python3 - <<'P'
+import json
+B={"blending_enabled":True,"source_rgb_blend_factor":"BlendAlpha","source_alpha_blend_factor":"BlendAlpha","destination_rgb_blend_factor":"OneMinusBlendAlpha","destination_alpha_blend_factor":"OneMinusBlendAlpha"}
+four=[dict(B,pixel_format="RGBA8Unorm")]*4
+jobs=[(n,"full",[{"pixel_format":"RG16Float"}]) for n in "push swell press settle burn copy".split()]+[(n,"full",[{"pixel_format":"RGBA16Float"}]) for n in "glow blur light ember field".split()]+[("wood","full",[{"pixel_format":"RGBA8Unorm"}]),("keep","full",four),("room","full",four),("scene","screen",[{"pixel_format":"BGRA8Unorm"}]),("spark","sparks",[{"pixel_format":"BGRA8Unorm","blending_enabled":True,"source_rgb_blend_factor":"One","source_alpha_blend_factor":"One","destination_rgb_blend_factor":"OneMinusSourceColor","destination_alpha_blend_factor":"OneMinusSourceColor"}])]
+doc=lambda js:{"libraries":{"paths":[{"label":"fire","path":"/tmp/lab/fire-tv.metallib"}]},"pipelines":{"render_pipelines":[{"vertex_function":f"alias:fire#fire_{v}","fragment_function":f"alias:fire#fire_{n}","color_attachments":f} for n,v,f in js]}}
+json.dump(doc(jobs),open("/tmp/v/all.mtlp-json","w"))
+for j in jobs: json.dump(doc([j]),open(f"/tmp/v/{j[0]}.mtlp-json","w"))
+P
+one() { local s=$(perl -MTime::HiRes=time -e 'print time') a=$2; lim ${3:-100} xcrun -sdk appletvos metal-tt -arch $a $out/fire-tv.metallib /tmp/v/$1.mtlp-json -o /tmp/v/$1.$a.gpu > /tmp/v/$1.$a.log 2>&1; local r=$?; say "$1 $a: $r in $(perl -MTime::HiRes=time -e "printf '%.1f', time-$s") s $(head -4 /tmp/v/$1.$a.log | tr '\n' ' ')"; }
+for n in push swell press settle burn copy glow blur light ember field wood keep room scene spark; do one $n applegpu_g9g 90; done; for g in g9g g4p g11p g14p; do one all applegpu_$g 90; done; note "timed"; save
