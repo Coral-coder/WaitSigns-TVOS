@@ -1,0 +1,8 @@
+2026-12-26 13:53:21 +0000 frame 300 fire 3722 s level 5 logs 0 broke 0 strength 0.000; put on the screen 300, sounds 5, bar: Fire is lagging: 10 of 30 frames a second, graphics 69 ms a frame, detail 6 of 7
+2026-12-26 13:53:45 +0000 frame 600 fire 3744 s level 6 logs 0 broke 0 strength 0.000; put on the screen 600, sounds 5, bar: Fire is lagging: 17 of 30 frames a second, graphics 37 ms a frame, detail 7 of 7
+2026-12-26 13:54:02 +0000 frame 900 fire 3759 s level 6 logs 0 broke 0 strength 0.000; put on the screen 900, sounds 5, bar: Fire is lagging: 12 of 30 frames a second, graphics 48 ms a frame, detail 7 of 7
+2026-12-26 13:54:20 +0000 frame 1200 fire 3776 s level 6 logs 0 broke 0 strength 0.000; put on the screen 1200, sounds 5, bar: Fire is lagging: 16 of 30 frames a second, graphics 34 ms a frame, detail 7 of 7
+2026-12-26 13:54:33 +0000 frame 1500 fire 3789 s level 6 logs 0 broke 0 strength 0.000; put on the screen 1500, sounds 5, bar: none
+2026-12-26 13:54:52 +0000 frame 1800 fire 3807 s level 6 logs 0 broke 0 strength 0.000; put on the screen 1800, sounds 5, bar: none
+2026-12-26 13:55:07 +0000 frame 2100 fire 3821 s level 6 logs 0 broke 0 strength 0.000; put on the screen 2100, sounds 5, bar: none
+2026-12-26 13:55:21 +0000 frame 2400 fire 3835 s level 6 logs 0 broke 0 strength 0.000; put on the screen 2400, sounds 5, bar: none

@@ -1,0 +1,57 @@
+13:44:55 a03bcdb Check: the last form of both fixes, compiled, in the app and on the clock [skip ci] Xcode 27.3 Build version 27C47  27.0.1 Apple M1 (Virtual)
+13:45:22 Metal compiler: Apple metal version 32023.928 (metalfe-32023.928.1)
+13:45:34 compiled for sim: 189834
+13:45:36 compiled for tv: 189322
+13:46:09 timed
+13:46:11 34 patched 0
+13:47:31 booted
+13:47:45 compiled for sim: 189834
+13:47:52 xcodegen /opt/homebrew/bin/xcodegen
+13:49:35 app built 0
+13:49:50 installed 0
+13:50:01 launched SIMCTL_CHILD_DEAD=20 SIMCTL_CHILD_TOSS=30 0
+13:50:05 yulelog: {"shows":[],"transmitter":{"ready":false
+13:50:21 dead-1: moved 5.55 30.0%, memory 276 MB
+13:50:37 dead-2: moved 6.82 26.9%, memory 278 MB
+13:50:49 dead-3: moved 11.00 52.5%, memory 285 MB
+13:51:04 dead-4: moved 5.42 17.1%, memory 258 MB
+13:51:16 dead-5: moved 6.31 24.0%, memory 252 MB
+13:51:22 launched SIMCTL_CHILD_DEAD=15 SIMCTL_CHILD_KEEPS=1 0
+13:51:25 yulelog: {"freeBytes":43223830528,"videoReady":[]
+13:51:40 keeps-1: moved 3.26 7.4%, memory 243 MB
+13:51:55 keeps-2: moved 10.55 45.2%, memory 244 MB
+13:52:10 keeps-3: moved 0.00 0.0%, memory 242 MB
+13:52:26 keeps-4: moved 0.00 0.0%, memory 237 MB
+13:52:32 launched SIMCTL_CHILD_AGE=3700 A=1 0
+13:52:34 yulelog: {"route":"yulelog","shows":[],"defaultPa
+13:52:42 low-10: moved 1.56 4.3%, memory 327 MB
+13:52:51 low-11: moved 4.39 13.2%, memory 245 MB
+13:53:02 low-12: moved 1.35 3.2%, memory 245 MB
+13:53:12 low-13: moved 1.26 3.0%, memory 245 MB
+13:53:22 low-14: moved 5.03 16.1%, memory 245 MB
+13:53:32 low-15: moved 0.66 1.1%, memory 245 MB
+13:53:45 low-16: moved 0.89 1.6%, memory 245 MB
+13:53:55 low-17: moved 0.33 0.6%, memory 245 MB
+13:54:06 low-18: moved 0.43 0.8%, memory 245 MB
+13:54:15 low-19: moved 0.82 0.9%, memory 245 MB
+13:54:23 low-20: moved 0.51 0.7%, memory 245 MB
+13:54:32 low-21: moved 0.45 0.6%, memory 245 MB
+13:54:41 low-22: moved 0.96 2.3%, memory 245 MB
+13:54:50 low-23: moved 0.73 1.1%, memory 245 MB
+13:55:03 low-24: moved 1.01 1.2%, memory 245 MB
+13:55:13 low-25: moved 0.86 1.1%, memory 245 MB
+13:55:22 low-26: moved 0.48 0.5%, memory 245 MB
+13:55:30 low-27: moved 0.36 0.4%, memory 245 MB
+13:55:38 launched SIMCTL_CHILD_TOSS=400 A=1 0
+13:55:41 yulelog: {"defaultParks":["75ea578a-adc8-4116-a54
+13:56:35 long-01-0m: moved 4.37 13.2%, memory 244 MB
+13:57:37 long-02-1m: moved 3.83 10.4%, memory 245 MB
+13:58:43 long-03-2m: moved 3.24 10.2%, memory 237 MB
+13:59:38 long-04-3m: moved 4.88 14.7%, memory 237 MB
+14:00:34 long-05-4m: moved 7.39 26.3%, memory 237 MB
+14:01:30 long-06-5m: moved 4.06 8.5%, memory 237 MB
+14:02:24 long-07-6m: moved 4.42 8.9%, memory 238 MB
+14:03:20 long-08-7m: moved 6.36 25.3%, memory 238 MB
+14:04:19 long-09-8m: moved 7.69 30.1%, memory 238 MB
+14:05:19 long-10-9m: moved 8.65 33.5%, memory 238 MB
+14:06:16 long-11-10m: moved 6.43 25.3%, memory 238 MB
