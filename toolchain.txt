@@ -1,0 +1,4 @@
+error: error: cannot execute tool 'metal' due to missing Metal Toolchain; use: xcodebuild -downloadComponent MetalToolchain
+Beginning asset download...
+Downloading... (66 kB of 838.9 MB downloaded)Downloading... (84.4 MB of 838.9 MB downloaded)Downloading... (210.5 MB of 838.9 MB downloaded)Downloading... (295.1 MB of 838.9 MB downloaded)Downloading... (421.7 MB of 838.9 MB downloaded)Downloading... (548.1 MB of 838.9 MB downloaded)Downloading... (674.3 MB of 838.9 MB downloaded)Downloading... (800.9 MB of 838.9 MB downloaded)Downloading... (800.9 MB of 838.9 MB downloaded)Downloaded asset to: /System/Library/AssetsV2/com_apple_MobileAsset_MetalToolchain/1a650be151348a08b72a7b42ba48eda416932b4c.asset/AssetData/Restore/022-22771-052.dmg
+Done downloading: Metal Toolchain 27C47.

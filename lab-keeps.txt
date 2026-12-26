@@ -1,0 +1,24 @@
+2026-12-26 13:15:21 +0000 the chip ignores this queue from here on, fire 15.007964083332807
+2026-12-26 13:15:21 +0000 went on with a new queue
+2026-12-26 13:15:21 +0000 frame 300 fire 15 s level 5 logs 1 broke 0 strength 0.057; put on the screen 291, sounds 57, bar: Fire is lagging: 18 of 30 frames a second, graphics 39 ms a frame, detail 6 of 7
+2026-12-26 13:15:22 +0000 went on with a new queue
+2026-12-26 13:15:23 +0000 went on with a new queue
+2026-12-26 13:15:24 +0000 went on with a new queue
+2026-12-26 13:15:25 +0000 went on with a new queue
+2026-12-26 13:15:26 +0000 went on with a new queue
+2026-12-26 13:15:27 +0000 went on with a new queue
+2026-12-26 13:15:28 +0000 went on with a new queue
+2026-12-26 13:15:29 +0000 went on with a new queue
+2026-12-26 13:15:30 +0000 went on with a new queue
+2026-12-26 13:15:31 +0000 went on with a new queue
+2026-12-26 13:15:32 +0000 went on with a new queue
+2026-12-26 13:15:33 +0000 went on with a new queue
+2026-12-26 13:15:34 +0000 went on with a new queue
+2026-12-26 13:15:35 +0000 went on with a new queue
+2026-12-26 13:15:35 +0000 frame 600 fire 30 s level 6 logs 1 broke 0 strength 0.025; put on the screen 291, sounds 112, bar: The graphics chip isn't drawing the fire: no reason given
+2026-12-26 13:15:36 +0000 went on with a new queue
+2026-12-26 13:15:37 +0000 went on with a new queue
+2026-12-26 13:15:38 +0000 went on with a new queue
+2026-12-26 13:15:39 +0000 went on with a new queue
+2026-12-26 13:15:40 +0000 went on with a new queue
+2026-12-26 13:15:41 +0000 went on with a new queue

@@ -1,0 +1,21 @@
+13:08:21 61cd343 Check: the lighter fix in the app, then on the clock [skip ci] Xcode 27.3 Build version 27C47  27.0.1 Apple M1 (Virtual)
+13:08:58 Metal compiler: Apple metal version 32023.928 (metalfe-32023.928.1)
+13:09:00 34 patched 0
+13:10:34 booted
+13:10:53 xcodegen /opt/homebrew/bin/xcodegen
+13:10:59 compiled for sim: 189386
+13:13:06 app built 0
+13:13:19 installed 0
+13:13:27 launched SIMCTL_CHILD_DEAD=20 SIMCTL_CHILD_TOSS=30 0
+13:13:30 yulelog: {"photos":[],"parks":[{"id":"0d8ea921-37
+13:13:45 dead-1: moved 4.39 13.7%, memory 243 MB
+13:14:01 dead-2: moved 9.77 41.8%, memory 241 MB
+13:14:13 dead-3: moved 8.90 41.5%, memory 249 MB
+13:14:25 dead-4: moved 4.71 12.2%, memory 253 MB
+13:14:37 dead-5: moved 8.15 39.3%, memory 253 MB
+13:14:45 launched SIMCTL_CHILD_DEAD=15 SIMCTL_CHILD_KEEPS=1 0
+13:14:48 yulelog: {"defaultParks":["75ea578a-adc8-4116-a54
+13:15:05 keeps-1: moved 4.23 9.2%, memory 245 MB
+13:15:18 keeps-2: moved 8.41 41.7%, memory 245 MB
+13:15:30 keeps-3: moved 0.00 0.0%, memory 240 MB
+13:15:42 keeps-4: moved 0.00 0.0%, memory 241 MB
