@@ -7,7 +7,8 @@ s=sub(s,"        cmd.present(drawable)\n","""        let q = ObjectIdentifier(fi
         Lab.shared.tick(show.time, q)
         if !Lab.shared.isDead(q) { cmd.present(drawable); Lab.shared.shown += 1 }
 """)
-s=sub(s,"        for m in asked {","""        let thrown: [Move] = Lab.shared.toss(show.time) ? [.toss(0.6)] : []
+s=sub(s,"        for m in asked {","""        if drawn == 5, let on = ProcessInfo.processInfo.environment["AGE"].flatMap(Double.init) { show.advance(on, 1.0); show.cues.removeAll() }
+        let thrown: [Move] = Lab.shared.toss(show.time) ? [.toss(0.6)] : []
         for m in asked + thrown {""")
 s=sub(s,"        show.cues.removeAll()\n        sound.roar","        Lab.shared.heard += show.cues.count\n        show.cues.removeAll()\n        sound.roar")
 s=sub(s,"        if drawn == 120 {","""        if drawn % 300 == 0 { Lab.shared.say(String(format: "frame %d fire %.0f s level %d logs %d broke %d strength %.3f; put on the screen %d, sounds %d, bar: %@", drawn, show.time, level, show.pile.logs.count, show.pile.logs.filter { $0.broke }.count, fire.strength, Lab.shared.shown, Lab.shared.heard, FireTrace.shared.lag ?? "none")) }
