@@ -366,12 +366,12 @@ struct FireShow {
     }
 }
 
-/// The little lump of coal with flames for hair who lives in the embers. He sits sunk in among coals much like
-/// himself, where you have to look for him: peeps out, looks about, blinks, ducks, and comes up again somewhere else. A log landing or the poker
-/// makes him jump; when the fire dies down he huddles, half asleep.
+/// The little flame with eyes who lives in the embers. He burns with the same gas as the rest of the fire, down among the coals, where
+/// you have to look for him: comes up, looks about, blinks, ducks, and comes up again somewhere else. A log landing or the poker
+/// makes him jump; when the fire dies down he burns low, half asleep.
 struct Imp {
-    /// The places he comes up in, in the shaders' metres across and up the picture.
-    private static let nooks: [SIMD2<Double>] = [SIMD2(0.245, -0.008), SIMD2(-0.205, -0.006), SIMD2(0.335, -0.018), SIMD2(0.075, -0.006), SIMD2(-0.345, -0.018)]
+    /// The places he comes up in, in the shaders' metres across and up the picture: well in among the coals, between the bars.
+    private static let nooks: [SIMD2<Double>] = [SIMD2(0.072, 0.006), SIMD2(-0.215, 0.010), SIMD2(0.210, 0.008), SIMD2(-0.072, 0.006)]
     private var rng = Chance(UInt64.random(in: 0...UInt64.max))
     private var nook = 0
     /// How far the embers he sits among are raked together.
