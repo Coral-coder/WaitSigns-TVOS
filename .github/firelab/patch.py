@@ -5,6 +5,13 @@ r=p.replace("FireScreen","FireRenderer"); t=open(r).read()
 for a in ["var weight = 1.0, plainFrame","var round = 0, row","var lastBox","var area =","var coarse","var popCount","var rising:"]: assert t.count("private "+a)==1,a; t=t.replace("private "+a,a)
 t=t.replace("""    /// Everywhere something has moved""","""    var labSays: String { "reckoned \\(Int(reckoned * 1e6)) us, weight \\(weight), plain \\(Int(plainFrame * 1e6)) us, line \\(Int(lineCost * 1e6)) us, round \\(round) row \\(row) of \\(area), box \\(String(describing: lastBox)), pops \\(popCount), busy \\(isBusy), coarse \\(coarse)" }
     /// Everywhere something has moved""",1)
+q="""        e.setBlendColor(red: 0, green: 0, blue: 0, alpha: 1 / Float(max(0, look) + 1))
+        e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+"""
+assert t.count(q)==1; t=t.replace(q,q+"""        if Slower.on > 1, drawnAt > -1e8 { for _ in 1..<Slower.on { e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3) } }
+""")+"""
+enum Slower { nonisolated(unsafe) static var on = 1 }
+"""
 open(r,"w").write(t)
 def sub(a,b):
     global s
