@@ -11,7 +11,7 @@ sub("""        cmd.addCompletedHandler { c in
             clock.gpu = c.gpuEndTime - c.gpuStartTime
             Lab.shared.frame(n, ft, c)
 """)
-sub("""        if drawn == 120 {""","""        if drawn % 300 == 0 { Lab.shared.say(String(format: "frame %d fire %.0f s level %d size %.0f logs %d broke %d moving %.2f busy %d strength %.2f drawable %ld gpu mem %d MB", drawn, show.time, level, layer.drawableSize.width, show.pile.logs.count, show.pile.logs.filter { $0.broke }.count, show.pile.moving, fire.isBusy ? 1 : 0, fire.strength, drawable.drawableID, fire.device.currentAllocatedSize >> 20)) }
+sub("""        if drawn == 120 {""","""        if drawn % 300 == 0 { Lab.shared.say(String(format: "frame %d fire %.0f s level %d size %.0f logs %d broke %d moving %.2f busy %d strength %.2f gpu mem %d MB", drawn, show.time, level, layer.drawableSize.width, show.pile.logs.count, show.pile.logs.filter { $0.broke }.count, show.pile.moving, fire.isBusy ? 1 : 0, fire.strength, fire.device.currentAllocatedSize >> 20)) }
         if let k = Lab.env("SKIPTO"), show.time > 40, show.time < k { while show.time < k { show.advance(1.0 / 60, speed: 1); show.cues.removeAll() }; Lab.shared.say("skipped to \\(show.time)") }
         if drawn == 120 {""")
 sub("""        if !fire.isBusy, pace.isBehind(gpu: cost.gpu, gap: dt, want: want), level < FireDetail.all.count - 1 {""","""        let forced = Lab.env("DROP").map { Double(drawn) / 30 > $0 * Double(Lab.drops + 1) } ?? false

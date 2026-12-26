@@ -2,7 +2,7 @@
 # CHECK BRANCH ONLY, never merged: films the fire's opening moments, checks its sums and runs the app with its loading held up.
 set -uo pipefail
 # It may have waited long for a Mac: whatever is newest by now is what gets checked.
-if [ -z "${NEWEST:-}" ]; then git fetch -q --depth 1 origin claude/fire-check && git reset -q --hard FETCH_HEAD; NEWEST=1 exec bash .github/firelab/run.sh; fi
+if [ -z "${NEWEST:-}" ]; then git fetch -q --depth 1 origin claude/fire-check-3 && git reset -q --hard FETCH_HEAD; NEWEST=1 exec bash .github/firelab/run.sh; fi
 HEAD0=$(git rev-parse HEAD); export SECONDS0=${SECONDS0:-$(date +%s)}
 # This Mac has been at it too long already for another whole check.
 [ $(($(date +%s) - SECONDS0)) -gt 1700 ] && exit 0
@@ -10,10 +10,10 @@ best=$(ls -d /Applications/Xcode*.app | grep -iv beta | sort -V | tail -1); sudo
 out=/tmp/lab; rm -rf $out; mkdir -p $out; F=TV/Fire; L=.github/firelab; ART=$GITHUB_WORKSPACE/$F/Art
 lim() { local t=$1; shift; perl -e 'alarm shift; exec @ARGV' "$t" "$@"; }
 note() { echo "$(date -u +%T) $*" | tee -a "$out/when.txt"; }
-save() { export GIT_INDEX_FILE=/tmp/lab-index; rm -f $GIT_INDEX_FILE; git --work-tree="$out" add -A -f . && t=$(git write-tree) && c=$(git -c user.name=ci -c user.email=ci@users.noreply.github.com commit-tree -m "Fire check" "$t") && lim 90 git push -q -f origin "$c:refs/heads/ci-shots"; unset GIT_INDEX_FILE; }
+save() { export GIT_INDEX_FILE=/tmp/lab-index; rm -f $GIT_INDEX_FILE; git --work-tree="$out" add -A -f . && t=$(git write-tree) && c=$(git -c user.name=ci -c user.email=ci@users.noreply.github.com commit-tree -m "Fire check" "$t") && lim 90 git push -q -f origin "$c:refs/heads/ci-shots-3"; unset GIT_INDEX_FILE; }
 note "$(git log -1 --format=%h\ %s) $(xcodebuild -version | tr '\n' ' ') $(sw_vers -productVersion) $(sysctl -n machdep.cpu.brand_string)"
 if [ -f $L/only.sh ]; then . $L/only.sh; note "all done"; save
-for i in $(seq 1 170); do sleep 8; git fetch -q --depth 1 origin claude/fire-check; [ "$(git rev-parse FETCH_HEAD)" = "$HEAD0" ] && continue; git reset -q --hard FETCH_HEAD; HEAD0=$(git rev-parse HEAD); [ -f $L/only.sh ] || exec bash .github/firelab/run.sh; : > $o; note "$(git log -1 --format=%h\ %s)"; . $L/try.sh; note "all done"; save; done; exit 0; fi
+for i in $(seq 1 170); do sleep 8; git fetch -q --depth 1 origin claude/fire-check-3; [ "$(git rev-parse FETCH_HEAD)" = "$HEAD0" ] && continue; git reset -q --hard FETCH_HEAD; HEAD0=$(git rev-parse HEAD); [ -f $L/only.sh ] || exec bash .github/firelab/run.sh; : > $o; note "$(git log -1 --format=%h\ %s)"; . $L/try.sh; note "all done"; save; done; exit 0; fi
 udid=$(xcrun simctl list devices available | grep -E "Apple TV" | grep 4K | tail -1 | grep -oE '[0-9A-F-]{36}')
 (lim 300 xcrun simctl boot "$udid"; lim 400 xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1; note booted) & boot=$!
 (command -v xcodegen >/dev/null || for i in 1 2 3; do brew install --quiet xcodegen > /dev/null 2>&1 && break; sleep 5; done; note "xcodegen $(command -v xcodegen)") & gen=$!
@@ -54,4 +54,4 @@ cp /tmp/yule-sound.txt $out/sound.txt; ls ~/Library/Logs/DiagnosticReports/ | gr
 note done; save
 [ -f $L/tt ] && . .github/firelab/tt.sh
 note "all done"; save
-for i in $(seq 1 24); do sleep 15; git fetch -q --depth 1 origin claude/fire-check; [ "$(git rev-parse FETCH_HEAD)" = "$HEAD0" ] || { git reset -q --hard FETCH_HEAD; exec bash .github/firelab/run.sh; }; [ $SECONDS0 -lt $(($(date +%s) - 1500)) ] && break; done
+for i in $(seq 1 24); do sleep 15; git fetch -q --depth 1 origin claude/fire-check-3; [ "$(git rev-parse FETCH_HEAD)" = "$HEAD0" ] || { git reset -q --hard FETCH_HEAD; exec bash .github/firelab/run.sh; }; [ $SECONDS0 -lt $(($(date +%s) - 1500)) ] && break; done
