@@ -7,7 +7,7 @@ s=sub(s,"        cmd.present(drawable)\n","""        let q = ObjectIdentifier(fi
         Lab.shared.tick(show.time, q)
         if !Lab.shared.isDead(q) { cmd.present(drawable); Lab.shared.shown += 1 }
 """)
-s=sub(s,"        for m in asked {","""        if drawn == 5, let on = ProcessInfo.processInfo.environment["AGE"].flatMap(Double.init) { show.advance(on, 1.0); show.cues.removeAll() }
+s=sub(s,"        for m in asked {","""        if drawn == 5, let on = ProcessInfo.processInfo.environment["AGE"].flatMap(Double.init) { show.advance(on, speed: 1.0); show.cues.removeAll() }
         let thrown: [Move] = Lab.shared.toss(show.time) ? [.toss(0.6)] : []
         for m in asked + thrown {""")
 s=sub(s,"        show.cues.removeAll()\n        sound.roar","        Lab.shared.heard += show.cues.count\n        show.cues.removeAll()\n        sound.roar")
