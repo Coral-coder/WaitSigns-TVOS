@@ -127,7 +127,7 @@ void main() {
 
     // The coals in front hide the foot of him who lives among them.
     float his = 1.0;
-    if (imp[0].z > 0.01) {
+    if (imp[0].z > 0.01 && abs(m.x - imp[0].x) < 0.055 && abs(m.y - imp[0].y) < 0.055) {
         vec2 d = m - imp[0].xy; float lump = 0.6 * vnoise(d * 70.0 + 3.0) + 0.4 * vnoise(d * 170.0);
         his = smoothstep(-0.0015, 0.0015, d.y - 0.004 - 0.020 * (lump - 0.35));
         f2 *= mix(1.0, his, smoothstep(0.055, 0.040, abs(d.x)));
