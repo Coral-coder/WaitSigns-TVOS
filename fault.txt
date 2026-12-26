@@ -1,0 +1,25 @@
+before: status 4 in 0.02 s, gpu 0.007 s,  no error
+bad read 1: status 4 in 0.13 s, gpu 0.037 s,  no error
+then on the same queue 1: status 4 in 0.11 s, gpu 0.029 s,  no error
+then on the same queue 2: status 4 in 0.04 s, gpu 0.035 s,  no error
+then on the same queue 3: status 4 in 0.03 s, gpu 0.017 s,  no error
+then on the same queue 4: status 4 in 0.00 s, gpu 0.001 s,  no error
+on a new queue: status 4 in 0.00 s, gpu 0.001 s,  no error
+the old one again: status 4 in 0.00 s, gpu 0.000 s,  no error
+the old one 2 s later: status 4 in 0.01 s, gpu 0.009 s,  no error
+bad read 2: status 4 in 0.03 s, gpu 0.017 s,  no error
+then on the same queue 1: status 4 in 0.04 s, gpu 0.017 s,  no error
+then on the same queue 2: status 4 in 0.03 s, gpu 0.020 s,  no error
+then on the same queue 3: status 4 in 0.02 s, gpu 0.019 s,  no error
+then on the same queue 4: status 4 in 0.00 s, gpu 0.001 s,  no error
+on a new queue: status 4 in 0.00 s, gpu 0.000 s,  no error
+the old one again: status 4 in 0.00 s, gpu 0.001 s,  no error
+the old one 2 s later: status 4 in 0.03 s, gpu 0.030 s,  no error
+bad read 3: status 4 in 0.00 s, gpu 0.001 s,  no error
+then on the same queue 1: status 4 in 0.00 s, gpu 0.001 s,  no error
+then on the same queue 2: status 4 in 0.00 s, gpu 0.000 s,  no error
+then on the same queue 3: status 4 in 0.00 s, gpu 0.000 s,  no error
+then on the same queue 4: status 4 in 0.00 s, gpu 0.001 s,  no error
+on a new queue: status 4 in 0.04 s, gpu 0.034 s,  no error
+the old one again: status 4 in 0.03 s, gpu 0.025 s,  no error
+the old one 2 s later: status 4 in 0.00 s, gpu 0.001 s,  no error

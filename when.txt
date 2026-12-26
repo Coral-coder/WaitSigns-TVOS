@@ -1,0 +1,155 @@
+11:32:08 7348b56 Check: an hour on the clock, untouched [skip ci] Xcode 27.3 Build version 27C47  27.0.1 Apple M1 (Virtual)
+11:32:43 Metal compiler: Apple metal version 32023.928 (metalfe-32023.928.1)
+11:34:01 booted
+11:34:22 xcodegen /opt/homebrew/bin/xcodegen
+11:34:31 compiled for sim: 189386
+11:36:51 app built 0
+11:37:05 installed 0
+11:37:14 launched A=1 0
+11:37:17 yulelog: {"photos":[],"freeBytes":43327127552,"de
+11:38:13 real-01-0m: moved 6.77 23.6%, memory 244 MB
+11:39:07 real-02-1m: moved 6.74 25.5%, memory 240 MB
+11:40:02 real-03-2m: moved 7.36 20.4%, memory 235 MB
+11:41:01 real-04-3m: moved 9.18 31.6%, memory 235 MB
+11:41:58 real-05-4m: moved 7.09 20.9%, memory 235 MB
+11:42:55 real-06-5m: moved 8.65 28.2%, memory 235 MB
+11:43:54 real-07-6m: moved 10.87 37.5%, memory 236 MB
+11:44:50 real-08-7m: moved 7.85 18.5%, memory 236 MB
+11:45:44 real-09-8m: moved 10.11 32.2%, memory 236 MB
+11:46:39 real-10-9m: moved 8.93 20.1%, memory 237 MB
+11:47:33 real-11-10m: moved 11.35 40.9%, memory 237 MB
+11:48:26 real-12-11m: moved 13.10 57.9%, memory 237 MB
+11:49:21 real-13-12m: moved 5.95 14.7%, memory 237 MB
+11:50:15 real-14-12m: moved 10.11 35.0%, memory 237 MB
+11:51:10 real-15-13m: moved 8.39 25.0%, memory 237 MB
+11:52:09 real-16-14m: moved 9.80 41.5%, memory 237 MB
+11:53:06 real-17-15m: moved 7.98 20.6%, memory 237 MB
+11:54:02 real-18-16m: moved 9.57 26.3%, memory 237 MB
+11:54:57 real-19-17m: moved 7.87 21.7%, memory 237 MB
+11:55:50 real-20-18m: moved 10.39 39.8%, memory 237 MB
+11:56:44 real-21-19m: moved 9.45 34.4%, memory 237 MB
+11:57:41 real-22-20m: moved 7.51 25.4%, memory 237 MB
+11:58:34 real-23-21m: moved 5.54 15.7%, memory 237 MB
+11:59:32 real-24-22m: moved 5.78 19.9%, memory 237 MB
+12:00:29 real-25-23m: moved 4.42 10.6%, memory 237 MB
+12:01:23 real-26-24m: moved 2.89 6.8%, memory 237 MB
+12:02:21 real-27-24m: moved 4.35 15.9%, memory 237 MB
+12:03:19 real-28-25m: moved 3.53 8.8%, memory 234 MB
+12:04:13 real-29-26m: moved 3.31 9.1%, memory 234 MB
+12:05:08 real-30-27m: moved 3.05 6.9%, memory 234 MB
+12:06:09 real-31-28m: moved 3.55 8.6%, memory 234 MB
+12:07:05 real-32-29m: moved 2.29 4.6%, memory 234 MB
+12:08:02 real-33-30m: moved 2.55 5.3%, memory 227 MB
+12:09:01 real-34-31m: moved 3.18 11.5%, memory 227 MB
+12:09:54 real-35-32m: moved 6.10 25.6%, memory 227 MB
+12:10:49 real-36-33m: moved 2.24 6.0%, memory 227 MB
+12:11:43 real-37-34m: moved 1.35 1.8%, memory 227 MB
+12:12:37 real-38-35m: moved 2.92 5.5%, memory 227 MB
+12:13:29 real-39-36m: moved 2.05 4.9%, memory 227 MB
+12:14:27 real-40-37m: moved 1.96 5.2%, memory 227 MB
+12:15:21 real-41-38m: moved 2.80 9.2%, memory 227 MB
+12:16:13 real-42-38m: moved 1.45 2.9%, memory 227 MB
+12:17:12 real-43-39m: moved 1.97 4.4%, memory 227 MB
+12:18:05 real-44-40m: moved 2.38 6.1%, memory 227 MB
+12:18:58 real-45-41m: moved 1.73 3.1%, memory 227 MB
+12:19:53 real-46-42m: moved 1.80 4.3%, memory 227 MB
+12:20:46 real-47-43m: moved 5.28 27.1%, memory 227 MB
+12:21:45 real-48-44m: moved 1.55 3.6%, memory 227 MB
+12:22:46 real-49-45m: moved 1.12 2.9%, memory 199 MB
+12:23:39 real-50-46m: moved 1.33 1.9%, memory 200 MB
+12:24:31 real-51-47m: moved 0.90 1.8%, memory 200 MB
+12:25:26 real-52-48m: moved 8.50 39.1%, memory 200 MB
+12:26:20 real-53-49m: moved 0.93 2.0%, memory 200 MB
+12:27:13 real-54-49m: moved 1.77 2.2%, memory 200 MB
+12:28:10 real-55-50m: moved 1.98 4.3%, memory 200 MB
+12:29:03 real-56-51m: moved 1.56 1.5%, memory 200 MB
+12:29:55 real-57-52m: moved 1.81 2.4%, memory 200 MB
+12:30:51 real-58-53m: moved 1.00 2.0%, memory 200 MB
+12:31:44 real-59-54m: moved 0.87 1.2%, memory 201 MB
+12:32:37 real-60-55m: moved 0.62 1.3%, memory 201 MB
+12:33:33 real-61-56m: moved 1.19 1.4%, memory 201 MB
+12:34:28 real-62-57m: moved 0.88 1.3%, memory 201 MB
+12:35:23 real-63-58m: moved 0.49 0.7%, memory 201 MB
+12:36:17 real-64-58m: moved 0.45 0.4%, memory 201 MB
+12:37:11 real-65-59m: moved 0.38 0.7%, memory 201 MB
+12:38:03 real-66-60m: moved 0.49 0.3%, memory 201 MB
+12:38:13 all done
+12:39:33 1c3b2e0 Check: one failed job, on a fresh Mac [skip ci]
+12:40:02 fault built 0
+12:40:10 fault 0
+12:40:12 patched 0
+12:40:15 xcodegen /opt/homebrew/bin/xcodegen
+12:40:18 booted
+12:40:29 compiled for sim: 189386
+12:42:42 app built 0
+12:42:47 installed 0
+12:42:51 launched SIMCTL_CHILD_FAULT=25 A=1 0
+12:42:53 yulelog: {"photos":[],"settings":{"multiview":[],
+12:43:03 fault-01: moved 2.22 8.3%, memory 326 MB
+12:43:12 fault-02: moved 10.20 74.7%, memory 244 MB
+12:43:23 fault-03: moved 4.03 9.3%, memory 244 MB
+12:43:37 fault-04: moved 5.27 14.7%, memory 244 MB
+12:43:48 fault-05: moved 2.88 6.7%, memory 244 MB
+12:43:58 fault-06: moved 3.78 11.4%, memory 244 MB
+12:44:07 fault-07: moved 7.27 18.5%, memory 244 MB
+12:44:18 fault-08: moved 7.58 26.4%, memory 244 MB
+12:44:29 fault-09: moved 5.49 12.7%, memory 244 MB
+12:44:39 fault-10: moved 6.71 24.0%, memory 244 MB
+12:44:43 all done
+12:44:54 fb6e9a9 Check: a chip that ignores the app, in 33 and in 34 [skip ci]
+12:44:54 33 patched 0
+12:44:54 xcodegen /opt/homebrew/bin/xcodegen
+12:44:57 booted
+12:45:08 compiled for sim: 189386
+12:46:21 app built 0
+12:46:27 installed 0
+12:46:32 launched SIMCTL_CHILD_DEAD=30 SIMCTL_CHILD_TOSS=45 0
+12:46:35 yulelog: {"defaultParks":["75ea578a-adc8-4116-a54
+12:46:46 was-01: moved 1.56 3.6%, memory 242 MB
+12:46:57 was-02: moved 6.66 25.5%, memory 244 MB
+12:47:09 was-03: moved 7.62 31.3%, memory 244 MB
+12:47:22 was-04: moved 3.32 6.7%, memory 244 MB
+12:47:36 was-05: moved 0.72 1.6%, memory 244 MB
+12:47:47 was-06: moved 0.00 0.0%, memory 244 MB
+12:47:59 was-07: moved 0.00 0.0%, memory 244 MB
+12:48:11 was-08: moved 0.00 0.0%, memory 244 MB
+12:48:21 was-09: moved 0.00 0.0%, memory 244 MB
+12:48:33 was-10: moved 0.00 0.0%, memory 244 MB
+12:48:35 34 patched 0
+12:48:37 xcodegen /opt/homebrew/bin/xcodegen
+12:48:44 booted
+12:49:00 compiled for sim: 189386
+12:50:55 app built 0
+12:51:00 installed 0
+12:51:05 launched SIMCTL_CHILD_DEAD=30 SIMCTL_CHILD_TOSS=45 0
+12:51:08 yulelog: {"photos":[],"shows":[],"videoReady":[],
+12:51:20 new-01: moved 2.90 9.2%, memory 244 MB
+12:51:35 new-02: moved 7.19 31.0%, memory 245 MB
+12:51:48 new-03: moved 7.10 33.5%, memory 245 MB
+12:52:00 new-04: moved 6.35 17.5%, memory 245 MB
+12:52:13 new-05: moved 10.21 48.7%, memory 245 MB
+12:52:25 new-06: moved 5.70 23.6%, memory 245 MB
+12:52:39 new-07: moved 8.81 41.2%, memory 245 MB
+12:52:53 new-08: moved 5.57 23.0%, memory 245 MB
+12:53:08 new-09: moved 6.70 18.7%, memory 246 MB
+12:53:18 new-10: moved 9.25 45.6%, memory 246 MB
+12:53:24 launched SIMCTL_CHILD_DEAD=30 SIMCTL_CHILD_KEEPS=1 0
+12:53:27 yulelog: {"videoReady":[],"shows":[],"parks":[{"n
+12:53:38 keeps-1: moved 2.57 6.8%, memory 243 MB
+12:53:50 keeps-2: moved 3.81 13.0%, memory 244 MB
+12:54:01 keeps-3: moved 6.17 19.9%, memory 245 MB
+12:54:18 keeps-4: moved 0.60 1.6%, memory 242 MB
+12:54:21 all done
+12:54:33 1c32b7c Check: the same picture, no slower, on the free Mac [skip ci]
+12:57:02 types 0
+12:57:29 compiled for mac: 178282
+12:59:04 was built 0 1
+12:59:05 new built 0 1
+13:02:33 was ran 0 TIMES middle 19.86 ms, slow tenth 23.45, slowest 83.8, in all 202.7 s
+13:06:55 new ran 142 
+13:06:58 0.raw the same to the last bit;600.raw the same to the last bit;1200.raw the same to the last bit;1800.raw the same to the last bit;
+13:06:58 pictures that differ: 6 of 40
+13:11:21 was again 142 
+13:15:41 new again 142 
+13:15:41 33 beside itself: 9 differ
+13:15:45 all done

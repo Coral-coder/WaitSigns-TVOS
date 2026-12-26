@@ -1,0 +1,34 @@
+2026-12-26 12:43:09 +0000 frame 150 fire 1 s level 5 logs 1 strength 0.00
+2026-12-26 12:43:09 +0000 frames that drew 150, failed 0, sounds so far 1
+2026-12-26 12:43:15 +0000 frame 300 fire 7 s level 5 logs 1 strength 0.01
+2026-12-26 12:43:15 +0000 frames that drew 300, failed 0, sounds so far 31
+2026-12-26 12:43:21 +0000 frame 450 fire 12 s level 5 logs 1 strength 0.02
+2026-12-26 12:43:21 +0000 frames that drew 450, failed 0, sounds so far 50
+2026-12-26 12:43:26 +0000 frame 600 fire 18 s level 5 logs 1 strength 0.02
+2026-12-26 12:43:26 +0000 frames that drew 600, failed 0, sounds so far 67
+2026-12-26 12:43:35 +0000 forced a job to fail
+2026-12-26 12:43:35 +0000 FORCED job: status 4 nil
+2026-12-26 12:43:36 +0000 frame 750 fire 26 s level 6 logs 1 strength 0.02
+2026-12-26 12:43:36 +0000 frames that drew 750, failed 0, sounds so far 87
+2026-12-26 12:43:44 +0000 frame 900 fire 33 s level 6 logs 1 strength 0.02
+2026-12-26 12:43:44 +0000 frames that drew 900, failed 0, sounds so far 118
+2026-12-26 12:43:48 +0000 a log thrown at 37.00528995832141
+2026-12-26 12:43:51 +0000 frame 1050 fire 40 s level 6 logs 2 strength 0.04
+2026-12-26 12:43:51 +0000 frames that drew 1050, failed 0, sounds so far 159
+2026-12-26 12:43:56 +0000 frame 1200 fire 46 s level 6 logs 2 strength 0.03
+2026-12-26 12:43:56 +0000 frames that drew 1200, failed 0, sounds so far 175
+2026-12-26 12:44:02 +0000 frame 1350 fire 51 s level 6 logs 2 strength 0.04
+2026-12-26 12:44:02 +0000 frames that drew 1350, failed 0, sounds so far 194
+2026-12-26 12:44:03 +0000 a log thrown at 52.005289958321235
+2026-12-26 12:44:07 +0000 frame 1500 fire 57 s level 6 logs 3 strength 0.08
+2026-12-26 12:44:07 +0000 frames that drew 1500, failed 0, sounds so far 228
+2026-12-26 12:44:13 +0000 frame 1650 fire 62 s level 6 logs 3 strength 0.04
+2026-12-26 12:44:13 +0000 frames that drew 1650, failed 0, sounds so far 245
+2026-12-26 12:44:19 +0000 frame 1800 fire 69 s level 6 logs 3 strength 0.05
+2026-12-26 12:44:19 +0000 frames that drew 1800, failed 0, sounds so far 278
+2026-12-26 12:44:24 +0000 frame 1950 fire 74 s level 6 logs 3 strength 0.04
+2026-12-26 12:44:24 +0000 frames that drew 1950, failed 0, sounds so far 305
+2026-12-26 12:44:31 +0000 frame 2100 fire 80 s level 6 logs 3 strength 0.04
+2026-12-26 12:44:31 +0000 frames that drew 2100, failed 0, sounds so far 339
+2026-12-26 12:44:36 +0000 frame 2250 fire 85 s level 6 logs 3 strength 0.02
+2026-12-26 12:44:36 +0000 frames that drew 2250, failed 0, sounds so far 359

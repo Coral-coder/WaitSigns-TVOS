@@ -1,0 +1,11 @@
+2026-12-26 12:53:47 +0000 frame 300 fire 6 s level 5 logs 1 broke 0 strength 0.022; put on the screen 300, sounds 29, bar: none
+2026-12-26 12:53:58 +0000 frame 600 fire 17 s level 5 logs 1 broke 0 strength 0.037; put on the screen 600, sounds 53, bar: none
+2026-12-26 12:54:10 +0000 frame 900 fire 29 s level 5 logs 1 broke 0 strength 0.025; put on the screen 900, sounds 97, bar: none
+2026-12-26 12:54:11 +0000 the chip ignores this queue from here on, fire 30.033333333328677
+2026-12-26 12:54:11 +0000 went on with a new queue
+2026-12-26 12:54:12 +0000 went on with a new queue
+2026-12-26 12:54:13 +0000 went on with a new queue
+2026-12-26 12:54:15 +0000 went on with a new queue
+2026-12-26 12:54:16 +0000 went on with a new queue
+2026-12-26 12:54:17 +0000 went on with a new queue
+2026-12-26 12:54:18 +0000 went on with a new queue
