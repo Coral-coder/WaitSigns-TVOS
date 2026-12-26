@@ -1,0 +1,6 @@
+lib() { rm -rf /tmp/m-$1; mkdir -p /tmp/m-$1; python3 -c "import json;[open('/tmp/m-$1/%s.metal'%k,'w').write(v) for k,v in json.load(open('$F/Art/fire-shaders.json')).items()]"
+  for m in /tmp/m-$1/*.metal; do xcrun -sdk $2 metal -std=$4 -target $3 -c "$m" -o "${m%.metal}.air" 2>&1 | grep -A3 error; done; xcrun -sdk $2 metallib /tmp/m-$1/*.air -o $out/fire-$1.metallib 2>&1 | tail -3; note "compiled for $1: $(stat -f %z $out/fire-$1.metallib)"; }
+git checkout -q -- TV; mkdir -p /tmp/lp/r; cp $F/FireScreen.swift $F/FireRenderer.swift /tmp/lp/; python3 $L/patch.py /tmp/lp/FireScreen.swift; note "patched $?"
+[ -f $out/fire-mac.metallib ] || lib mac macosx air64-apple-macos14.0 macos-metal2.3; cp $L/long.swift /tmp/lp/main.swift; sed -e 's/private //' /tmp/lp/FireRenderer.swift > /tmp/lp/r/FireRenderer.swift
+lim 280 xcrun swiftc -O -swift-version 5 -target arm64-apple-macos15.0 -o /tmp/long $F/Pile.swift $F/FireShow.swift $F/FireMixer.swift $F/FirePlaces.swift $F/FireTrace.swift /tmp/lp/r/FireRenderer.swift /tmp/lp/main.swift > $out/build-long.txt 2>&1; note "long built $?"; save
+long() { lim $1 /tmp/long $ART $out/fire-mac.metallib $3 $4 $5 $6 > $out/$2.txt 2>&1 < /dev/null; note "$2 $?"; save; }
