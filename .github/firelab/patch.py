@@ -21,11 +21,11 @@ sub("""        if drawn == 120 {""","""        _ = Unmanaged.passRetained(Canary
         if let k = Lab.env("SKIPTO"), show.time > 40, show.time < k { while show.time < k { show.advance(1.0 / 60, speed: 1); show.cues.removeAll() }; Lab.shared.say("skipped to \\(show.time)") }
         if drawn == 120 {""")
 sub("""        if !fire.isBusy, pace.isBehind(gpu: cost.gpu, gap: dt, want: want), level < FireDetail.all.count - 1 {""","""        let forced = Lab.env("DROP").map { Double(drawn) / 30 > $0 * Double(Lab.drops + 1) } ?? false
-        if !fire.isBusy, forced || (Lab.env("DROP") == nil && pace.isBehind(gpu: cost.gpu, gap: dt, want: want)), level < FireDetail.all.count - 1 {
+        if !fire.isBusy, forced || (Lab.env("DROP") == nil && Lab.env("STAY") == nil && pace.isBehind(gpu: cost.gpu, gap: dt, want: want)), level < FireDetail.all.count - 1 {
             Lab.drops += 1; Lab.shared.say("detail \\(level) to \\(level + 1) at frame \\(drawn)")""")
-sub("""        for m in asked {""","""        var asked = asked
-        if let k = Lab.env("TOSS"), able, !fire.isRising, show.time > (Lab.env("SKIPTO") ?? 0), at - Lab.tossed > k { Lab.tossed = at; asked.append(.toss(0.6)); Lab.shared.say("thrown at \\(show.time)") }
-        for m in asked {""")
+sub("""        for m in asked {""","""        var thrown: [Move] = []
+        if let k = Lab.env("TOSS"), able, !fire.isRising, show.time > (Lab.env("SKIPTO") ?? 0), at - Lab.tossed > k { Lab.tossed = at; thrown.append(.toss(0.6)); Lab.shared.say("thrown at \\(show.time)") }
+        for m in asked + thrown {""")
 s+="""
 final class Canary: NSObject {
     nonisolated(unsafe) static var alive = 0
