@@ -1,4 +1,6 @@
-xcrun swiftc -O -o /tmp/hang $L/hang.swift > $out/build-hang.txt 2>&1; note "fault built $?"; lim 60 /tmp/hang > $out/fault.txt 2>&1 < /dev/null; note "fault $?"; save
-git checkout -q -- TV; python3 $L/patch2.py $F/FireScreen.swift; note "patched $?"; rm -f /tmp/yule-lab.txt
+git checkout -q -- TV; cp $L/was/*.swift $F/; python3 $L/patch3.py $F/FireScreen.swift; note "33 patched $?"; rm -f /tmp/yule-lab.txt
 . $L/app-run.sh
-[ -n "$STOP" ] || { start SIMCTL_CHILD_FAULT=25 A=1; for k in 01 02 03 04 05 06 07 08 09 10; do sleep 7; look fault-$k; cp /tmp/yule-lab.txt $out/lab.txt; done; logs 3 fault; save; }
+[ -n "$STOP" ] || { start SIMCTL_CHILD_DEAD=30 SIMCTL_CHILD_TOSS=45; for k in 01 02 03 04 05 06 07 08 09 10; do sleep 8; look was-$k; cp /tmp/yule-lab.txt $out/lab-was.txt; done; save; }
+git checkout -q -- TV; python3 $L/patch3.py $F/FireScreen.swift; note "34 patched $?"; rm -f /tmp/yule-lab.txt; . $L/app-run.sh
+[ -n "$STOP" ] || { start SIMCTL_CHILD_DEAD=30 SIMCTL_CHILD_TOSS=45; for k in 01 02 03 04 05 06 07 08 09 10; do sleep 8; look new-$k; cp /tmp/yule-lab.txt $out/lab-new.txt; done; save; }
+[ -n "$STOP" ] || { rm -f /tmp/yule-lab.txt; start SIMCTL_CHILD_DEAD=30 SIMCTL_CHILD_KEEPS=1; for k in 1 2 3 4; do sleep 9; look keeps-$k; cp /tmp/yule-lab.txt $out/lab-keeps.txt; done; save; }
