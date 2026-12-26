@@ -11,7 +11,7 @@ permissions:
 jobs:
   shots:
     runs-on: ${{ inputs.mac || vars.IOS_RUNNER || 'xcode-27' }}
-    timeout-minutes: 40
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v4
       - name: Check the fire

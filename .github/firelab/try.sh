@@ -1,4 +1,2 @@
-. $L/mac.sh
-long 400 late-4 4 1790 1960 22
-long 240 slow-8 4 1790 1960 22 8
-long 240 slow-40 4 1790 1960 22 40
+git checkout -q -- TV; python3 $L/patch3.py $F/FireScreen.swift; note "34 patched $?"; rm -f /tmp/yule-lab.txt; . $L/app-run.sh
+[ -n "$STOP" ] || { start SIMCTL_CHILD_TOSS=400 A=1; b=$(date +%s); k=0; while [ $(($(date +%s) - b)) -lt 3300 ]; do sleep 50; k=$((k+1)); look long-$(printf %02d $k)-$((($(date +%s) - b) / 60))m; cp /tmp/yule-lab.txt $out/lab-long.txt; [ $((k % 2)) = 0 ] && save; done; logs 60 long; save; }
