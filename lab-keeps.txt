@@ -1,0 +1,35 @@
+2026-12-26 13:51:46 +0000 frame 300 fire 7 s level 4 logs 1 broke 0 strength 0.026; put on the screen 300, sounds 31, bar: none
+2026-12-26 13:51:55 +0000 the chip ignores this queue from here on, fire 15.032233458333
+2026-12-26 13:51:55 +0000 went on with a new queue
+2026-12-26 13:51:56 +0000 went on with a new queue
+2026-12-26 13:51:57 +0000 went on with a new queue
+2026-12-26 13:51:59 +0000 went on with a new queue
+2026-12-26 13:52:00 +0000 went on with a new queue
+2026-12-26 13:52:01 +0000 went on with a new queue
+2026-12-26 13:52:02 +0000 went on with a new queue
+2026-12-26 13:52:03 +0000 went on with a new queue
+2026-12-26 13:52:03 +0000 frame 600 fire 22 s level 5 logs 1 broke 0 strength 0.003; put on the screen 482, sounds 99, bar: The graphics chip isn't drawing the fire: no reason given
+2026-12-26 13:52:04 +0000 went on with a new queue
+2026-12-26 13:52:05 +0000 went on with a new queue
+2026-12-26 13:52:06 +0000 went on with a new queue
+2026-12-26 13:52:07 +0000 went on with a new queue
+2026-12-26 13:52:08 +0000 went on with a new queue
+2026-12-26 13:52:09 +0000 went on with a new queue
+2026-12-26 13:52:10 +0000 went on with a new queue
+2026-12-26 13:52:11 +0000 went on with a new queue
+2026-12-26 13:52:12 +0000 went on with a new queue
+2026-12-26 13:52:13 +0000 went on with a new queue
+2026-12-26 13:52:14 +0000 went on with a new queue
+2026-12-26 13:52:15 +0000 went on with a new queue
+2026-12-26 13:52:15 +0000 frame 900 fire 35 s level 6 logs 1 broke 0 strength 0.008; put on the screen 482, sounds 146, bar: The graphics chip isn't drawing the fire: no reason given
+2026-12-26 13:52:16 +0000 went on with a new queue
+2026-12-26 13:52:17 +0000 went on with a new queue
+2026-12-26 13:52:18 +0000 went on with a new queue
+2026-12-26 13:52:19 +0000 went on with a new queue
+2026-12-26 13:52:20 +0000 went on with a new queue
+2026-12-26 13:52:21 +0000 went on with a new queue
+2026-12-26 13:52:22 +0000 went on with a new queue
+2026-12-26 13:52:23 +0000 went on with a new queue
+2026-12-26 13:52:25 +0000 went on with a new queue
+2026-12-26 13:52:25 +0000 frame 1200 fire 45 s level 6 logs 1 broke 0 strength 0.045; put on the screen 482, sounds 178, bar: The graphics chip isn't drawing the fire: no reason given
+2026-12-26 13:52:26 +0000 went on with a new queue

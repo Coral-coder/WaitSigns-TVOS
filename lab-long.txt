@@ -1,0 +1,295 @@
+2026-12-26 13:56:07 +0000 frame 300 fire 10 s level 5 logs 1 broke 0 strength 0.012; put on the screen 300, sounds 46, bar: none
+2026-12-26 13:56:24 +0000 frame 600 fire 26 s level 6 logs 1 broke 0 strength 0.029; put on the screen 600, sounds 124, bar: none
+2026-12-26 13:56:36 +0000 frame 900 fire 38 s level 6 logs 1 broke 0 strength 0.031; put on the screen 900, sounds 168, bar: none
+2026-12-26 13:56:52 +0000 frame 1200 fire 54 s level 6 logs 1 broke 0 strength 0.025; put on the screen 1200, sounds 251, bar: Fire is lagging: 19 of 30 frames a second, graphics 28 ms a frame, detail 7 of 7
+2026-12-26 13:57:06 +0000 frame 1500 fire 68 s level 6 logs 1 broke 0 strength 0.003; put on the screen 1500, sounds 302, bar: Fire is lagging: 20 of 30 frames a second, graphics 27 ms a frame, detail 7 of 7
+2026-12-26 13:57:26 +0000 frame 1800 fire 85 s level 6 logs 1 broke 0 strength 0.006; put on the screen 1800, sounds 375, bar: Fire is lagging: 15 of 30 frames a second, graphics 43 ms a frame, detail 7 of 7
+2026-12-26 13:57:41 +0000 frame 2100 fire 100 s level 6 logs 1 broke 0 strength 0.006; put on the screen 2100, sounds 433, bar: none
+2026-12-26 13:57:58 +0000 frame 2400 fire 116 s level 6 logs 1 broke 0 strength 0.008; put on the screen 2400, sounds 502, bar: Fire is lagging: 15 of 30 frames a second, graphics 41 ms a frame, detail 7 of 7
+2026-12-26 13:58:16 +0000 frame 2700 fire 133 s level 6 logs 1 broke 0 strength 0.017; put on the screen 2700, sounds 570, bar: Fire is lagging: 15 of 30 frames a second, graphics 36 ms a frame, detail 7 of 7
+2026-12-26 13:58:36 +0000 frame 3000 fire 153 s level 6 logs 1 broke 0 strength 0.016; put on the screen 3000, sounds 647, bar: Fire is lagging: 11 of 30 frames a second, graphics 54 ms a frame, detail 7 of 7
+2026-12-26 13:58:51 +0000 frame 3300 fire 167 s level 6 logs 1 broke 0 strength 0.011; put on the screen 3300, sounds 695, bar: none
+2026-12-26 13:59:06 +0000 frame 3600 fire 182 s level 6 logs 1 broke 0 strength 0.004; put on the screen 3600, sounds 745, bar: none
+2026-12-26 13:59:22 +0000 frame 3900 fire 197 s level 6 logs 1 broke 0 strength 0.007; put on the screen 3900, sounds 796, bar: none
+2026-12-26 13:59:35 +0000 frame 4200 fire 209 s level 6 logs 1 broke 0 strength 0.008; put on the screen 4200, sounds 838, bar: none
+2026-12-26 13:59:50 +0000 frame 4500 fire 223 s level 6 logs 1 broke 0 strength 0.007; put on the screen 4500, sounds 907, bar: none
+2026-12-26 14:00:03 +0000 frame 4800 fire 236 s level 6 logs 1 broke 0 strength 0.010; put on the screen 4800, sounds 958, bar: none
+2026-12-26 14:00:15 +0000 frame 5100 fire 248 s level 6 logs 1 broke 0 strength 0.018; put on the screen 5100, sounds 994, bar: none
+2026-12-26 14:00:27 +0000 frame 5400 fire 260 s level 6 logs 1 broke 0 strength 0.021; put on the screen 5400, sounds 1029, bar: none
+2026-12-26 14:00:42 +0000 frame 5700 fire 275 s level 6 logs 1 broke 0 strength 0.022; put on the screen 5700, sounds 1078, bar: none
+2026-12-26 14:00:58 +0000 frame 6000 fire 290 s level 6 logs 1 broke 0 strength 0.010; put on the screen 6000, sounds 1138, bar: none
+2026-12-26 14:01:09 +0000 frame 6300 fire 300 s level 6 logs 1 broke 0 strength 0.032; put on the screen 6300, sounds 1206, bar: none
+2026-12-26 14:01:23 +0000 frame 6600 fire 314 s level 6 logs 1 broke 0 strength 0.018; put on the screen 6600, sounds 1274, bar: Fire is lagging: 19 of 30 frames a second, graphics 27 ms a frame, detail 7 of 7
+2026-12-26 14:01:37 +0000 frame 6900 fire 327 s level 6 logs 1 broke 0 strength 0.005; put on the screen 6900, sounds 1340, bar: none
+2026-12-26 14:01:48 +0000 frame 7200 fire 339 s level 6 logs 1 broke 0 strength 0.049; put on the screen 7200, sounds 1385, bar: none
+2026-12-26 14:01:59 +0000 frame 7500 fire 349 s level 6 logs 1 broke 0 strength 0.040; put on the screen 7500, sounds 1430, bar: none
+2026-12-26 14:02:09 +0000 frame 7800 fire 359 s level 6 logs 1 broke 0 strength 0.023; put on the screen 7800, sounds 1469, bar: none
+2026-12-26 14:02:19 +0000 frame 8100 fire 369 s level 6 logs 1 broke 0 strength 0.030; put on the screen 8100, sounds 1507, bar: none
+2026-12-26 14:02:29 +0000 frame 8400 fire 379 s level 6 logs 1 broke 0 strength 0.043; put on the screen 8400, sounds 1541, bar: none
+2026-12-26 14:02:39 +0000 frame 8700 fire 389 s level 6 logs 1 broke 0 strength 0.040; put on the screen 8700, sounds 1578, bar: none
+2026-12-26 14:02:49 +0000 frame 9000 fire 399 s level 6 logs 1 broke 0 strength 0.040; put on the screen 9000, sounds 1615, bar: none
+2026-12-26 14:02:50 +0000 a log thrown at 400 s
+2026-12-26 14:03:01 +0000 frame 9300 fire 411 s level 6 logs 2 broke 0 strength 0.075; put on the screen 9300, sounds 1676, bar: none
+2026-12-26 14:03:12 +0000 frame 9600 fire 422 s level 6 logs 2 broke 0 strength 0.040; put on the screen 9600, sounds 1728, bar: none
+2026-12-26 14:03:22 +0000 frame 9900 fire 432 s level 6 logs 2 broke 0 strength 0.054; put on the screen 9900, sounds 1754, bar: none
+2026-12-26 14:03:32 +0000 frame 10200 fire 442 s level 6 logs 2 broke 0 strength 0.050; put on the screen 10200, sounds 1789, bar: none
+2026-12-26 14:03:43 +0000 frame 10500 fire 453 s level 6 logs 2 broke 0 strength 0.080; put on the screen 10500, sounds 1841, bar: none
+2026-12-26 14:03:53 +0000 frame 10800 fire 463 s level 6 logs 2 broke 0 strength 0.100; put on the screen 10800, sounds 1870, bar: none
+2026-12-26 14:04:06 +0000 frame 11100 fire 475 s level 6 logs 2 broke 0 strength 0.035; put on the screen 11100, sounds 1917, bar: none
+2026-12-26 14:04:26 +0000 frame 11400 fire 494 s level 6 logs 2 broke 0 strength 0.069; put on the screen 11400, sounds 1982, bar: Fire is lagging: 21 of 30 frames a second, graphics 26 ms a frame, detail 7 of 7
+2026-12-26 14:04:38 +0000 frame 11700 fire 506 s level 6 logs 2 broke 0 strength 0.083; put on the screen 11700, sounds 2033, bar: none
+2026-12-26 14:04:50 +0000 frame 12000 fire 518 s level 6 logs 2 broke 0 strength 0.038; put on the screen 12000, sounds 2064, bar: none
+2026-12-26 14:05:03 +0000 frame 12300 fire 531 s level 6 logs 2 broke 0 strength 0.066; put on the screen 12300, sounds 2119, bar: none
+2026-12-26 14:05:14 +0000 frame 12600 fire 542 s level 6 logs 2 broke 0 strength 0.087; put on the screen 12600, sounds 2165, bar: none
+2026-12-26 14:05:30 +0000 frame 12900 fire 557 s level 6 logs 2 broke 0 strength 0.074; put on the screen 12900, sounds 2231, bar: none
+2026-12-26 14:05:43 +0000 frame 13200 fire 569 s level 6 logs 2 broke 0 strength 0.055; put on the screen 13200, sounds 2264, bar: none
+2026-12-26 14:05:54 +0000 frame 13500 fire 581 s level 6 logs 2 broke 0 strength 0.036; put on the screen 13500, sounds 2315, bar: none
+2026-12-26 14:06:07 +0000 frame 13800 fire 593 s level 6 logs 2 broke 0 strength 0.067; put on the screen 13800, sounds 2367, bar: none
+2026-12-26 14:06:18 +0000 frame 14100 fire 605 s level 6 logs 2 broke 0 strength 0.056; put on the screen 14100, sounds 2411, bar: none
+2026-12-26 14:06:30 +0000 frame 14400 fire 616 s level 6 logs 2 broke 0 strength 0.063; put on the screen 14400, sounds 2476, bar: none
+2026-12-26 14:06:42 +0000 frame 14700 fire 629 s level 6 logs 2 broke 0 strength 0.092; put on the screen 14700, sounds 2541, bar: none
+2026-12-26 14:06:53 +0000 frame 15000 fire 639 s level 6 logs 2 broke 0 strength 0.113; put on the screen 15000, sounds 2580, bar: none
+2026-12-26 14:07:03 +0000 frame 15300 fire 649 s level 6 logs 2 broke 0 strength 0.051; put on the screen 15300, sounds 2627, bar: none
+2026-12-26 14:07:13 +0000 frame 15600 fire 660 s level 6 logs 2 broke 0 strength 0.111; put on the screen 15600, sounds 2657, bar: none
+2026-12-26 14:07:24 +0000 frame 15900 fire 670 s level 6 logs 2 broke 0 strength 0.034; put on the screen 15900, sounds 2706, bar: none
+2026-12-26 14:07:34 +0000 frame 16200 fire 680 s level 6 logs 2 broke 0 strength 0.096; put on the screen 16200, sounds 2762, bar: none
+2026-12-26 14:07:45 +0000 frame 16500 fire 691 s level 6 logs 2 broke 0 strength 0.072; put on the screen 16500, sounds 2812, bar: none
+2026-12-26 14:08:06 +0000 frame 16800 fire 710 s level 6 logs 2 broke 0 strength 0.044; put on the screen 16800, sounds 2923, bar: Fire is lagging: 13 of 30 frames a second, graphics 51 ms a frame, detail 7 of 7
+2026-12-26 14:08:25 +0000 frame 17100 fire 728 s level 6 logs 2 broke 0 strength 0.126; put on the screen 17100, sounds 3028, bar: Fire is lagging: 21 of 30 frames a second, graphics 25 ms a frame, detail 7 of 7
+2026-12-26 14:08:35 +0000 frame 17400 fire 738 s level 6 logs 2 broke 0 strength 0.084; put on the screen 17400, sounds 3096, bar: none
+2026-12-26 14:08:46 +0000 frame 17700 fire 749 s level 6 logs 2 broke 0 strength 0.096; put on the screen 17700, sounds 3161, bar: none
+2026-12-26 14:08:57 +0000 frame 18000 fire 760 s level 6 logs 2 broke 0 strength 0.042; put on the screen 18000, sounds 3236, bar: none
+2026-12-26 14:09:10 +0000 frame 18300 fire 773 s level 6 logs 2 broke 0 strength 0.074; put on the screen 18300, sounds 3304, bar: none
+2026-12-26 14:09:23 +0000 frame 18600 fire 785 s level 6 logs 2 broke 0 strength 0.139; put on the screen 18600, sounds 3394, bar: none
+2026-12-26 14:09:33 +0000 frame 18900 fire 795 s level 6 logs 2 broke 0 strength 0.093; put on the screen 18900, sounds 3453, bar: none
+2026-12-26 14:09:38 +0000 a log thrown at 800 s
+2026-12-26 14:09:44 +0000 frame 19200 fire 806 s level 6 logs 3 broke 0 strength 0.090; put on the screen 19200, sounds 3525, bar: none
+2026-12-26 14:09:54 +0000 frame 19500 fire 817 s level 6 logs 3 broke 0 strength 0.079; put on the screen 19500, sounds 3608, bar: none
+2026-12-26 14:10:09 +0000 frame 19800 fire 831 s level 6 logs 3 broke 0 strength 0.198; put on the screen 19800, sounds 3713, bar: Fire is lagging: 18 of 30 frames a second, graphics 33 ms a frame, detail 7 of 7
+2026-12-26 14:10:20 +0000 frame 20100 fire 843 s level 6 logs 3 broke 0 strength 0.222; put on the screen 20100, sounds 3800, bar: none
+2026-12-26 14:10:34 +0000 frame 20400 fire 856 s level 6 logs 3 broke 0 strength 0.097; put on the screen 20400, sounds 3905, bar: none
+2026-12-26 14:10:49 +0000 frame 20700 fire 872 s level 6 logs 3 broke 0 strength 0.188; put on the screen 20700, sounds 4032, bar: Fire is lagging: 20 of 30 frames a second, graphics 29 ms a frame, detail 7 of 7
+2026-12-26 14:11:00 +0000 frame 21000 fire 882 s level 6 logs 3 broke 0 strength 0.083; put on the screen 21000, sounds 4113, bar: none
+2026-12-26 14:11:13 +0000 frame 21300 fire 895 s level 6 logs 3 broke 0 strength 0.145; put on the screen 21300, sounds 4210, bar: none
+2026-12-26 14:11:24 +0000 frame 21600 fire 906 s level 6 logs 3 broke 0 strength 0.156; put on the screen 21600, sounds 4311, bar: none
+2026-12-26 14:11:35 +0000 frame 21900 fire 917 s level 6 logs 3 broke 0 strength 0.079; put on the screen 21900, sounds 4375, bar: none
+2026-12-26 14:11:47 +0000 frame 22200 fire 929 s level 6 logs 3 broke 0 strength 0.197; put on the screen 22200, sounds 4453, bar: none
+2026-12-26 14:12:02 +0000 frame 22500 fire 943 s level 6 logs 3 broke 0 strength 0.120; put on the screen 22500, sounds 4565, bar: Fire is lagging: 16 of 30 frames a second, graphics 36 ms a frame, detail 7 of 7
+2026-12-26 14:12:16 +0000 frame 22800 fire 957 s level 6 logs 3 broke 0 strength 0.207; put on the screen 22800, sounds 4664, bar: none
+2026-12-26 14:12:29 +0000 frame 23100 fire 970 s level 6 logs 3 broke 0 strength 0.088; put on the screen 23100, sounds 4781, bar: none
+2026-12-26 14:12:40 +0000 frame 23400 fire 981 s level 6 logs 3 broke 0 strength 0.107; put on the screen 23400, sounds 4856, bar: none
+2026-12-26 14:12:50 +0000 frame 23700 fire 991 s level 6 logs 3 broke 0 strength 0.088; put on the screen 23700, sounds 4925, bar: none
+2026-12-26 14:13:01 +0000 frame 24000 fire 1002 s level 6 logs 3 broke 0 strength 0.098; put on the screen 24000, sounds 5005, bar: none
+2026-12-26 14:13:11 +0000 frame 24300 fire 1012 s level 6 logs 3 broke 0 strength 0.068; put on the screen 24300, sounds 5080, bar: none
+2026-12-26 14:13:26 +0000 frame 24600 fire 1027 s level 6 logs 3 broke 0 strength 0.091; put on the screen 24600, sounds 5188, bar: Fire is lagging: 20 of 30 frames a second, graphics 28 ms a frame, detail 7 of 7
+2026-12-26 14:13:38 +0000 frame 24900 fire 1039 s level 6 logs 3 broke 0 strength 0.260; put on the screen 24900, sounds 5268, bar: none
+2026-12-26 14:13:49 +0000 frame 25200 fire 1050 s level 6 logs 3 broke 0 strength 0.236; put on the screen 25200, sounds 5355, bar: none
+2026-12-26 14:14:00 +0000 frame 25500 fire 1062 s level 6 logs 3 broke 0 strength 0.168; put on the screen 25500, sounds 5458, bar: none
+2026-12-26 14:14:11 +0000 frame 25800 fire 1072 s level 6 logs 3 broke 0 strength 0.138; put on the screen 25800, sounds 5554, bar: none
+2026-12-26 14:14:21 +0000 frame 26100 fire 1082 s level 6 logs 3 broke 0 strength 0.158; put on the screen 26100, sounds 5652, bar: none
+2026-12-26 14:14:31 +0000 frame 26400 fire 1092 s level 6 logs 3 broke 0 strength 0.098; put on the screen 26400, sounds 5735, bar: none
+2026-12-26 14:14:44 +0000 frame 26700 fire 1104 s level 6 logs 3 broke 0 strength 0.111; put on the screen 26700, sounds 5831, bar: none
+2026-12-26 14:14:58 +0000 frame 27000 fire 1118 s level 6 logs 3 broke 0 strength 0.052; put on the screen 27000, sounds 5975, bar: Fire is lagging: 17 of 30 frames a second, graphics 37 ms a frame, detail 7 of 7
+2026-12-26 14:15:09 +0000 frame 27300 fire 1129 s level 6 logs 3 broke 0 strength 0.141; put on the screen 27300, sounds 6060, bar: none
+2026-12-26 14:15:21 +0000 frame 27600 fire 1140 s level 6 logs 3 broke 0 strength 0.093; put on the screen 27600, sounds 6171, bar: none
+2026-12-26 14:15:34 +0000 frame 27900 fire 1154 s level 6 logs 3 broke 0 strength 0.137; put on the screen 27900, sounds 6279, bar: none
+2026-12-26 14:15:45 +0000 frame 28200 fire 1164 s level 6 logs 3 broke 0 strength 0.185; put on the screen 28200, sounds 6384, bar: none
+2026-12-26 14:15:57 +0000 frame 28500 fire 1177 s level 6 logs 3 broke 0 strength 0.199; put on the screen 28500, sounds 6528, bar: none
+2026-12-26 14:16:09 +0000 frame 28800 fire 1189 s level 6 logs 3 broke 0 strength 0.152; put on the screen 28800, sounds 6621, bar: none
+2026-12-26 14:16:21 +0000 a log thrown at 1200 s
+2026-12-26 14:16:23 +0000 frame 29100 fire 1202 s level 6 logs 4 broke 0 strength 0.349; put on the screen 29100, sounds 6770, bar: Fire is lagging: 15 of 30 frames a second, graphics 41 ms a frame, detail 7 of 7
+2026-12-26 14:16:36 +0000 frame 29400 fire 1215 s level 6 logs 4 broke 0 strength 0.114; put on the screen 29400, sounds 6897, bar: none
+2026-12-26 14:16:46 +0000 frame 29700 fire 1226 s level 6 logs 4 broke 0 strength 0.166; put on the screen 29700, sounds 6990, bar: none
+2026-12-26 14:16:57 +0000 frame 30000 fire 1236 s level 6 logs 4 broke 0 strength 0.181; put on the screen 30000, sounds 7107, bar: none
+2026-12-26 14:17:09 +0000 frame 30300 fire 1248 s level 6 logs 4 broke 0 strength 0.290; put on the screen 30300, sounds 7231, bar: none
+2026-12-26 14:17:23 +0000 frame 30600 fire 1261 s level 6 logs 4 broke 0 strength 0.206; put on the screen 30600, sounds 7383, bar: none
+2026-12-26 14:17:36 +0000 frame 30900 fire 1275 s level 6 logs 4 broke 0 strength 0.211; put on the screen 30900, sounds 7542, bar: none
+2026-12-26 14:17:50 +0000 frame 31200 fire 1289 s level 6 logs 4 broke 0 strength 0.102; put on the screen 31200, sounds 7688, bar: none
+2026-12-26 14:18:02 +0000 frame 31500 fire 1301 s level 6 logs 4 broke 0 strength 0.118; put on the screen 31500, sounds 7816, bar: none
+2026-12-26 14:18:12 +0000 frame 31800 fire 1311 s level 6 logs 4 broke 0 strength 0.206; put on the screen 31800, sounds 7918, bar: none
+2026-12-26 14:18:24 +0000 frame 32100 fire 1322 s level 6 logs 4 broke 0 strength 0.198; put on the screen 32100, sounds 8024, bar: none
+2026-12-26 14:18:39 +0000 frame 32400 fire 1338 s level 6 logs 4 broke 0 strength 0.186; put on the screen 32400, sounds 8178, bar: Fire is lagging: 18 of 30 frames a second, graphics 30 ms a frame, detail 7 of 7
+2026-12-26 14:18:55 +0000 frame 32700 fire 1353 s level 6 logs 4 broke 0 strength 0.190; put on the screen 32700, sounds 8376, bar: none
+2026-12-26 14:19:07 +0000 frame 33000 fire 1365 s level 6 logs 4 broke 0 strength 0.171; put on the screen 33000, sounds 8490, bar: none
+2026-12-26 14:19:18 +0000 frame 33300 fire 1376 s level 6 logs 4 broke 0 strength 0.153; put on the screen 33300, sounds 8622, bar: none
+2026-12-26 14:19:28 +0000 frame 33600 fire 1387 s level 6 logs 4 broke 0 strength 0.214; put on the screen 33600, sounds 8747, bar: none
+2026-12-26 14:19:39 +0000 frame 33900 fire 1397 s level 6 logs 4 broke 0 strength 0.236; put on the screen 33900, sounds 8865, bar: none
+2026-12-26 14:19:50 +0000 frame 34200 fire 1408 s level 6 logs 4 broke 0 strength 0.164; put on the screen 34200, sounds 8980, bar: none
+2026-12-26 14:20:02 +0000 frame 34500 fire 1420 s level 6 logs 4 broke 0 strength 0.167; put on the screen 34500, sounds 9118, bar: none
+2026-12-26 14:20:12 +0000 frame 34800 fire 1430 s level 6 logs 4 broke 0 strength 0.241; put on the screen 34800, sounds 9210, bar: none
+2026-12-26 14:20:24 +0000 frame 35100 fire 1442 s level 6 logs 4 broke 0 strength 0.171; put on the screen 35100, sounds 9339, bar: none
+2026-12-26 14:20:34 +0000 frame 35400 fire 1452 s level 6 logs 4 broke 0 strength 0.310; put on the screen 35400, sounds 9456, bar: none
+2026-12-26 14:20:44 +0000 frame 35700 fire 1462 s level 6 logs 4 broke 0 strength 0.280; put on the screen 35700, sounds 9580, bar: none
+2026-12-26 14:20:55 +0000 frame 36000 fire 1473 s level 6 logs 4 broke 0 strength 0.124; put on the screen 36000, sounds 9679, bar: none
+2026-12-26 14:21:05 +0000 frame 36300 fire 1483 s level 6 logs 4 broke 0 strength 0.182; put on the screen 36300, sounds 9807, bar: none
+2026-12-26 14:21:16 +0000 frame 36600 fire 1494 s level 6 logs 4 broke 0 strength 0.173; put on the screen 36600, sounds 9942, bar: none
+2026-12-26 14:21:28 +0000 frame 36900 fire 1506 s level 6 logs 4 broke 0 strength 0.201; put on the screen 36900, sounds 10090, bar: none
+2026-12-26 14:21:40 +0000 frame 37200 fire 1518 s level 6 logs 4 broke 0 strength 0.343; put on the screen 37200, sounds 10249, bar: none
+2026-12-26 14:21:51 +0000 frame 37500 fire 1529 s level 6 logs 4 broke 0 strength 0.149; put on the screen 37500, sounds 10376, bar: none
+2026-12-26 14:22:01 +0000 frame 37800 fire 1539 s level 6 logs 4 broke 0 strength 0.154; put on the screen 37800, sounds 10501, bar: none
+2026-12-26 14:22:11 +0000 frame 38100 fire 1549 s level 6 logs 4 broke 0 strength 0.393; put on the screen 38100, sounds 10606, bar: none
+2026-12-26 14:22:21 +0000 frame 38400 fire 1559 s level 6 logs 4 broke 0 strength 0.379; put on the screen 38400, sounds 10736, bar: none
+2026-12-26 14:22:31 +0000 frame 38700 fire 1569 s level 6 logs 4 broke 0 strength 0.094; put on the screen 38700, sounds 10891, bar: none
+2026-12-26 14:22:41 +0000 frame 39000 fire 1579 s level 6 logs 4 broke 0 strength 0.260; put on the screen 39000, sounds 11036, bar: none
+2026-12-26 14:22:51 +0000 frame 39300 fire 1589 s level 6 logs 4 broke 0 strength 0.363; put on the screen 39300, sounds 11192, bar: none
+2026-12-26 14:23:01 +0000 frame 39600 fire 1599 s level 6 logs 4 broke 0 strength 0.281; put on the screen 39600, sounds 11328, bar: none
+2026-12-26 14:23:02 +0000 a log thrown at 1600 s
+2026-12-26 14:23:13 +0000 frame 39900 fire 1610 s level 6 logs 5 broke 0 strength 0.109; put on the screen 39900, sounds 11503, bar: none
+2026-12-26 14:23:23 +0000 frame 40200 fire 1620 s level 6 logs 5 broke 0 strength 0.391; put on the screen 40200, sounds 11623, bar: none
+2026-12-26 14:23:33 +0000 frame 40500 fire 1631 s level 6 logs 5 broke 0 strength 0.154; put on the screen 40500, sounds 11761, bar: none
+2026-12-26 14:23:44 +0000 frame 40800 fire 1641 s level 6 logs 5 broke 0 strength 0.345; put on the screen 40800, sounds 11916, bar: none
+2026-12-26 14:23:55 +0000 frame 41100 fire 1652 s level 6 logs 5 broke 0 strength 0.241; put on the screen 41100, sounds 12040, bar: none
+2026-12-26 14:24:05 +0000 frame 41400 fire 1662 s level 6 logs 5 broke 0 strength 0.296; put on the screen 41400, sounds 12216, bar: none
+2026-12-26 14:24:15 +0000 frame 41700 fire 1673 s level 6 logs 5 broke 0 strength 0.413; put on the screen 41700, sounds 12363, bar: none
+2026-12-26 14:24:26 +0000 frame 42000 fire 1684 s level 6 logs 5 broke 0 strength 0.301; put on the screen 42000, sounds 12494, bar: none
+2026-12-26 14:24:36 +0000 frame 42300 fire 1694 s level 6 logs 5 broke 0 strength 0.452; put on the screen 42300, sounds 12627, bar: none
+2026-12-26 14:24:47 +0000 frame 42600 fire 1704 s level 6 logs 5 broke 0 strength 0.370; put on the screen 42600, sounds 12749, bar: none
+2026-12-26 14:24:59 +0000 frame 42900 fire 1716 s level 6 logs 5 broke 0 strength 0.126; put on the screen 42900, sounds 12906, bar: none
+2026-12-26 14:25:10 +0000 frame 43200 fire 1728 s level 6 logs 5 broke 0 strength 0.359; put on the screen 43200, sounds 13072, bar: none
+2026-12-26 14:25:21 +0000 frame 43500 fire 1738 s level 6 logs 5 broke 0 strength 0.330; put on the screen 43500, sounds 13216, bar: none
+2026-12-26 14:25:32 +0000 frame 43800 fire 1749 s level 6 logs 5 broke 0 strength 0.341; put on the screen 43800, sounds 13364, bar: none
+2026-12-26 14:25:42 +0000 frame 44100 fire 1759 s level 6 logs 5 broke 0 strength 0.241; put on the screen 44100, sounds 13493, bar: none
+2026-12-26 14:25:52 +0000 frame 44400 fire 1770 s level 6 logs 5 broke 0 strength 0.531; put on the screen 44400, sounds 13608, bar: none
+2026-12-26 14:26:03 +0000 frame 44700 fire 1780 s level 6 logs 5 broke 0 strength 0.243; put on the screen 44700, sounds 13757, bar: none
+2026-12-26 14:26:14 +0000 frame 45000 fire 1791 s level 6 logs 5 broke 0 strength 0.382; put on the screen 45000, sounds 13941, bar: none
+2026-12-26 14:26:26 +0000 frame 45300 fire 1803 s level 6 logs 5 broke 0 strength 0.374; put on the screen 45300, sounds 14119, bar: none
+2026-12-26 14:26:37 +0000 frame 45600 fire 1814 s level 6 logs 5 broke 0 strength 0.310; put on the screen 45600, sounds 14287, bar: none
+2026-12-26 14:26:49 +0000 frame 45900 fire 1825 s level 6 logs 5 broke 0 strength 0.134; put on the screen 45900, sounds 14445, bar: none
+2026-12-26 14:26:59 +0000 frame 46200 fire 1836 s level 6 logs 5 broke 0 strength 0.468; put on the screen 46200, sounds 14585, bar: none
+2026-12-26 14:27:11 +0000 frame 46500 fire 1848 s level 6 logs 5 broke 0 strength 0.357; put on the screen 46500, sounds 14777, bar: none
+2026-12-26 14:27:21 +0000 frame 46800 fire 1858 s level 6 logs 5 broke 0 strength 0.426; put on the screen 46800, sounds 14950, bar: none
+2026-12-26 14:27:31 +0000 frame 47100 fire 1868 s level 6 logs 5 broke 0 strength 0.224; put on the screen 47100, sounds 15087, bar: none
+2026-12-26 14:27:41 +0000 frame 47400 fire 1878 s level 6 logs 5 broke 0 strength 0.312; put on the screen 47400, sounds 15242, bar: none
+2026-12-26 14:27:51 +0000 frame 47700 fire 1888 s level 6 logs 5 broke 0 strength 0.328; put on the screen 47700, sounds 15389, bar: none
+2026-12-26 14:28:01 +0000 frame 48000 fire 1898 s level 6 logs 5 broke 0 strength 0.316; put on the screen 48000, sounds 15539, bar: none
+2026-12-26 14:28:12 +0000 frame 48300 fire 1909 s level 6 logs 5 broke 0 strength 0.401; put on the screen 48300, sounds 15691, bar: none
+2026-12-26 14:28:22 +0000 frame 48600 fire 1919 s level 6 logs 5 broke 0 strength 0.350; put on the screen 48600, sounds 15821, bar: none
+2026-12-26 14:28:32 +0000 frame 48900 fire 1929 s level 6 logs 5 broke 0 strength 0.249; put on the screen 48900, sounds 15965, bar: none
+2026-12-26 14:28:42 +0000 frame 49200 fire 1939 s level 6 logs 5 broke 0 strength 0.418; put on the screen 49200, sounds 16119, bar: none
+2026-12-26 14:28:55 +0000 frame 49500 fire 1952 s level 6 logs 5 broke 1 strength 0.673; put on the screen 49500, sounds 16335, bar: Fire is lagging: 19 of 30 frames a second, graphics 33 ms a frame, detail 7 of 7
+2026-12-26 14:29:10 +0000 frame 49800 fire 1967 s level 6 logs 5 broke 1 strength 0.219; put on the screen 49800, sounds 16566, bar: Fire is lagging: 18 of 30 frames a second, graphics 33 ms a frame, detail 7 of 7
+2026-12-26 14:29:22 +0000 frame 50100 fire 1979 s level 6 logs 5 broke 1 strength 0.206; put on the screen 50100, sounds 16750, bar: none
+2026-12-26 14:29:33 +0000 frame 50400 fire 1989 s level 6 logs 5 broke 1 strength 0.400; put on the screen 50400, sounds 16906, bar: none
+2026-12-26 14:29:44 +0000 a log thrown at 2000 s
+2026-12-26 14:29:46 +0000 frame 50700 fire 2002 s level 6 logs 6 broke 1 strength 0.496; put on the screen 50700, sounds 17120, bar: none
+2026-12-26 14:30:01 +0000 frame 51000 fire 2017 s level 6 logs 6 broke 1 strength 0.291; put on the screen 51000, sounds 17354, bar: Fire is lagging: 17 of 30 frames a second, graphics 35 ms a frame, detail 7 of 7
+2026-12-26 14:30:15 +0000 frame 51300 fire 2031 s level 6 logs 6 broke 1 strength 0.394; put on the screen 51300, sounds 17609, bar: none
+2026-12-26 14:30:28 +0000 frame 51600 fire 2044 s level 6 logs 6 broke 1 strength 0.403; put on the screen 51600, sounds 17835, bar: none
+2026-12-26 14:30:39 +0000 frame 51900 fire 2054 s level 6 logs 6 broke 1 strength 0.382; put on the screen 51900, sounds 18019, bar: none
+2026-12-26 14:30:49 +0000 frame 52200 fire 2064 s level 6 logs 6 broke 1 strength 0.299; put on the screen 52200, sounds 18186, bar: none
+2026-12-26 14:30:59 +0000 frame 52500 fire 2075 s level 6 logs 6 broke 1 strength 0.575; put on the screen 52500, sounds 18373, bar: none
+2026-12-26 14:31:11 +0000 frame 52800 fire 2086 s level 6 logs 6 broke 1 strength 0.333; put on the screen 52800, sounds 18528, bar: none
+2026-12-26 14:31:26 +0000 frame 53100 fire 2101 s level 6 logs 6 broke 1 strength 0.475; put on the screen 53100, sounds 18808, bar: Fire is lagging: 16 of 30 frames a second, graphics 37 ms a frame, detail 7 of 7
+2026-12-26 14:31:42 +0000 frame 53400 fire 2117 s level 6 logs 6 broke 1 strength 0.195; put on the screen 53400, sounds 19080, bar: Fire is lagging: 17 of 30 frames a second, graphics 33 ms a frame, detail 7 of 7
+2026-12-26 14:31:55 +0000 frame 53700 fire 2130 s level 6 logs 6 broke 1 strength 0.642; put on the screen 53700, sounds 19297, bar: none
+2026-12-26 14:32:05 +0000 frame 54000 fire 2140 s level 6 logs 6 broke 1 strength 0.687; put on the screen 54000, sounds 19477, bar: none
+2026-12-26 14:32:18 +0000 frame 54300 fire 2152 s level 6 logs 6 broke 1 strength 0.413; put on the screen 54300, sounds 19689, bar: none
+2026-12-26 14:32:31 +0000 frame 54600 fire 2165 s level 6 logs 6 broke 1 strength 0.724; put on the screen 54600, sounds 19927, bar: none
+2026-12-26 14:32:44 +0000 frame 54900 fire 2179 s level 6 logs 6 broke 1 strength 0.480; put on the screen 54900, sounds 20142, bar: none
+2026-12-26 14:32:58 +0000 frame 55200 fire 2192 s level 6 logs 6 broke 1 strength 0.556; put on the screen 55200, sounds 20355, bar: Fire is lagging: 19 of 30 frames a second, graphics 31 ms a frame, detail 7 of 7
+2026-12-26 14:33:08 +0000 frame 55500 fire 2202 s level 6 logs 6 broke 1 strength 0.434; put on the screen 55500, sounds 20541, bar: none
+2026-12-26 14:33:18 +0000 frame 55800 fire 2212 s level 6 logs 6 broke 1 strength 0.505; put on the screen 55800, sounds 20720, bar: none
+2026-12-26 14:33:29 +0000 frame 56100 fire 2224 s level 6 logs 6 broke 1 strength 0.401; put on the screen 56100, sounds 20923, bar: none
+2026-12-26 14:33:41 +0000 frame 56400 fire 2236 s level 6 logs 6 broke 1 strength 0.748; put on the screen 56400, sounds 21143, bar: none
+2026-12-26 14:33:55 +0000 frame 56700 fire 2249 s level 6 logs 6 broke 1 strength 0.524; put on the screen 56700, sounds 21396, bar: none
+2026-12-26 14:34:14 +0000 frame 57000 fire 2267 s level 6 logs 6 broke 1 strength 0.262; put on the screen 57000, sounds 21749, bar: Fire is lagging: 14 of 30 frames a second, graphics 40 ms a frame, detail 7 of 7
+2026-12-26 14:34:31 +0000 frame 57300 fire 2283 s level 6 logs 6 broke 1 strength 0.411; put on the screen 57300, sounds 21999, bar: none
+2026-12-26 14:34:46 +0000 frame 57600 fire 2298 s level 6 logs 6 broke 1 strength 0.544; put on the screen 57600, sounds 22265, bar: Fire is lagging: 17 of 30 frames a second, graphics 34 ms a frame, detail 7 of 7
+2026-12-26 14:34:58 +0000 frame 57900 fire 2310 s level 6 logs 6 broke 1 strength 0.428; put on the screen 57900, sounds 22480, bar: none
+2026-12-26 14:35:12 +0000 frame 58200 fire 2324 s level 6 logs 6 broke 1 strength 0.892; put on the screen 58200, sounds 22734, bar: none
+2026-12-26 14:35:26 +0000 frame 58500 fire 2338 s level 6 logs 6 broke 1 strength 0.598; put on the screen 58500, sounds 23028, bar: Fire is lagging: 16 of 30 frames a second, graphics 35 ms a frame, detail 7 of 7
+2026-12-26 14:35:45 +0000 frame 58800 fire 2356 s level 6 logs 6 broke 1 strength 0.344; put on the screen 58800, sounds 23368, bar: Fire is lagging: 13 of 30 frames a second, graphics 45 ms a frame, detail 7 of 7
+2026-12-26 14:35:57 +0000 frame 59100 fire 2367 s level 6 logs 6 broke 1 strength 0.713; put on the screen 59100, sounds 23606, bar: none
+2026-12-26 14:36:08 +0000 frame 59400 fire 2378 s level 6 logs 6 broke 1 strength 0.413; put on the screen 59400, sounds 23794, bar: none
+2026-12-26 14:36:19 +0000 frame 59700 fire 2389 s level 6 logs 6 broke 1 strength 0.365; put on the screen 59700, sounds 24009, bar: none
+2026-12-26 14:36:30 +0000 a log thrown at 2400 s
+2026-12-26 14:36:32 +0000 frame 60000 fire 2402 s level 6 logs 7 broke 1 strength 0.684; put on the screen 60000, sounds 24254, bar: Fire is lagging: 11 of 30 frames a second, graphics 69 ms a frame, detail 7 of 7
+2026-12-26 14:36:48 +0000 frame 60300 fire 2417 s level 6 logs 7 broke 1 strength 0.784; put on the screen 60300, sounds 24570, bar: none
+2026-12-26 14:37:02 +0000 frame 60600 fire 2431 s level 6 logs 7 broke 1 strength 0.704; put on the screen 60600, sounds 24812, bar: none
+2026-12-26 14:37:15 +0000 frame 60900 fire 2444 s level 6 logs 7 broke 1 strength 0.575; put on the screen 60900, sounds 25052, bar: none
+2026-12-26 14:37:31 +0000 frame 61200 fire 2459 s level 6 logs 7 broke 1 strength 0.377; put on the screen 61200, sounds 25333, bar: Fire is lagging: 16 of 30 frames a second, graphics 39 ms a frame, detail 7 of 7
+2026-12-26 14:37:50 +0000 frame 61500 fire 2477 s level 6 logs 7 broke 1 strength 0.785; put on the screen 61500, sounds 25652, bar: Fire is lagging: 15 of 30 frames a second, graphics 33 ms a frame, detail 7 of 7
+2026-12-26 14:38:06 +0000 frame 61800 fire 2493 s level 6 logs 7 broke 1 strength 0.498; put on the screen 61800, sounds 25947, bar: Fire is lagging: 15 of 30 frames a second, graphics 40 ms a frame, detail 7 of 7
+2026-12-26 14:38:24 +0000 frame 62100 fire 2511 s level 6 logs 7 broke 1 strength 0.811; put on the screen 62100, sounds 26305, bar: none
+2026-12-26 14:38:42 +0000 frame 62400 fire 2528 s level 6 logs 7 broke 1 strength 0.437; put on the screen 62400, sounds 26614, bar: none
+2026-12-26 14:38:59 +0000 frame 62700 fire 2544 s level 6 logs 7 broke 1 strength 0.351; put on the screen 62700, sounds 26941, bar: none
+2026-12-26 14:39:14 +0000 frame 63000 fire 2559 s level 6 logs 7 broke 1 strength 0.696; put on the screen 63000, sounds 27174, bar: none
+2026-12-26 14:39:29 +0000 frame 63300 fire 2574 s level 6 logs 7 broke 1 strength 0.425; put on the screen 63300, sounds 27449, bar: Fire is lagging: 18 of 30 frames a second, graphics 31 ms a frame, detail 7 of 7
+2026-12-26 14:39:43 +0000 frame 63600 fire 2587 s level 6 logs 7 broke 1 strength 0.580; put on the screen 63600, sounds 27717, bar: none
+2026-12-26 14:39:56 +0000 frame 63900 fire 2600 s level 6 logs 7 broke 1 strength 0.763; put on the screen 63900, sounds 27978, bar: none
+2026-12-26 14:40:07 +0000 frame 64200 fire 2611 s level 6 logs 7 broke 1 strength 0.470; put on the screen 64200, sounds 28202, bar: none
+2026-12-26 14:40:18 +0000 frame 64500 fire 2622 s level 6 logs 7 broke 1 strength 0.643; put on the screen 64500, sounds 28460, bar: none
+2026-12-26 14:40:29 +0000 frame 64800 fire 2633 s level 6 logs 7 broke 1 strength 0.545; put on the screen 64800, sounds 28664, bar: none
+2026-12-26 14:40:40 +0000 frame 65100 fire 2644 s level 6 logs 7 broke 1 strength 0.569; put on the screen 65100, sounds 28896, bar: none
+2026-12-26 14:40:59 +0000 frame 65400 fire 2662 s level 6 logs 7 broke 1 strength 0.507; put on the screen 65400, sounds 29246, bar: Fire is lagging: 18 of 30 frames a second, graphics 33 ms a frame, detail 7 of 7
+2026-12-26 14:41:14 +0000 frame 65700 fire 2677 s level 6 logs 7 broke 1 strength 0.734; put on the screen 65700, sounds 29549, bar: Fire is lagging: 16 of 30 frames a second, graphics 35 ms a frame, detail 7 of 7
+2026-12-26 14:41:31 +0000 frame 66000 fire 2693 s level 6 logs 7 broke 1 strength 0.528; put on the screen 66000, sounds 29853, bar: Fire is lagging: 17 of 30 frames a second, graphics 34 ms a frame, detail 7 of 7
+2026-12-26 14:41:45 +0000 frame 66300 fire 2706 s level 6 logs 7 broke 1 strength 0.604; put on the screen 66300, sounds 30110, bar: none
+2026-12-26 14:41:58 +0000 frame 66600 fire 2719 s level 6 logs 7 broke 1 strength 0.563; put on the screen 66600, sounds 30396, bar: none
+2026-12-26 14:42:10 +0000 frame 66900 fire 2731 s level 6 logs 7 broke 1 strength 0.702; put on the screen 66900, sounds 30643, bar: none
+2026-12-26 14:42:27 +0000 frame 67200 fire 2747 s level 6 logs 7 broke 1 strength 0.643; put on the screen 67200, sounds 30910, bar: Fire is lagging: 16 of 30 frames a second, graphics 36 ms a frame, detail 7 of 7
+2026-12-26 14:42:42 +0000 frame 67500 fire 2761 s level 6 logs 7 broke 1 strength 0.533; put on the screen 67500, sounds 31191, bar: none
+2026-12-26 14:42:55 +0000 frame 67800 fire 2775 s level 6 logs 7 broke 1 strength 0.832; put on the screen 67800, sounds 31490, bar: Fire is lagging: 18 of 30 frames a second, graphics 32 ms a frame, detail 7 of 7
+2026-12-26 14:43:06 +0000 frame 68100 fire 2785 s level 6 logs 7 broke 1 strength 0.614; put on the screen 68100, sounds 31734, bar: none
+2026-12-26 14:43:17 +0000 frame 68400 fire 2796 s level 6 logs 7 broke 1 strength 0.402; put on the screen 68400, sounds 31986, bar: none
+2026-12-26 14:43:21 +0000 a log thrown at 2800 s
+2026-12-26 14:43:27 +0000 frame 68700 fire 2806 s level 6 logs 7 broke 1 strength 0.629; put on the screen 68700, sounds 32203, bar: none
+2026-12-26 14:43:38 +0000 frame 69000 fire 2817 s level 6 logs 7 broke 1 strength 0.371; put on the screen 69000, sounds 32418, bar: none
+2026-12-26 14:43:49 +0000 frame 69300 fire 2828 s level 6 logs 7 broke 1 strength 0.431; put on the screen 69300, sounds 32644, bar: none
+2026-12-26 14:44:00 +0000 frame 69600 fire 2839 s level 6 logs 7 broke 1 strength 0.462; put on the screen 69600, sounds 32882, bar: none
+2026-12-26 14:44:12 +0000 frame 69900 fire 2850 s level 6 logs 7 broke 1 strength 0.766; put on the screen 69900, sounds 33144, bar: none
+2026-12-26 14:44:23 +0000 frame 70200 fire 2862 s level 6 logs 7 broke 1 strength 0.634; put on the screen 70200, sounds 33415, bar: none
+2026-12-26 14:44:38 +0000 frame 70500 fire 2876 s level 6 logs 7 broke 1 strength 0.805; put on the screen 70500, sounds 33680, bar: Fire is lagging: 20 of 30 frames a second, graphics 31 ms a frame, detail 7 of 7
+2026-12-26 14:44:55 +0000 frame 70800 fire 2893 s level 6 logs 7 broke 2 strength 0.593; put on the screen 70800, sounds 34063, bar: Fire is lagging: 13 of 30 frames a second, graphics 52 ms a frame, detail 7 of 7
+2026-12-26 14:45:09 +0000 frame 71100 fire 2907 s level 6 logs 7 broke 2 strength 0.778; put on the screen 71100, sounds 34358, bar: none
+2026-12-26 14:45:22 +0000 frame 71400 fire 2920 s level 6 logs 7 broke 2 strength 0.676; put on the screen 71400, sounds 34622, bar: none
+2026-12-26 14:45:37 +0000 frame 71700 fire 2935 s level 6 logs 7 broke 2 strength 0.464; put on the screen 71700, sounds 34916, bar: none
+2026-12-26 14:45:52 +0000 frame 72000 fire 2949 s level 6 logs 7 broke 2 strength 0.726; put on the screen 72000, sounds 35230, bar: Fire is lagging: 17 of 30 frames a second, graphics 33 ms a frame, detail 7 of 7
+2026-12-26 14:46:06 +0000 frame 72300 fire 2964 s level 6 logs 7 broke 2 strength 0.453; put on the screen 72300, sounds 35506, bar: Fire is lagging: 18 of 30 frames a second, graphics 33 ms a frame, detail 7 of 7
+2026-12-26 14:46:20 +0000 frame 72600 fire 2977 s level 6 logs 7 broke 2 strength 0.622; put on the screen 72600, sounds 35773, bar: none
+2026-12-26 14:46:33 +0000 frame 72900 fire 2990 s level 6 logs 7 broke 2 strength 0.779; put on the screen 72900, sounds 36020, bar: none
+2026-12-26 14:46:45 +0000 frame 73200 fire 3003 s level 6 logs 7 broke 2 strength 0.471; put on the screen 73200, sounds 36219, bar: none
+2026-12-26 14:46:57 +0000 frame 73500 fire 3014 s level 6 logs 7 broke 2 strength 0.565; put on the screen 73500, sounds 36464, bar: none
+2026-12-26 14:47:09 +0000 frame 73800 fire 3026 s level 6 logs 7 broke 2 strength 0.448; put on the screen 73800, sounds 36702, bar: none
+2026-12-26 14:47:26 +0000 frame 74100 fire 3042 s level 6 logs 7 broke 3 strength 0.323; put on the screen 74100, sounds 37013, bar: Fire is lagging: 18 of 30 frames a second, graphics 36 ms a frame, detail 7 of 7
+2026-12-26 14:47:38 +0000 frame 74400 fire 3055 s level 6 logs 7 broke 3 strength 0.393; put on the screen 74400, sounds 37294, bar: none
+2026-12-26 14:47:50 +0000 frame 74700 fire 3067 s level 6 logs 7 broke 3 strength 0.502; put on the screen 74700, sounds 37547, bar: none
+2026-12-26 14:48:03 +0000 frame 75000 fire 3079 s level 6 logs 7 broke 3 strength 0.436; put on the screen 75000, sounds 37775, bar: none
+2026-12-26 14:48:14 +0000 frame 75300 fire 3090 s level 6 logs 7 broke 3 strength 0.468; put on the screen 75300, sounds 37996, bar: none
+2026-12-26 14:48:24 +0000 frame 75600 fire 3101 s level 6 logs 7 broke 3 strength 0.496; put on the screen 75600, sounds 38182, bar: none
+2026-12-26 14:48:38 +0000 frame 75900 fire 3114 s level 6 logs 7 broke 3 strength 0.640; put on the screen 75900, sounds 38449, bar: none
+2026-12-26 14:48:51 +0000 frame 76200 fire 3128 s level 6 logs 7 broke 3 strength 0.582; put on the screen 76200, sounds 38713, bar: Fire is lagging: 21 of 30 frames a second, graphics 27 ms a frame, detail 7 of 7
+2026-12-26 14:49:10 +0000 frame 76500 fire 3144 s level 6 logs 7 broke 3 strength 0.557; put on the screen 76500, sounds 39025, bar: none
+2026-12-26 14:49:27 +0000 frame 76800 fire 3161 s level 6 logs 7 broke 3 strength 0.580; put on the screen 76800, sounds 39363, bar: none
+2026-12-26 14:49:43 +0000 frame 77100 fire 3176 s level 6 logs 7 broke 3 strength 0.535; put on the screen 77100, sounds 39662, bar: Fire is lagging: 19 of 30 frames a second, graphics 29 ms a frame, detail 7 of 7
+2026-12-26 14:50:08 +0000 frame 77400 fire 3197 s level 6 logs 7 broke 3 strength 0.476; put on the screen 77400, sounds 40013, bar: Fire is lagging: 17 of 30 frames a second, graphics 36 ms a frame, detail 7 of 7
+2026-12-26 14:50:11 +0000 a log thrown at 3200 s
+2026-12-26 14:50:24 +0000 frame 77700 fire 3213 s level 6 logs 8 broke 3 strength 0.498; put on the screen 77700, sounds 40326, bar: Fire is lagging: 17 of 30 frames a second, graphics 33 ms a frame, detail 7 of 7
+2026-12-26 14:50:39 +0000 frame 78000 fire 3227 s level 6 logs 8 broke 3 strength 0.603; put on the screen 78000, sounds 40616, bar: Fire is lagging: 19 of 30 frames a second, graphics 32 ms a frame, detail 7 of 7
+2026-12-26 14:50:53 +0000 frame 78300 fire 3241 s level 6 logs 8 broke 3 strength 0.639; put on the screen 78300, sounds 40871, bar: none
+2026-12-26 14:51:08 +0000 frame 78600 fire 3256 s level 6 logs 8 broke 3 strength 0.511; put on the screen 78600, sounds 41121, bar: none
+2026-12-26 14:51:19 +0000 frame 78900 fire 3267 s level 6 logs 8 broke 3 strength 0.732; put on the screen 78900, sounds 41337, bar: none
+2026-12-26 14:51:34 +0000 frame 79200 fire 3281 s level 6 logs 8 broke 3 strength 0.598; put on the screen 79200, sounds 41604, bar: Fire is lagging: 13 of 30 frames a second, graphics 56 ms a frame, detail 7 of 7
+2026-12-26 14:51:45 +0000 frame 79500 fire 3292 s level 6 logs 8 broke 3 strength 0.580; put on the screen 79500, sounds 41820, bar: none
+2026-12-26 14:51:59 +0000 frame 79800 fire 3306 s level 6 logs 8 broke 3 strength 0.375; put on the screen 79800, sounds 42073, bar: none
+2026-12-26 14:52:12 +0000 frame 80100 fire 3319 s level 6 logs 8 broke 3 strength 0.700; put on the screen 80100, sounds 42305, bar: none
+2026-12-26 14:52:27 +0000 frame 80400 fire 3333 s level 6 logs 8 broke 3 strength 0.623; put on the screen 80400, sounds 42545, bar: none
+2026-12-26 14:52:43 +0000 frame 80700 fire 3349 s level 6 logs 7 broke 2 strength 0.561; put on the screen 80700, sounds 42832, bar: none
+2026-12-26 14:52:59 +0000 frame 81000 fire 3365 s level 6 logs 7 broke 2 strength 0.498; put on the screen 81000, sounds 43098, bar: none
+2026-12-26 14:53:14 +0000 frame 81300 fire 3379 s level 6 logs 7 broke 2 strength 0.656; put on the screen 81300, sounds 43363, bar: none
+2026-12-26 14:53:24 +0000 frame 81600 fire 3390 s level 6 logs 7 broke 2 strength 0.712; put on the screen 81600, sounds 43541, bar: none
+2026-12-26 14:53:36 +0000 frame 81900 fire 3401 s level 6 logs 7 broke 2 strength 0.269; put on the screen 81900, sounds 43754, bar: none
+2026-12-26 14:53:50 +0000 frame 82200 fire 3415 s level 6 logs 7 broke 2 strength 0.569; put on the screen 82200, sounds 44033, bar: none
+2026-12-26 14:54:01 +0000 frame 82500 fire 3426 s level 6 logs 7 broke 2 strength 0.533; put on the screen 82500, sounds 44252, bar: none
+2026-12-26 14:54:11 +0000 frame 82800 fire 3436 s level 6 logs 7 broke 2 strength 0.552; put on the screen 82800, sounds 44429, bar: none
+2026-12-26 14:54:21 +0000 frame 83100 fire 3446 s level 6 logs 7 broke 2 strength 0.776; put on the screen 83100, sounds 44640, bar: none
+2026-12-26 14:54:32 +0000 frame 83400 fire 3457 s level 6 logs 7 broke 2 strength 0.455; put on the screen 83400, sounds 44862, bar: none
+2026-12-26 14:54:45 +0000 frame 83700 fire 3470 s level 6 logs 7 broke 2 strength 0.346; put on the screen 83700, sounds 45100, bar: none
+2026-12-26 14:55:04 +0000 frame 84000 fire 3487 s level 6 logs 7 broke 2 strength 0.337; put on the screen 84000, sounds 45422, bar: none
+2026-12-26 14:55:21 +0000 frame 84300 fire 3503 s level 6 logs 7 broke 2 strength 0.415; put on the screen 84300, sounds 45725, bar: none
+2026-12-26 14:55:33 +0000 frame 84600 fire 3515 s level 6 logs 7 broke 2 strength 0.349; put on the screen 84600, sounds 45933, bar: none
+2026-12-26 14:55:43 +0000 frame 84900 fire 3525 s level 6 logs 7 broke 2 strength 0.437; put on the screen 84900, sounds 46138, bar: none
+2026-12-26 14:55:54 +0000 frame 85200 fire 3536 s level 6 logs 7 broke 2 strength 0.427; put on the screen 85200, sounds 46335, bar: none
+2026-12-26 14:56:04 +0000 frame 85500 fire 3546 s level 6 logs 7 broke 2 strength 0.398; put on the screen 85500, sounds 46553, bar: none
+2026-12-26 14:56:15 +0000 frame 85800 fire 3557 s level 6 logs 7 broke 2 strength 0.370; put on the screen 85800, sounds 46727, bar: none
+2026-12-26 14:56:32 +0000 frame 86100 fire 3574 s level 6 logs 7 broke 2 strength 0.824; put on the screen 86100, sounds 47079, bar: Fire is lagging: 16 of 30 frames a second, graphics 37 ms a frame, detail 7 of 7

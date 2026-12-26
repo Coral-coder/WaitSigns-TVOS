@@ -1,0 +1,111 @@
+13:44:55 a03bcdb Check: the last form of both fixes, compiled, in the app and on the clock [skip ci] Xcode 27.3 Build version 27C47  27.0.1 Apple M1 (Virtual)
+13:45:22 Metal compiler: Apple metal version 32023.928 (metalfe-32023.928.1)
+13:45:34 compiled for sim: 189834
+13:45:36 compiled for tv: 189322
+13:46:09 timed
+13:46:11 34 patched 0
+13:47:31 booted
+13:47:45 compiled for sim: 189834
+13:47:52 xcodegen /opt/homebrew/bin/xcodegen
+13:49:35 app built 0
+13:49:50 installed 0
+13:50:01 launched SIMCTL_CHILD_DEAD=20 SIMCTL_CHILD_TOSS=30 0
+13:50:05 yulelog: {"shows":[],"transmitter":{"ready":false
+13:50:21 dead-1: moved 5.55 30.0%, memory 276 MB
+13:50:37 dead-2: moved 6.82 26.9%, memory 278 MB
+13:50:49 dead-3: moved 11.00 52.5%, memory 285 MB
+13:51:04 dead-4: moved 5.42 17.1%, memory 258 MB
+13:51:16 dead-5: moved 6.31 24.0%, memory 252 MB
+13:51:22 launched SIMCTL_CHILD_DEAD=15 SIMCTL_CHILD_KEEPS=1 0
+13:51:25 yulelog: {"freeBytes":43223830528,"videoReady":[]
+13:51:40 keeps-1: moved 3.26 7.4%, memory 243 MB
+13:51:55 keeps-2: moved 10.55 45.2%, memory 244 MB
+13:52:10 keeps-3: moved 0.00 0.0%, memory 242 MB
+13:52:26 keeps-4: moved 0.00 0.0%, memory 237 MB
+13:52:32 launched SIMCTL_CHILD_AGE=3700 A=1 0
+13:52:34 yulelog: {"route":"yulelog","shows":[],"defaultPa
+13:52:42 low-10: moved 1.56 4.3%, memory 327 MB
+13:52:51 low-11: moved 4.39 13.2%, memory 245 MB
+13:53:02 low-12: moved 1.35 3.2%, memory 245 MB
+13:53:12 low-13: moved 1.26 3.0%, memory 245 MB
+13:53:22 low-14: moved 5.03 16.1%, memory 245 MB
+13:53:32 low-15: moved 0.66 1.1%, memory 245 MB
+13:53:45 low-16: moved 0.89 1.6%, memory 245 MB
+13:53:55 low-17: moved 0.33 0.6%, memory 245 MB
+13:54:06 low-18: moved 0.43 0.8%, memory 245 MB
+13:54:15 low-19: moved 0.82 0.9%, memory 245 MB
+13:54:23 low-20: moved 0.51 0.7%, memory 245 MB
+13:54:32 low-21: moved 0.45 0.6%, memory 245 MB
+13:54:41 low-22: moved 0.96 2.3%, memory 245 MB
+13:54:50 low-23: moved 0.73 1.1%, memory 245 MB
+13:55:03 low-24: moved 1.01 1.2%, memory 245 MB
+13:55:13 low-25: moved 0.86 1.1%, memory 245 MB
+13:55:22 low-26: moved 0.48 0.5%, memory 245 MB
+13:55:30 low-27: moved 0.36 0.4%, memory 245 MB
+13:55:38 launched SIMCTL_CHILD_TOSS=400 A=1 0
+13:55:41 yulelog: {"defaultParks":["75ea578a-adc8-4116-a54
+13:56:35 long-01-0m: moved 4.37 13.2%, memory 244 MB
+13:57:37 long-02-1m: moved 3.83 10.4%, memory 245 MB
+13:58:43 long-03-2m: moved 3.24 10.2%, memory 237 MB
+13:59:38 long-04-3m: moved 4.88 14.7%, memory 237 MB
+14:00:34 long-05-4m: moved 7.39 26.3%, memory 237 MB
+14:01:30 long-06-5m: moved 4.06 8.5%, memory 237 MB
+14:02:24 long-07-6m: moved 4.42 8.9%, memory 238 MB
+14:03:20 long-08-7m: moved 6.36 25.3%, memory 238 MB
+14:04:19 long-09-8m: moved 7.69 30.1%, memory 238 MB
+14:05:19 long-10-9m: moved 8.65 33.5%, memory 238 MB
+14:06:16 long-11-10m: moved 6.43 25.3%, memory 238 MB
+14:07:10 long-12-11m: moved 8.89 32.7%, memory 238 MB
+14:08:10 long-13-12m: moved 6.70 24.6%, memory 238 MB
+14:09:08 long-14-13m: moved 6.52 21.5%, memory 238 MB
+14:10:07 long-15-14m: moved 8.71 26.0%, memory 238 MB
+14:11:05 long-16-15m: moved 6.70 15.9%, memory 238 MB
+14:12:05 long-17-16m: moved 11.79 40.5%, memory 238 MB
+14:13:01 long-18-17m: moved 8.30 28.1%, memory 238 MB
+14:13:56 long-19-18m: moved 7.74 21.4%, memory 238 MB
+14:14:54 long-20-19m: moved 12.67 53.1%, memory 238 MB
+14:15:51 long-21-20m: moved 11.49 45.5%, memory 238 MB
+14:16:49 long-22-21m: moved 7.33 16.9%, memory 238 MB
+14:17:47 long-23-22m: moved 9.26 35.6%, memory 238 MB
+14:18:47 long-24-22m: moved 11.69 38.7%, memory 238 MB
+14:19:42 long-25-23m: moved 9.49 28.1%, memory 238 MB
+14:20:39 long-26-24m: moved 9.18 33.8%, memory 238 MB
+14:21:35 long-27-25m: moved 8.06 20.2%, memory 238 MB
+14:22:31 long-28-26m: moved 20.48 69.3%, memory 238 MB
+14:23:26 long-29-27m: moved 10.28 33.8%, memory 238 MB
+14:24:21 long-30-28m: moved 9.19 22.1%, memory 238 MB
+14:25:17 long-31-29m: moved 8.94 32.6%, memory 238 MB
+14:26:17 long-32-30m: moved 14.82 56.9%, memory 238 MB
+14:27:14 long-33-31m: moved 6.61 17.0%, memory 238 MB
+14:28:08 long-34-32m: moved 8.56 28.1%, memory 238 MB
+14:29:08 long-35-33m: moved 13.44 52.3%, memory 239 MB
+14:30:08 long-36-34m: moved 12.66 39.4%, memory 239 MB
+14:31:04 long-37-35m: moved 12.11 39.1%, memory 239 MB
+14:31:58 long-38-36m: moved 12.32 27.7%, memory 239 MB
+14:32:53 long-39-37m: moved 12.66 40.1%, memory 239 MB
+14:33:49 long-40-38m: moved 12.22 28.1%, memory 239 MB
+14:34:47 long-41-39m: moved 14.77 43.4%, memory 239 MB
+14:35:46 long-42-39m: moved 12.37 31.4%, memory 226 MB
+14:36:42 long-43-40m: moved 14.45 41.6%, memory 226 MB
+14:37:38 long-44-41m: moved 12.59 44.5%, memory 226 MB
+14:38:35 long-45-42m: moved 12.23 36.3%, memory 226 MB
+14:39:30 long-46-43m: moved 19.85 60.3%, memory 226 MB
+14:40:24 long-47-44m: moved 13.09 51.5%, memory 226 MB
+14:41:19 long-48-45m: moved 10.92 41.8%, memory 226 MB
+14:42:19 long-49-46m: moved 13.39 39.5%, memory 226 MB
+14:43:16 long-50-47m: moved 14.03 49.3%, memory 226 MB
+14:44:14 long-51-48m: moved 15.88 53.0%, memory 226 MB
+14:45:11 long-52-49m: moved 16.93 49.0%, memory 226 MB
+14:46:12 long-53-50m: moved 18.21 57.6%, memory 226 MB
+14:47:08 long-54-51m: moved 12.49 31.6%, memory 226 MB
+14:48:03 long-55-52m: moved 13.23 35.7%, memory 226 MB
+14:49:00 long-56-53m: moved 12.23 30.6%, memory 226 MB
+14:49:58 long-57-54m: moved 14.75 38.3%, memory 226 MB
+14:50:55 long-58-55m: moved 13.84 45.1%, memory 226 MB
+14:51:51 long-59-56m: moved 15.80 45.8%, memory 226 MB
+14:52:49 long-60-57m: moved 12.15 27.8%, memory 226 MB
+14:53:46 long-61-58m: moved 14.27 33.5%, memory 226 MB
+14:54:43 long-62-58m: moved 11.55 29.6%, memory 226 MB
+14:55:38 long-63-59m: moved 11.34 31.9%, memory 226 MB
+14:56:39 long-64-60m: moved 10.87 26.9%, memory 226 MB
+14:56:52 all done
