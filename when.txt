@@ -1,0 +1,36 @@
+12:44:09 b542963 Check: the fixed app on the clock, logs thrown now and then [skip ci] Xcode 27.3 Build version 27C47  27.0.1 Apple M1 (Virtual)
+12:44:40 Metal compiler: Apple metal version 32023.928 (metalfe-32023.928.1)
+12:44:45 34 patched 0
+12:46:17 booted
+12:46:37 xcodegen /opt/homebrew/bin/xcodegen
+12:46:42 compiled for sim: 189386
+12:49:04 app built 0
+12:49:17 installed 0
+12:49:26 launched SIMCTL_CHILD_TOSS=400 A=1 0
+12:49:31 yulelog: {"shows":[],"photos":[],"freeBytes":4332
+12:50:30 long-01-0m: moved 9.53 36.5%, memory 233 MB
+12:51:35 long-02-1m: moved 6.07 23.0%, memory 233 MB
+12:52:35 long-03-2m: moved 5.07 11.2%, memory 233 MB
+12:53:30 long-04-3m: moved 5.89 24.5%, memory 233 MB
+12:54:27 long-05-4m: moved 5.43 19.5%, memory 233 MB
+12:55:28 long-06-5m: moved 4.46 10.2%, memory 233 MB
+12:56:29 long-07-6m: moved 5.52 16.6%, memory 235 MB
+12:57:26 long-08-7m: moved 5.63 15.1%, memory 238 MB
+12:58:28 long-09-8m: moved 8.22 32.1%, memory 238 MB
+12:59:28 long-10-9m: moved 6.65 23.3%, memory 222 MB
+13:00:23 long-11-10m: moved 4.09 8.2%, memory 222 MB
+13:01:16 long-12-11m: moved 4.36 9.6%, memory 224 MB
+13:02:19 long-13-12m: moved 5.50 17.0%, memory 225 MB
+13:03:15 long-14-13m: moved 7.26 25.6%, memory 224 MB
+13:04:11 long-15-14m: moved 7.16 26.5%, memory 224 MB
+13:05:08 long-16-15m: moved 5.64 15.7%, memory 225 MB
+13:06:03 long-17-16m: moved 6.36 17.1%, memory 225 MB
+13:06:56 long-18-17m: moved 9.03 31.2%, memory 225 MB
+13:07:53 long-19-18m: moved 9.32 33.1%, memory 225 MB
+13:08:50 long-20-19m: moved 9.93 38.4%, memory 225 MB
+13:09:52 long-21-20m: moved 9.86 33.8%, memory 225 MB
+13:10:49 long-22-21m: moved 8.29 25.4%, memory 225 MB
+13:11:49 long-23-22m: moved 8.81 24.7%, memory 225 MB
+13:12:45 long-24-23m: moved 11.69 43.7%, memory 225 MB
+13:13:42 long-25-24m: moved 10.30 28.1%, memory 225 MB
+13:14:38 long-26-25m: moved 12.59 46.4%, memory 225 MB
