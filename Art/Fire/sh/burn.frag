@@ -47,6 +47,16 @@ void main() {
     fuel = mix(fuel, 0.75 + 0.55 * jets, blend);
     heat = mix(heat, 0.74 - 0.34 * jets, blend);
 
+    // Who lives in the embers gives off a little of his own, and is nothing else: a small flame before the coals.
+    float his = smoothstep(0.05, 0.40, imp[0].z) * step(1.5, now.z);
+    if (his > 0.01) {
+        // Fed all through, wide below and drawn to a point, or the draught along the hearth would carry him off from round his eyes.
+        vec2 d = BOX_AT + m - imp[0].xy; d.x += 0.006 * sin(now.x * 3.1) * d.y / 0.03;
+        float y = d.y / (0.052 * imp[0].z * (1.0 + 0.35 * imp[0].w)), wide = 0.035 * mix(0.75, 1.0, imp[0].z) * sqrt(max(1.0 - y, 0.0)) * smoothstep(-0.10, 0.22, y);
+        float k = smoothstep(0.004, -0.007, abs(d.x) - wide) * min(1.0, dt * 40.0) * his;
+        fuel = mix(fuel, 0.58, k); heat = mix(heat, mix(0.53, 0.66, smoothstep(0.35, 0.95, y)), k);
+    }
+
     // A pop lets out a puff of its own.
     // As many times round as there are pops, never a fixed 12: written out twelve times over, the compiler for the first Apple TV 4K's
     // chip takes minutes over this one loop, and nothing of the fire shows until it is done.
@@ -60,5 +70,8 @@ void main() {
     }
 
     vec2 rim = smoothstep(vec2(0.0), vec2(0.05), uv) * smoothstep(vec2(0.0), vec2(0.05), 1.0 - uv);
+    // Nothing else burns this low; round him it may.
+    float by_ = (BOX_AT.x + m.x - imp[0].x) / 0.040;
+    rim.y = max(rim.y, his * exp(-by_ * by_) * smoothstep(0.0, 0.006, m.y) * step(uv.y, 0.5));
     color = vec4(max(vec2(fuel, heat) * rim.x * rim.y, 0.0), 0.0, 1.0);
 }
