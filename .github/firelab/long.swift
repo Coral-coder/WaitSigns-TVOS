@@ -11,6 +11,8 @@ let fire = try FireRenderer(device: device, shaders: URL(fileURLWithPath: art + 
 var show = FireShow(seed: 5)
 let s = fire.size(of: fire.detail), d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: s.x, height: s.y, mipmapped: false); d.usage = [.renderTarget]; d.storageMode = .private; let to = device.makeTexture(descriptor: d)!
 try fire.kindle(show, frames: 24); fire.ready(show, hurry: { false }); fire.held = false
+Slower.on = A.count > 7 ? Int(A[7])! : 1
+func plainJob(_ q: MTLCommandQueue, _ name: String) { let c = q.makeCommandBuffer()!; let r = MTLRenderPassDescriptor(); r.colorAttachments[0].texture = to; r.colorAttachments[0].loadAction = .clear; r.colorAttachments[0].storeAction = .store; c.makeRenderCommandEncoder(descriptor: r)!.endEncoding(); c.commit(); c.waitUntilCompleted(); print("after it, \(name): status \(c.status.rawValue) \(String(describing: c.error))") }
 let want = 1 / FireDetail.all[level].fps, budget = want > 0.02 ? 0.007 : 0.0035
 var wall = 0.0, n = 0, bad = 0, told = 0, thrown = 0.0, all: [Double] = [], minute = 0, sum = 0.0
 while show.time < until { autoreleasepool {
@@ -21,7 +23,7 @@ while show.time < until { autoreleasepool {
     let c = fire.queue.makeCommandBuffer()!
     fire.tend(show, brand: false, budget: budget, c); fire.draw(show, dt: want, wall: wall, to: to, c); let how = fire.labSays; wall += want; n += 1
     c.commit(); c.waitUntilCompleted()
-    if c.status != .completed { bad += 1; if bad < 20 { print("BAD frame \(n) fire \(show.time) \(String(describing: c.error)) \(how)") } }
+    if c.status != .completed { bad += 1; if bad < 20 { print("BAD frame \(n) fire \(show.time) \(String(describing: c.error)) \(how)") }; if bad == 1 || bad == 5 { plainJob(fire.queue, "same queue"); plainJob(device.makeCommandQueue()!, "new queue"); plainJob(MTLCreateSystemDefaultDevice()!.makeCommandQueue()!, "new device") } }
     let g = (c.gpuEndTime - c.gpuStartTime) * 1000; all.append(g); sum += Double(fire.strength)
 let what = String(format: "%.0f ms fire %.1f s logs %d broke %d moving %.2f ", g, show.time, show.pile.logs.count, show.pile.logs.filter { $0.broke }.count, show.pile.moving) + how
     if g > 90 { told += 1; if told <= 400 { print("SLOW " + what) } }

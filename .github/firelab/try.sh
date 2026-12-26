@@ -1,3 +1,4 @@
 . $L/mac.sh
-long 500 late-4 4 1790 2000 22
-long 300 early-4 4 40 160 14
+long 400 late-4 4 1790 1960 22
+long 240 slow-8 4 1790 1960 22 8
+long 240 slow-40 4 1790 1960 22 40
