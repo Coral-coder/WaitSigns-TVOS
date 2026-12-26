@@ -1,0 +1,51 @@
+11:26:53 535fe2e Check: past the thirtieth minute, every frame's outcome noted [skip ci] Xcode 27.3 Build version 27C47  27.0.1 Apple M1 (Virtual)
+11:27:29 Metal compiler: Apple metal version 32023.928 (metalfe-32023.928.1)
+11:27:31 patched 0
+11:28:49 booted
+11:29:13 xcodegen /opt/homebrew/bin/xcodegen
+11:29:18 compiled for sim: 189386
+11:30:21 app built 65
+11:30:33 installed 1
+11:30:50 launched SIMCTL_CHILD_SKIPTO=1770 A=1 1
+11:31:01 yulelog: 
+11:31:19 skip-01: moved 0.00 0.0%, memory  MB
+11:31:33 skip-02: moved 0.00 0.0%, memory  MB
+11:31:47 skip-03: moved 0.00 0.0%, memory  MB
+11:32:01 skip-04: moved 0.02 0.1%, memory  MB
+11:32:17 skip-05: moved 0.00 0.0%, memory  MB
+11:32:31 skip-06: moved 0.00 0.0%, memory  MB
+11:32:45 skip-07: moved 0.00 0.0%, memory  MB
+11:32:59 skip-08: moved 0.00 0.0%, memory  MB
+11:33:15 skip-09: moved 0.00 0.0%, memory  MB
+11:33:29 skip-10: moved 0.00 0.0%, memory  MB
+11:33:42 skip-11: moved 0.00 0.0%, memory  MB
+11:33:56 skip-12: moved 0.00 0.0%, memory  MB
+11:34:11 skip-13: moved 0.00 0.0%, memory  MB
+11:34:25 skip-14: moved 0.00 0.0%, memory  MB
+11:34:39 skip-15: moved 0.00 0.0%, memory  MB
+11:34:53 skip-16: moved 0.00 0.0%, memory  MB
+11:35:08 skip-17: moved 0.00 0.0%, memory  MB
+11:35:24 skip-18: moved 0.00 0.0%, memory  MB
+11:35:39 skip-19: moved 0.00 0.0%, memory  MB
+11:35:53 skip-20: moved 0.00 0.0%, memory  MB
+11:36:10 skip-21: moved 0.00 0.0%, memory  MB
+11:36:24 skip-22: moved 0.00 0.0%, memory  MB
+11:36:39 skip-23: moved 0.00 0.0%, memory  MB
+11:36:54 skip-24: moved 0.00 0.0%, memory  MB
+11:37:15 launched SIMCTL_CHILD_DROP=40 A=1 1
+11:37:26 yulelog: 
+11:37:40 drop-01: moved 0.00 0.0%, memory  MB
+11:37:54 drop-02: moved 0.00 0.0%, memory  MB
+11:38:08 drop-03: moved 0.00 0.0%, memory  MB
+11:38:23 drop-04: moved 0.00 0.0%, memory  MB
+11:38:36 drop-05: moved 0.00 0.0%, memory  MB
+11:38:52 drop-06: moved 0.00 0.0%, memory  MB
+11:39:07 drop-07: moved 0.00 0.0%, memory  MB
+11:39:21 drop-08: moved 0.00 0.0%, memory  MB
+11:39:36 drop-09: moved 0.00 0.0%, memory  MB
+11:39:50 drop-10: moved 0.00 0.0%, memory  MB
+11:40:05 drop-11: moved 0.00 0.0%, memory  MB
+11:40:19 drop-12: moved 0.00 0.0%, memory  MB
+11:40:23 all done
+11:40:33 3ce7b28 Check: finished [skip ci]
+11:40:33 finished
