@@ -346,7 +346,7 @@ private final class FireWorker: NSObject, @unchecked Sendable {
 
         fire.begin()
         let toll = fire.toll
-        fire.job { fire.tend(show, brand: marked, budget: want > 0.02 ? 0.007 : 0.0035, $0) }
+        fire.tend(show, brand: marked, budget: want > 0.02 ? 0.007 : 0.0035, cmd)
         fire.draw(show, dt: dt * speed, wall: at - since, to: drawable.texture, cmd)
         cmd.present(drawable)
         let done = room, clock = cost
