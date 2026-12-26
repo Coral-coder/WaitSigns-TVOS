@@ -344,14 +344,12 @@ private final class FireWorker: NSObject, @unchecked Sendable {
         show.cues.removeAll()
         sound.roar(fire.strength)
 
-        fire.begin()
-        let toll = fire.toll
         fire.tend(show, brand: marked, budget: want > 0.02 ? 0.007 : 0.0035, cmd)
         fire.draw(show, dt: dt * speed, wall: at - since, to: drawable.texture, cmd)
         cmd.present(drawable)
         let done = room, clock = cost
         cmd.addCompletedHandler { c in
-            clock.gpu = toll(c)
+            clock.gpu = c.gpuEndTime - c.gpuStartTime
             done.signal()
         }
         handed = true
