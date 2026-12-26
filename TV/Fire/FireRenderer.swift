@@ -380,8 +380,8 @@ final class FireRenderer {
     // MARK: Jobs for the graphics chip
 
     /// The graphics chip throws out a job that goes wrong or takes it too long, and may then ignore all that comes after it from the
-    /// same queue: nothing moves on the screen any more, while the sound and the logs go on. So a frame goes to it as several short
-    /// jobs rather than one long one, and every one is looked at when it is done.
+    /// same queue: nothing moves on the screen any more, while the sound and the logs go on. So every one is looked at when it is done.
+    /// A frame is one job, but for the logs when many of them move at once.
     private final class Span: @unchecked Sendable {
         private let lock = NSLock()
         private var from = 0.0
@@ -390,7 +390,7 @@ final class FireRenderer {
         func time(_ last: MTLCommandBuffer) -> Double { last.gpuEndTime - lock.withLock { from > 0 ? min(from, last.gpuStartTime) : last.gpuStartTime } }
     }
     private var span = Span()
-    /// This frame's jobs so far. They set off together with its last one, so that the chip's time for a frame is only the chip's.
+    /// This frame's jobs before its last one. They set off together with that, so that the chip's time for a frame is only the chip's.
     private var jobs: [MTLCommandBuffer] = []
     /// Whether a job went wrong since the queue was last made anew; when the last one did, and what the chip said of it.
     private var isLost = false, lostAt = -1e9, lostWhy: Error?, mendedAt = -1e9
@@ -400,8 +400,8 @@ final class FireRenderer {
     /// The jobs from here on are a new frame's.
     func begin() { span = Span(); jobs = [] }
 
-    /// Makes `work` a job of its own. They are done in the order they are made; one made while another is being made comes before it.
-    func job(_ work: (MTLCommandBuffer) -> Void) {
+    /// Makes `work` a job of its own, done before the frame's last one.
+    private func job(_ work: (MTLCommandBuffer) -> Void) {
         guard let c = queue.makeCommandBuffer() else { return }
         work(c)
         let s = span
@@ -505,8 +505,8 @@ final class FireRenderer {
     /// One frame drawn out of sight, and how long it took the graphics chip.
     private func frame(_ show: FireShow, _ dt: Double, _ to: MTLTexture) -> Double? {
         begin()
-        if drawnAt < -1e8 || owner != show.born { job { tend(show, brand: false, budget: 0, $0) } }
         guard let cmd = queue.makeCommandBuffer() else { return nil }
+        if drawnAt < -1e8 || owner != show.born { tend(show, brand: false, budget: 0, cmd) }
         let took = self.toll
         draw(show, dt: dt, wall: 0, to: to, cmd)
         cmd.commit()
@@ -618,10 +618,10 @@ final class FireRenderer {
         coals = Float(show.pile.heat * (1 - 0.75 * show.pile.cover) + 0.9 * show.flare)
         eye += (strength - eye) * Float(1 - exp(-dt / 1.6))
         tall += (Float(show.pile.tall) - tall) * Float(1 - exp(-dt / 2.5))
-        if rising != nil { job { catchOn(show, dt, $0) } }
+        catchOn(show, dt, cmd)
         // After a hitch the flames take more, smaller steps, and rather fall behind than break up.
         let n = dt > 0.030 * Double(detail.parts) ? detail.parts + 1 : detail.parts
-        for _ in 0..<n { job { step(min(1.0 / 30, dt / Double(n)), $0) } }
+        for _ in 0..<n { step(min(1.0 / 30, dt / Double(n)), cmd) }
         let f = ["flame0Tex": flame[0].a, "flame1Tex": flame[1].a, "flame2Tex": flame[2].a]
         set(SIMD4(1 / 160, 1 / 120, 0, 0), dt: dt)
         run("glow", glow.b, cmd, f.merging(["lastTex": glow.a]) { a, _ in a }); glow.flip()
@@ -982,8 +982,8 @@ final class FireRenderer {
         return inPoints(at.reduce(first.0) { simd_min($0, $1.0 - $1.1) }, at.reduce(first.0) { simd_max($0, $1.0 + $1.1) })
     }
 
-    /// The longest that drawing the logs may keep the graphics chip in one job, in seconds.
-    private static let longest = 0.030
+    /// The longest that drawing the logs should keep the graphics chip in one job, in seconds.
+    private static let longest = 0.060
 
     /// Something is flying, falling or settling: the part of the room it is in is drawn afresh every frame.
     private func follow(_ show: FireShow, _ brand: Bool, _ budget: Double, _ cmd: MTLCommandBuffer) {
@@ -1034,7 +1034,7 @@ final class FireRenderer {
         let x = max(0, Int(Double(b.x) * shrink) - 2), y = max(0, Int(Double(b.y) * shrink) - 2)
         let across = min(wide - x, Int(Double(w) * shrink) + 5), up = min(high - y, Int(Double(h) * shrink) + 5)
         // Many logs on the move at once can take the chip a good while: that goes to it in bands, each a job of its own.
-        let bands = min(8, max(1, Int((reckoned / Self.longest).rounded(.up)))), tallest = (up + bands - 1) / bands
+        let bands = min(4, max(1, Int((reckoned / Self.longest).rounded(.up)))), tallest = (up + bands - 1) / bands
         if bands == 1 { roomPass(-1, SIMD4(x, y, across, up), wide, high, cmd) } else {
             for b in 0..<bands { job { roomPass(-1, SIMD4(x, y + b * tallest, across, min(tallest, up - b * tallest)), wide, high, $0) } }
         }
