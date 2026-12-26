@@ -1,3 +1,4 @@
-# the app just as it ships, left alone, on the clock
+xcrun swiftc -O -o /tmp/hang $L/hang.swift > $out/build-hang.txt 2>&1; note "fault built $?"; lim 60 /tmp/hang > $out/fault.txt 2>&1 < /dev/null; note "fault $?"; save
+git checkout -q -- TV; python3 $L/patch2.py $F/FireScreen.swift; note "patched $?"; rm -f /tmp/yule-lab.txt
 . $L/app-run.sh
-start A=1; b=$(date +%s); k=0; while [ $(($(date +%s) - b)) -lt 3600 ]; do sleep 50; k=$((k+1)); look real-$(printf %02d $k)-$((($(date +%s) - b) / 60))m; [ $((k % 3)) = 0 ] && save; done; logs 65 real; save
+[ -n "$STOP" ] || { start SIMCTL_CHILD_FAULT=25 A=1; for k in 01 02 03 04 05 06 07 08 09 10; do sleep 7; look fault-$k; cp /tmp/yule-lab.txt $out/lab.txt; done; logs 3 fault; save; }
