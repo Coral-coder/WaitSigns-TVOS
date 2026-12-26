@@ -1,0 +1,71 @@
+13:08:33 f705459 Check: the lighter fix, same picture and no slower [skip ci] Xcode 27.3 Build version 27C47  27.0.1 Apple M1 (Virtual)
+13:09:04 Metal compiler: Apple metal version 32023.928 (metalfe-32023.928.1)
+13:09:36 types 0
+13:09:46 compiled for mac: 178282
+13:10:24 new built 0 1
+13:10:24 was built 0 1
+13:12:10 was ran 0 TIMES middle 27.63 ms, slow tenth 53.50, slowest 109.3, in all 100.5 s, bands 0
+13:14:16 new ran 0 TIMES middle 40.81 ms, slow tenth 194.90, slowest 596.3, in all 119.5 s, bands 1568
+13:14:18 0.raw the same to the last bit;600.raw the same to the last bit;1200.raw the same to the last bit; pictures that differ: 0 of 44
+13:15:58 new again 0 TIMES middle 26.20 ms, slow tenth 173.25, slowest 327.6, in all 95.5 s, bands 1568
+13:17:25 was again 0 TIMES middle 22.92 ms, slow tenth 26.86, slowest 49.5, in all 85.0 s, bands 0
+13:19:02 new again 0 TIMES middle 23.61 ms, slow tenth 184.71, slowest 345.7, in all 92.5 s, bands 1568
+13:20:27 was again 0 TIMES middle 21.81 ms, slow tenth 26.09, slowest 51.4, in all 82.7 s, bands 0
+13:20:28 all done
+13:20:38 3b6004a Check: only the fix itself, same picture and no slower [skip ci]
+13:21:09 types 0
+13:21:27 was built 0 1
+13:21:27 new built 0 1
+13:22:52 was ran 0 TIMES middle 22.19 ms, slow tenth 25.81, slowest 64.4, in all 81.5 s, bands 0
+13:24:17 new ran 0 TIMES middle 22.45 ms, slow tenth 25.92, slowest 46.5, in all 81.4 s, bands 0
+13:24:19 0.raw the same to the last bit;600.raw the same to the last bit;1200.raw the same to the last bit; pictures that differ: 0 of 44
+13:25:48 new again 0 TIMES middle 22.47 ms, slow tenth 27.32, slowest 53.4, in all 85.1 s, bands 0
+13:27:12 was again 0 TIMES middle 21.05 ms, slow tenth 26.93, slowest 59.8, in all 82.0 s, bands 0
+13:28:39 new again 0 TIMES middle 22.53 ms, slow tenth 25.90, slowest 55.5, in all 82.9 s, bands 0
+13:30:08 was again 0 TIMES middle 23.23 ms, slow tenth 26.93, slowest 84.7, in all 86.4 s, bands 0
+13:30:09 all done
+13:34:36 c08e0ea Check: the beam fix, compiled and timed for the older Apple TV [skip ci]
+13:34:46 compiled for sim: 189562
+13:34:46 compiled for tv: 189066
+13:35:21 timed
+13:35:22 all done
+13:36:32 fa2a0bb Check: both fixes in the app itself [skip ci]
+13:36:32 34 patched 0
+13:38:01 booted
+13:38:22 compiled for sim: 189562
+13:38:29 xcodegen /opt/homebrew/bin/xcodegen
+13:40:23 app built 0
+13:40:34 installed 0
+13:40:43 launched SIMCTL_CHILD_AGE=3700 A=1 0
+13:40:46 yulelog: {"shows":[],"settings":{"multiview":[],"
+13:41:00 low-10: moved 5.37 17.6%, memory 233 MB
+13:41:06 low-11: moved 10.23 76.8%, memory 233 MB
+13:41:12 low-12: moved 0.92 2.1%, memory 233 MB
+13:41:18 low-13: moved 0.38 0.6%, memory 233 MB
+13:41:24 low-14: moved 0.50 0.5%, memory 233 MB
+13:41:30 low-15: moved 0.57 0.8%, memory 233 MB
+13:41:36 low-16: moved 0.36 0.5%, memory 233 MB
+13:41:44 low-17: moved 0.36 0.6%, memory 233 MB
+13:41:52 low-18: moved 0.30 0.5%, memory 233 MB
+13:42:00 low-19: moved 0.47 0.7%, memory 233 MB
+13:42:06 low-20: moved 0.46 0.5%, memory 233 MB
+13:42:11 low-21: moved 0.44 0.5%, memory 233 MB
+13:42:18 launched SIMCTL_CHILD_DEAD=20 SIMCTL_CHILD_TOSS=30 0
+13:42:21 yulelog: {"settings":{"multiview":[],"guestName":
+13:42:34 dead-1: moved 4.35 13.7%, memory 244 MB
+13:42:46 dead-2: moved 2.38 5.4%, memory 244 MB
+13:42:59 dead-3: moved 3.22 10.5%, memory 243 MB
+13:43:12 dead-4: moved 4.91 14.8%, memory 243 MB
+13:43:26 dead-5: moved 6.15 20.9%, memory 243 MB
+13:43:33 launched SIMCTL_CHILD_DEAD=15 SIMCTL_CHILD_KEEPS=1 0
+13:43:36 yulelog: {"shows":[],"transmitter":{"state":"Not 
+13:43:51 keeps-1: moved 4.35 8.9%, memory 245 MB
+13:44:07 keeps-2: moved 7.36 23.8%, memory 244 MB
+13:44:22 keeps-3: moved 0.00 0.0%, memory 243 MB
+13:44:35 keeps-4: moved 0.00 0.0%, memory 242 MB
+13:44:37 all done
+13:46:41 8341439 Check: the last form of the beam fix, compiled and timed [skip ci]
+13:47:06 compiled for sim: 189834
+13:47:06 compiled for tv: 189338
+13:48:02 timed
+13:48:04 all done

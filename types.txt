@@ -1,0 +1,67 @@
+TV/Fire/FireSound.swift:34:76: warning: reference to property 'wanted' in closure requires explicit use of 'self' to make capture semantics explicit; this is an error in the Swift 6 language mode
+ 32 |                 watchers.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: nil) { [weak self] _ in
+ 33 |                     guard let self else { return }
+ 34 |                     work.asyncAfter(deadline: .now() + 0.3) { [self] in if wanted { shut(); open() } }
+    |                                                                |           `- warning: reference to property 'wanted' in closure requires explicit use of 'self' to make capture semantics explicit; this is an error in the Swift 6 language mode
+    |                                                                `- note: variable other than 'self' captured here under the name 'self' does not enable implicit 'self'
+ 35 |                 })
+ 36 |             }
+
+TV/Fire/FireSound.swift:34:85: warning: call to method 'shut' in closure requires explicit use of 'self' to make capture semantics explicit; this is an error in the Swift 6 language mode
+ 32 |                 watchers.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: nil) { [weak self] _ in
+ 33 |                     guard let self else { return }
+ 34 |                     work.asyncAfter(deadline: .now() + 0.3) { [self] in if wanted { shut(); open() } }
+    |                                                                |                    `- warning: call to method 'shut' in closure requires explicit use of 'self' to make capture semantics explicit; this is an error in the Swift 6 language mode
+    |                                                                `- note: variable other than 'self' captured here under the name 'self' does not enable implicit 'self'
+ 35 |                 })
+ 36 |             }
+
+TV/Fire/FireSound.swift:34:93: warning: call to method 'open' in closure requires explicit use of 'self' to make capture semantics explicit; this is an error in the Swift 6 language mode
+ 32 |                 watchers.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: nil) { [weak self] _ in
+ 33 |                     guard let self else { return }
+ 34 |                     work.asyncAfter(deadline: .now() + 0.3) { [self] in if wanted { shut(); open() } }
+    |                                                                |                            `- warning: call to method 'open' in closure requires explicit use of 'self' to make capture semantics explicit; this is an error in the Swift 6 language mode
+    |                                                                `- note: variable other than 'self' captured here under the name 'self' does not enable implicit 'self'
+ 35 |                 })
+ 36 |             }
+
+TV/Fire/FireSound.swift:34:64: warning: capture 'self' was never used [#NoUsage]
+ 32 |                 watchers.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: nil) { [weak self] _ in
+ 33 |                     guard let self else { return }
+ 34 |                     work.asyncAfter(deadline: .now() + 0.3) { [self] in if wanted { shut(); open() } }
+    |                                                                `- warning: capture 'self' was never used [#NoUsage]
+ 35 |                 })
+ 36 |             }
+
+[#NoUsage]: <https://docs.swift.org/compiler/documentation/diagnostics/no-usage>
+Shared/Services/HomeServer.swift:666:14: warning: instance method 'lock' is unavailable from asynchronous contexts; Use async-safe scoped locking instead; this is an error in the Swift 6 language mode
+664 |         let got = Self.sha256Hex(der)
+665 |         let host = challenge.protectionSpace.host
+666 |         lock.lock()
+    |              `- warning: instance method 'lock' is unavailable from asynchronous contexts; Use async-safe scoped locking instead; this is an error in the Swift 6 language mode
+667 |         if got == fingerprint { mismatched[host] = nil } else { mismatched[host] = got }
+668 |         lock.unlock()
+
+/Applications/Xcode_27.3_Release_Candidate.app/Contents/Developer/Platforms/AppleTVOS.platform/Developer/SDKs/AppleTVOS27.3.sdk/System/Library/Frameworks/Foundation.framework/Headers/NSLock.h:15:1: note: 'lock()' declared here
+ 13 | 
+ 14 | /// Attempts to acquire a lock, blocking a thread's execution until the lock can be acquired.
+ 15 | - (void)lock NS_SWIFT_UNAVAILABLE_FROM_ASYNC("Use async-safe scoped locking instead");
+    | `- note: 'lock()' declared here
+ 16 | 
+ 17 | /// Relinquishes a previously acquired lock.
+
+Shared/Services/HomeServer.swift:668:14: warning: instance method 'unlock' is unavailable from asynchronous contexts; Use async-safe scoped locking instead; this is an error in the Swift 6 language mode
+666 |         lock.lock()
+667 |         if got == fingerprint { mismatched[host] = nil } else { mismatched[host] = got }
+668 |         lock.unlock()
+    |              `- warning: instance method 'unlock' is unavailable from asynchronous contexts; Use async-safe scoped locking instead; this is an error in the Swift 6 language mode
+669 |         guard got == fingerprint else { return (.cancelAuthenticationChallenge, nil) }
+670 |         return (.useCredential, URLCredential(trust: trust))
+
+/Applications/Xcode_27.3_Release_Candidate.app/Contents/Developer/Platforms/AppleTVOS.platform/Developer/SDKs/AppleTVOS27.3.sdk/System/Library/Frameworks/Foundation.framework/Headers/NSLock.h:18:1: note: 'unlock()' declared here
+ 16 | 
+ 17 | /// Relinquishes a previously acquired lock.
+ 18 | - (void)unlock NS_SWIFT_UNAVAILABLE_FROM_ASYNC("Use async-safe scoped locking instead");
+    | `- note: 'unlock()' declared here
+ 19 | 
+ 20 | @end

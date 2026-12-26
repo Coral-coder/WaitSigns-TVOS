@@ -1,0 +1,7 @@
+2026-12-26 13:42:48 +0000 frame 300 fire 12 s level 5 logs 1 broke 0 strength 0.018; put on the screen 300, sounds 45, bar: Fire is lagging: 17 of 30 frames a second, graphics 40 ms a frame, detail 6 of 7
+2026-12-26 13:42:56 +0000 the chip ignores this queue from here on, fire 20.02941170832819
+2026-12-26 13:42:56 +0000 went on with a new queue
+2026-12-26 13:42:57 +0000 went on with a new queue
+2026-12-26 13:43:07 +0000 a log thrown at 30 s
+2026-12-26 13:43:08 +0000 frame 600 fire 30 s level 6 logs 2 broke 0 strength 0.008; put on the screen 599, sounds 116, bar: Fire is lagging: 18 of 30 frames a second, graphics 34 ms a frame, detail 7 of 7
+2026-12-26 13:43:24 +0000 frame 900 fire 46 s level 6 logs 2 broke 0 strength 0.029; put on the screen 899, sounds 192, bar: Fire is lagging: 18 of 30 frames a second, graphics 32 ms a frame, detail 7 of 7

@@ -1,0 +1,5 @@
+2026-12-26 13:41:13 +0000 frame 300 fire 3710 s level 5 logs 0 broke 0 strength 0.000; put on the screen 300, sounds 5, bar: none
+2026-12-26 13:41:26 +0000 frame 600 fire 3723 s level 6 logs 0 broke 0 strength 0.000; put on the screen 600, sounds 5, bar: none
+2026-12-26 13:41:38 +0000 frame 900 fire 3735 s level 6 logs 0 broke 0 strength 0.000; put on the screen 900, sounds 5, bar: none
+2026-12-26 13:41:54 +0000 frame 1200 fire 3750 s level 6 logs 0 broke 0 strength 0.000; put on the screen 1200, sounds 5, bar: none
+2026-12-26 13:42:06 +0000 frame 1500 fire 3762 s level 6 logs 0 broke 0 strength 0.000; put on the screen 1500, sounds 5, bar: none

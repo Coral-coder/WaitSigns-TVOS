@@ -1,0 +1,32 @@
+2026-12-26 13:43:59 +0000 frame 300 fire 8 s level 5 logs 1 broke 0 strength 0.037; put on the screen 300, sounds 47, bar: none
+2026-12-26 13:44:06 +0000 the chip ignores this queue from here on, fire 15.099999999998358
+2026-12-26 13:44:06 +0000 went on with a new queue
+2026-12-26 13:44:08 +0000 went on with a new queue
+2026-12-26 13:44:09 +0000 went on with a new queue
+2026-12-26 13:44:10 +0000 went on with a new queue
+2026-12-26 13:44:11 +0000 went on with a new queue
+2026-12-26 13:44:12 +0000 went on with a new queue
+2026-12-26 13:44:13 +0000 went on with a new queue
+2026-12-26 13:44:14 +0000 went on with a new queue
+2026-12-26 13:44:15 +0000 went on with a new queue
+2026-12-26 13:44:16 +0000 went on with a new queue
+2026-12-26 13:44:17 +0000 went on with a new queue
+2026-12-26 13:44:18 +0000 went on with a new queue
+2026-12-26 13:44:18 +0000 frame 600 fire 27 s level 6 logs 1 broke 0 strength 0.068; put on the screen 402, sounds 125, bar: The graphics chip isn't drawing the fire: no reason given
+2026-12-26 13:44:19 +0000 went on with a new queue
+2026-12-26 13:44:20 +0000 went on with a new queue
+2026-12-26 13:44:21 +0000 went on with a new queue
+2026-12-26 13:44:22 +0000 went on with a new queue
+2026-12-26 13:44:23 +0000 went on with a new queue
+2026-12-26 13:44:24 +0000 went on with a new queue
+2026-12-26 13:44:25 +0000 went on with a new queue
+2026-12-26 13:44:26 +0000 went on with a new queue
+2026-12-26 13:44:27 +0000 went on with a new queue
+2026-12-26 13:44:29 +0000 went on with a new queue
+2026-12-26 13:44:30 +0000 went on with a new queue
+2026-12-26 13:44:31 +0000 went on with a new queue
+2026-12-26 13:44:32 +0000 went on with a new queue
+2026-12-26 13:44:33 +0000 went on with a new queue
+2026-12-26 13:44:33 +0000 frame 900 fire 41 s level 6 logs 1 broke 0 strength 0.012; put on the screen 402, sounds 189, bar: The graphics chip isn't drawing the fire: no reason given
+2026-12-26 13:44:34 +0000 went on with a new queue
+2026-12-26 13:44:35 +0000 went on with a new queue
