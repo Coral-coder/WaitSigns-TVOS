@@ -12,7 +12,7 @@ s=sub(s,"        for m in asked {","""        let thrown: [Move] = Lab.shared.to
 s=sub(s,"        show.cues.removeAll()\n        sound.roar","        Lab.shared.heard += show.cues.count\n        show.cues.removeAll()\n        sound.roar")
 s=sub(s,"        if drawn == 120 {","""        if drawn % 300 == 0 { Lab.shared.say(String(format: "frame %d fire %.0f s level %d logs %d broke %d strength %.3f; put on the screen %d, sounds %d, bar: %@", drawn, show.time, level, show.pile.logs.count, show.pile.logs.filter { $0.broke }.count, fire.strength, Lab.shared.shown, Lab.shared.heard, FireTrace.shared.lag ?? "none")) }
         if drawn == 120 {""")
-if new: t=sub(t,"        guard c.status == .error else { return }\n","        guard c.status == .error || Lab.shared.isDead(ObjectIdentifier(c.commandQueue)) else { return }\n"); t=sub(t,"        queue = q\n        // These","        Lab.shared.say(\"went on with a new queue\")\n        queue = q\n        // These")
+if new: t=sub(t,"guard c.status == .error, let self else { return }","guard c.status == .error || Lab.shared.isDead(ObjectIdentifier(c.commandQueue)), let self else { return }"); t=sub(t,"        queue = q\n        // These","        Lab.shared.say(\"went on with a new queue\")\n        queue = q\n        // These")
 s+="""
 final class Lab: @unchecked Sendable {
     static let shared = Lab()
