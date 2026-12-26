@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import Metal
+import QuartzCore
 import simd
 
 /// How finely the fire is worked out. The Apple TV picks the finest one it can keep up with.
@@ -207,7 +208,7 @@ final class FireRenderer {
     }
 
     let device: MTLDevice
-    let queue: MTLCommandQueue
+    private(set) var queue: MTLCommandQueue
     private(set) var detail: FireDetail
     /// The most points across the screen has.
     private let widest: Int
@@ -376,6 +377,44 @@ final class FireRenderer {
         cmd.waitUntilCompleted()
     }
 
+    // MARK: When the graphics chip drops a frame
+
+    /// Whether a frame went wrong since the queue was last made anew; when the last one did, and what the chip said of it.
+    private var isLost = false, lostAt = -1e9, lostWhy: Error?, mendedAt = -1e9
+
+    /// Has a frame looked at once it is done. The graphics chip throws out one that goes wrong, and may then ignore all that come after it
+    /// from the same queue: nothing moves on the screen any more, while the sound and the logs go on.
+    private func look(_ cmd: MTLCommandBuffer) {
+        cmd.addCompletedHandler { [weak self] c in
+            guard c.status == .error, let self else { return }
+            let first = level.withLock { () -> Bool in
+                defer { self.isLost = true; self.lostAt = CACurrentMediaTime(); self.lostWhy = c.error }
+                return !self.isLost
+            }
+            if first, let e = c.error { FireTrace.shared.wrong("a frame", e) }
+        }
+    }
+
+    /// What the chip said, if a frame went wrong in the last moment.
+    var trouble: String? {
+        level.withLock {
+            guard CACurrentMediaTime() - lostAt < 2 else { return nil }
+            return lostWhy.map { "\(($0 as NSError).localizedDescription) (\(($0 as NSError).code))" } ?? "no reason given"
+        }
+    }
+
+    /// After a frame went wrong it goes on with a new queue: the same fire, from where it was.
+    func mend(_ now: Double) {
+        guard level.withLock({ isLost }), now - mendedAt > 1, let q = device.makeCommandQueue() else { return }
+        mendedAt = now
+        level.withLock { isLost = false }
+        queue = q
+        // These carry on from their own last picture, so whatever is wrong in one would stay in it.
+        guard let cmd = q.makeCommandBuffer() else { return }
+        for t in [glow.a, glow.b, blur.a, blur.b, light.a, light.b] { clear(t, cmd) }
+        cmd.commit()
+    }
+
     // MARK: Out of sight
 
     /// Nothing it drew out of sight went wrong.
@@ -540,6 +579,7 @@ final class FireRenderer {
     /// Moves the flames on by `dt` seconds of the fire's time and draws the picture into `to`. `wall` is seconds on the
     /// wall, for the slow drift that keeps anything bright off one spot of the panel.
     func draw(_ show: FireShow, dt: Double, wall: Double, to: MTLTexture, _ cmd: MTLCommandBuffer) {
+        look(cmd)
         (pops, popCount) = show.fill()
         coals = Float(show.pile.heat * (1 - 0.75 * show.pile.cover) + 0.9 * show.flare)
         eye += (strength - eye) * Float(1 - exp(-dt / 1.6))

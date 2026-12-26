@@ -55,6 +55,11 @@ void main() {
         float y = d.y / (0.052 * imp[0].z * (1.0 + 0.35 * imp[0].w)), wide = 0.035 * mix(0.75, 1.0, imp[0].z) * sqrt(max(1.0 - y, 0.0)) * smoothstep(-0.10, 0.22, y);
         float k = smoothstep(0.004, -0.007, abs(d.x) - wide) * min(1.0, dt * 40.0) * his;
         fuel = mix(fuel, 0.58, k); heat = mix(heat, mix(0.53, 0.66, smoothstep(0.35, 0.95, y)), k);
+        // The draught pulls a thin stream off his tip that would stand up from him like a beam as far as the lintel. It goes out right
+        // above him: all of it once the logs have burnt down, and among their flames only what is as thin as that.
+        float beside = max(texture(flameTex, back - vec2(0.030, 0.0) / BOX).y, texture(flameTex, back + vec2(0.030, 0.0) / BOX).y);
+        float thin = smoothstep(0.85, 0.55, beside / max(heat, 0.001));
+        heat *= exp(-dt * 120.0 * his * smoothstep(0.16, 0.10, abs(d.x)) * max(thin * smoothstep(0.12, 0.20, d.y), smoothstep(0.10, 0.16, d.y) * (1.0 - smoothstep(0.68, 0.82, view.z))));
     }
 
     // A pop lets out a puff of its own.
